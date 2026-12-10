@@ -1,0 +1,130 @@
+# 하네스 진행 현황
+
+이 플러그인이 senpi 하네스에서 무엇을 가져왔는지 항목 하나(훅 하나, 서브에이전트 하나, 도구 하나, 명령 하나, 옵션 하나, TUI 조각 하나)당 한 행으로 정리한 문서입니다. 다음 작업을 고를 때 이 표에서 상태가 `예정`이나 `미정`인 행을 보면 됩니다. senpi와 텍스트나 규칙이 같은지, 어떻게 바꿨는지는 [senpi-parity.md](senpi-parity.md)에 항목별로 있으니 여기서는 되풀이하지 않습니다.
+
+**PR을 올릴 때마다 그 PR이 다루는 행을 이 문서에서 갱신합니다** (상태, PR 번호, 구현 파일).
+
+## 범례
+
+| 열 | 뜻 |
+|---|---|
+| 종류 | `훅`(opencode 훅이나 이벤트 구독), `서브에이전트`, `도구`(모델이 부르는 tool), `명령`(사용자 슬래시 명령), `옵션`(플러그인 옵션·설정), `TUI`(터미널 UI 조각) |
+| senpi 원본 위치 | 옮겨 온 senpi 쪽 파일. `senpi:`는 senpi 저장소 `fd94da8ccd`, `builtin/`은 그 안의 `packages/coding-agent/src/core/extensions/builtin/`, `omoa:`는 oh-my-openagent 저장소 `3979885dd1`입니다. `—`는 senpi에 대응하는 것이 없는 opencode 전용 항목입니다. |
+| 상태 | `완료`: main에 머지됨 / `진행 중`: 작업 브랜치에서 개발 중 / `예정`: 하기로 했고 아직 시작 전 / `미정`: 할지 말지 정하지 않음 / `제외`: [senpi-parity.md](senpi-parity.md)에서 옮기지 않기로 한 것(이유는 그 문서에 있음) |
+| PR | 이 저장소의 PR 번호. 진행 중인데 PR이 아직 없으면 `작업 중` |
+| 구현 파일 | 이 저장소에서 그 항목을 구현한 파일(`src/` 기준) |
+
+## 요약
+
+| 상태 | 개수 |
+|---|---|
+| 완료 | 36 |
+| 진행 중 | 5 |
+| 예정 | 5 |
+| 미정 | 6 |
+| 제외 | 8 |
+
+## todo
+
+| 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
+|---|---|---|---|---|---|---|
+| 도구 | `todo` | `builtin/todotools/tools/todo.ts`, `builtin/todotools/todo-operations.ts` | 완료 | #1 | `src/todo/tool.ts`, `src/todo/operations.ts`, `src/todo/rendering.ts` | 단계별 목록, `Ask:`/`Now:`/`Next:` 머리말 |
+| 훅 | `tool.execute.before`: todo 인자 정규화 | `builtin/todotools/normalize.ts` | 완료 | #1 | `src/todo/tool.ts`, `src/todo/normalize.ts`, `src/todo/fuzzy.ts` | op 추론, 별칭, 근사 일치 |
+| 훅 | `session.context`·`generate`·`compaction`: 작업 관리 섹션 주입 | `builtin/todotools/prompt.ts` | 완료 | #1 | `src/todo/system.ts`, `src/todo/prompt.ts` | 도구 목록에 `todo`가 있는 요청마다 |
+| 훅 | `session.context`: 첫 턴 계획 리마인더 | `builtin/todotools/first-turn.ts` | 완료 | #1 | `src/todo/first-turn.ts` | 질문·감탄문에는 붙지 않음 |
+| 훅 | `session.fork`: 포크 시 목록 복사 | `builtin/todotools/todo-storage.ts` | 완료 | #1 | `src/todo/reader.ts` | 되돌리기·압축도 같은 저장 방식으로 처리 |
+| 명령 | `/todo` (view, append, start, done, drop, rm) | `builtin/todotools/commands.ts` | 완료 | #1 | `src/todo/command.ts`, `src/todo/markdown.ts` | 결과는 TUI 토스트 |
+| TUI | 사이드바 Todo 블록 | `builtin/todotools/todo-widget.ts` | 완료 | #1 | `src/tui/sidebar.tsx`, `src/tui/rows.ts` | 활성 단계와 그 작업 |
+| TUI | 서버 피드(RPC 구독, 알림 토스트) | — | 완료 | #1 | `src/tui/feed.ts`, `src/rpc.ts`, `src/tui.tsx` | 서버 쪽 목록·goal 변경을 TUI로 전달 |
+| 명령 | `/todo edit`, `copy`, `export`, `import` | `builtin/todotools/commands.ts` | 제외 | — | — | senpi-parity 참고 |
+| 훅 | 첫 턴 `tool_choice` 강제 | `builtin/todotools/first-turn.ts` | 제외 | — | — | senpi-parity 참고 |
+| 옵션 | `todo.firstTurnPlan` | `builtin/todotools/first-turn.ts` | 제외 | — | — | senpi-parity 참고 |
+| TUI | 작업 중 세션 제목(`session-working.ts`) | `builtin/todotools/session-working.ts` | 제외 | — | — | senpi-parity 참고 |
+
+## goal
+
+| 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
+|---|---|---|---|---|---|---|
+| 도구 | `create_goal` | `builtin/goal/tool-registration.ts` | 완료 | #1 | `src/goal/tools.ts`, `src/goal/validation.ts` | 최상위 세션에서만 |
+| 도구 | `update_goal` | `builtin/goal/tool-registration.ts`, `builtin/goal/transitions.ts` | 완료 | #1 | `src/goal/tools.ts`, `src/goal/transitions.ts` | `complete`/`blocked` |
+| 도구 | `get_goal` | `builtin/goal/tool-registration.ts` | 완료 | #1 | `src/goal/tools.ts` | |
+| 명령 | `/goal` (목표 설정, pause, resume, clear) | `builtin/goal/command-registration.ts` | 완료 | #1 | `src/goal/command.ts` | opencode 내장 `/goal` 문법을 따름 |
+| 훅 | `session.experimental.idle`: goal 계속 진행 | `builtin/goal/continuation.ts` | 완료 | #1 | `src/goal/continuation.ts`, `src/goal/prompt.ts` | 변화 없음 8회 또는 진전 없음 60회에서 blocked |
+| 훅 | `session.experimental.idle`: goal 없을 때 미완 todo 리마인더(backstop) | `builtin/goal/todo-owed-backstop.ts` | 완료 | #1 | `src/goal/backstop.ts` | 연속 2회까지 |
+| 훅 | `session.prompt`: 사용자 메시지로 재개·backstop 초기화 | `builtin/goal/direct-input-lifecycle.ts` | 완료 | #1 | `src/goal/continuation.ts` | |
+| 훅 | `tool.execute.after`: Code Mode 셸 결과 기록 | `builtin/goal/continuation.ts` | 완료 | #1 | `src/goal/continuation.ts` | 라운드의 도구 진전 판정용 |
+| 훅 | 세션 이벤트(중단, 실패, 삭제)로 goal 일시정지·정리 | `builtin/goal/stop-pause.ts` | 완료 | #1 | `src/goal/continuation.ts` | |
+| 훅 | 서버 재시작 후 활성 goal 일시정지 | `builtin/goal/session-start-continuation.ts` | 완료 | #1 | `src/goal/continuation.ts`, `src/goal/store.ts` | |
+| 훅 | todo 게이트(미완 todo 있으면 완료 거부, 새 goal 리마인더) | `builtin/goal/todo-gate.ts` | 완료 | #1 | `src/goal/gate.ts` | |
+| 옵션 | `backstop` | `builtin/goal/todo-owed-backstop.ts` | 완료 | #1 | `src/goal/continuation.ts` | 기본 `true` |
+| TUI | 사이드바 Goal 블록 | `builtin/goal/ui.ts` | 완료 | #1 | `src/tui/sidebar.tsx` | 상태, 목표, 멈춘 이유 |
+| TUI | opencode goal 표시기 호환 RPC | `builtin/goal/ui.ts` | 완료 | #1 | `src/goal/compat-rpc.ts` | 프롬프트 아래 opencode 표시기가 이 goal을 보여 줌 |
+| TUI | 내장 goal 켜짐 경고 토스트 | — | 완료 | #1 | `src/goal/builtin.ts`, `src/tui/feed.ts` | `-opencode.goal` 누락 시 실행당 한 번 |
+| 훅 | 출력 길이 초과 복구 프롬프트 | `builtin/goal/prompt.ts` | 제외 | — | — | senpi-parity 참고 |
+| 훅 | 캐시 워밍, 모니터 연계 continuation, 대기 표면 등 | `builtin/goal/cache-warm.ts`, `builtin/goal/monitor-continuation.ts` | 제외 | — | — | senpi-parity 참고 |
+
+## explore
+
+| 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
+|---|---|---|---|---|---|---|
+| 서브에이전트 | `explore` (설명, 시스템 프롬프트) | `omoa:packages/senpi-task/src/agents/builtin/explore.ts` | 완료 | #2 | `src/explore/agent.ts`, `src/explore/prompt.ts` | opencode 내장 explore를 덮어씀; 프롬프트는 SUL-1.0 |
+| 서브에이전트 | `explore` 읽기 전용 셸 권한 | `omoa:packages/senpi-task/src/agents/builtin/explore.ts` | 완료 | #2 | `src/explore/agent.ts` | 읽기 명령만 허용, 쓰기 형태 거부 |
+| 서브에이전트 | `explore`의 `lsp_*` 도구 허용 | `omoa:packages/senpi-task/src/agents/builtin/explore.ts` | 완료 | #2 | `src/explore/agent.ts` | 등록된 `lsp_*`만 프롬프트에 노출 |
+
+## LSP
+
+| 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
+|---|---|---|---|---|---|---|
+| 도구 | `lsp_diagnostics` | `omoa:packages/omo-senpi/src/components/lsp/index.ts` | 완료 | #2 | `src/lsp/tools.ts`, `src/lsp/register.ts`, `src/lsp/directory-diagnostics.ts` | 구현은 lsp-tools-mcp에서 옮김 |
+| 도구 | `lsp_goto_definition` | `omoa:packages/omo-senpi/src/components/lsp/index.ts` | 완료 | #2 | `src/lsp/tools.ts`, `src/lsp/register.ts` | |
+| 도구 | `lsp_find_references` | `omoa:packages/omo-senpi/src/components/lsp/index.ts` | 완료 | #2 | `src/lsp/tools.ts`, `src/lsp/register.ts` | |
+| 도구 | `lsp_symbols` | `omoa:packages/omo-senpi/src/components/lsp/index.ts` | 완료 | #2 | `src/lsp/tools.ts`, `src/lsp/register.ts` | |
+| 훅 | `tool.execute.after`: 편집 후 진단 | `omoa:packages/omo-senpi/src/components/lsp/post-edit-diagnostics.ts` | 완료 | #2 | `src/lsp/post-edit.ts`, `src/lsp/register.ts` | `write`·`edit`·`patch` 뒤 오류만 붙임 |
+| 훅 | `session.compaction`: 편집 후 진단 캐시 초기화 | `omoa:packages/omo-senpi/src/components/lsp/post-edit-diagnostics.ts` | 완료 | #2 | `src/lsp/register.ts` | |
+| 옵션 | `lsp.enabled` | `omoa:packages/omo-senpi/src/components/lsp/index.ts` | 완료 | #2 | `src/options.ts`, `src/lsp/register.ts` | 기본 `true` |
+| 옵션 | `lsp.diagnostics` | `omoa:packages/omo-senpi/src/components/lsp/index.ts` | 완료 | #2 | `src/options.ts`, `src/lsp/register.ts` | 기본 `true` |
+| 옵션 | `disabled_tools` | — | 완료 | #2 | `src/options.ts`, `src/lsp/register.ts` | omo-opencode의 같은 이름 옵션을 따름 |
+| 옵션 | 프로젝트 LSP 명령 정책(opencode 설정의 `lsp` 키) | `omoa:packages/omo-senpi/src/components/lsp/config-paths.ts` | 완료 | #2 | `src/lsp/config-loader.ts` | 프로젝트 설정은 내장 서버 조정만, `command`·`env`는 전역 설정만 |
+| 도구 | `lsp_prepare_rename`, `lsp_rename`, `status` | `omoa:packages/omo-senpi/src/components/lsp/index.ts` | 제외 | — | — | senpi-parity 참고 |
+| 훅 | 프로세스 시그널 정리 핸들러 | — | 제외 | — | — | senpi-parity 참고 |
+
+## ast-grep
+
+| 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
+|---|---|---|---|---|---|---|
+| 도구 | `ast_grep_search` | `omoa:packages/omo-senpi/src/components/ast-grep/index.ts` | 진행 중 | 작업 중 | — | |
+| 도구 | `ast_grep_rewrite` | `omoa:packages/omo-senpi/src/components/ast-grep/index.ts` | 진행 중 | 작업 중 | — | |
+| 도구 | `ast_grep_scan` | `omoa:packages/omo-senpi/src/components/ast-grep/index.ts` | 진행 중 | 작업 중 | — | |
+
+## librarian
+
+| 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
+|---|---|---|---|---|---|---|
+| 서브에이전트 | `librarian` | `omoa:packages/senpi-task/src/agents/builtin/librarian.ts` | 진행 중 | 작업 중 | — | 외부 라이브러리·문서 조사 |
+| 도구 | librarian 읽기 전용 `gh`/`curl` 셸 | `omoa:packages/senpi-task/src/agents/builtin/librarian.ts` | 진행 중 | 작업 중 | — | explore 읽기 전용 셸과 같은 방식 예정 |
+
+## ultrawork
+
+| 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
+|---|---|---|---|---|---|---|
+| 훅 | ultrawork 키워드 감지 | `omoa:packages/omo-senpi/src/components/ultrawork/classify-input.ts` | 예정 | — | — | `ulw` 등 입력 키워드 |
+| 훅 | ultrawork 지시문 주입 | `omoa:packages/omo-senpi/src/components/ultrawork/generated-directive.ts` | 예정 | — | — | |
+
+## 리뷰어·플랜 에이전트
+
+| 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
+|---|---|---|---|---|---|---|
+| 서브에이전트 | `gate-reviewer` | `omoa:packages/senpi-task/src/agents/builtin/gate-reviewer.ts` | 예정 | — | — | ulw-loop(`omoa:packages/omo-senpi/src/components/ulw-loop/`)와 함께 |
+| 서브에이전트 | `plan-consultant` | `omoa:packages/senpi-task/src/agents/builtin/plan-consultant.ts` | 예정 | — | — | ulw-plan(`omoa:packages/omo-senpi/skills/ulw-plan/`)과 함께 |
+| 서브에이전트 | `plan-reviewer` | `omoa:packages/senpi-task/src/agents/builtin/plan-reviewer.ts` | 예정 | — | — | ulw-plan과 함께 |
+
+## 미정
+
+| 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
+|---|---|---|---|---|---|---|
+| 도구 | `monitor` | `builtin/terminal/` | 미정 | — | — | 명령·파일·세션 변화 구독 |
+| 도구 | `memory` | `omoa:packages/omo-senpi/src/components/memory/tools.ts` | 미정 | — | — | |
+| 훅 | notepad(작업 메모 파일 규약) | `omoa:packages/omo-senpi/src/components/ultrawork/` | 미정 | — | — | ultrawork 지시문의 일부 |
+| 도구 | team (`team_create` 등) | `omoa:packages/senpi-task/src/tools/team/` | 미정 | — | — | |
+| 옵션 | category 라우팅 | `omoa:packages/senpi-task/src/tools/task/` | 미정 | — | — | 작업 종류별 모델 선택 |
+| 도구 | `eval` | `senpi:packages/senpi-codemode/src/` | 미정 | — | — | opencode에는 자체 Code Mode가 있음 |
