@@ -15,7 +15,7 @@ Built for opencode 2.5.1. Four features so far, all following senpi:
 - **explore**: opencode's built-in `explore` subagent gets senpi's explore prompt.
 - **LSP tools**: `lsp_diagnostics`, `lsp_goto_definition`, `lsp_find_references` and `lsp_symbols` as native tools.
 
-The todo and goal code started from [opencode-todo-goal](https://github.com/donghae0414/opencode-todo-goal) v0.2.0 and was then brought up to senpi's latest behavior. [docs/senpi-parity.md](docs/senpi-parity.md) lists, item by item, what matches senpi, what was adapted for opencode, and what was left out and why. [docs/harness-status.md](docs/harness-status.md) (Korean) tracks every hook, subagent, tool, command, option and TUI piece: done, in progress, planned or undecided.
+The todo and goal code started from [opencode-todo-goal](https://github.com/donghae0414/opencode-todo-goal) v0.2.0 and was then brought up to senpi's latest behavior. [docs/senpi-parity.md](docs/senpi-parity.md) (Korean) lists, item by item, what matches senpi, what was adapted for opencode, and what was left out and why. [docs/harness-status.md](docs/harness-status.md) (Korean) tracks every hook, subagent, tool, command, option and TUI piece: done, in progress, planned or undecided.
 
 <img src="docs/images/sidebar.png" alt="opencode sidebar with the Goal block (Goal active and its objective) above the Todo block (active phase and its tasks)" width="404">
 

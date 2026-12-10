@@ -1,97 +1,96 @@
 # senpi parity
 
-How this plugin's todo and goal compare with senpi at commit `fd94da8ccd`
-(`packages/coding-agent/src/core/extensions/builtin/todotools` and `.../goal`), on opencode 2.5.1.
+이 문서는 이 플러그인의 todo와 goal을 senpi 커밋 `fd94da8ccd`(`packages/coding-agent/src/core/extensions/builtin/todotools`와 `.../goal`)와 비교한다. 기준 버전은 opencode 2.5.1이다.
 
-- **match**: same text or same rule.
-- **adapted**: same intent, reshaped for an opencode v2 plugin; the reason says what changed.
-- **skipped**: not ported; the reason says why.
+- **match**: 텍스트 또는 규칙이 같다.
+- **adapted**: 의도는 같다. opencode v2 플러그인에 맞게 형태를 바꾸었다. 바꾼 내용은 이유 열에 있다.
+- **skipped**: 가져오지 않았다. 그 이유는 이유 열에 있다.
 
 ## Todo
 
-| senpi file / behavior | Plugin file | Status | Reason |
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
 |---|---|---|---|
-| `prompt.ts` `TODO_TOOL_DESCRIPTION` | `src/todo/prompt.ts` | match | Verbatim; `test/fixtures/senpi-prompts.json` holds the shipped copy. |
-| `prompt.ts` `TASK_MANAGEMENT_SECTION` (default "diet" section) | `src/todo/prompt.ts`, `src/todo/system.ts` | match | Added to the system prompt of every request whose tools include `todo`. |
-| `prompt.ts` `FULL_TASK_MANAGEMENT_SECTION`, `presetOwnsTodoRules` | none | skipped | Both depend on senpi prompt presets; opencode has none, so the default section applies. |
-| `tools/todo.ts` parameter schema and field descriptions | `src/todo/prompt.ts` | match | Same fields and wording as JSON Schema; `op` stays optional so a call without it can be inferred. |
-| `tools/todo.ts` prompt snippet and guidelines | `src/todo/prompt.ts`, `src/todo/system.ts` | adapted | opencode has no per-tool guideline slot, so they follow the section under `## todo`. |
-| `normalize.ts` `prepareTodoArguments` (before schema validation) | `src/todo/tool.ts`, `src/todo/normalize.ts` | adapted | Runs in the tool `execute.before` hook, which opencode runs before validating input. |
-| `normalize.ts` `normalizeTodoParams` (op inference, aliases, blank padding) | `src/todo/normalize.ts` | match | Ported unchanged. |
-| `fuzzy-match.ts`, `todo-resolution.ts` (`[auto-matched]`, "Did you mean") | `src/todo/fuzzy.ts`, `src/todo/operations.ts` | match | The ambiguity hint names `/todo` instead of `/todo edit`, which is not ported. |
-| `todo-operations.ts` (duplicate merge on init, append without a phase) | `src/todo/operations.ts` | match | Ported unchanged. |
-| `todo-query.ts` | `src/todo/operations.ts`, `src/todo/state.ts` | match | Ported unchanged. |
-| `todo-format.ts` `formatSummary` with `Ask:` / `Now:` / `Next:` | `src/todo/rendering.ts` | match | Every result and error opens with the three lines. |
-| `todo-format.ts` handoff cues | none | skipped | The cue names the Ask / For you handoff block of senpi's prompt. opencode's prompt has no such block, and senpi sends no cue for prompts without one. |
-| `todo-ask.ts` `captureListAsk` | `src/todo/ask.ts` | adapted | Reads opencode user messages: the first list anchors to the first request, a later list to the newest. The compaction restore request is not needed because the list lives in plugin storage. |
-| `todo-storage.ts` (branch entries) | `src/todo/reader.ts` | adapted | The list is kept in plugin storage per assistant message, so revert, fork and compaction keep it consistent. |
-| `first-turn.ts` `FIRST_TURN_REMINDER` | `src/todo/first-turn.ts` | match | Verbatim text. |
-| `first-turn.ts` gate (first typed request, not a question or exclamation, not after synthetic input) | `src/todo/first-turn.ts` | adapted | Placed by the `context` hook right after the first request on every request of the session, the way senpi's persisted reminder stays in history. |
-| `first-turn.ts` forced `tool_choice` | none | skipped | opencode 2.5.1 request options have no tool choice, so the reminder is the only nudge. |
-| `todo.firstTurnPlan` setting, print/json mode gate | none | skipped | No plugin setting or run-mode signal for this in opencode. |
-| `commands.ts` `/todo` view, append, start, done, drop, rm, help | `src/todo/command.ts` | adapted | Output is a TUI toast. A user edit leaves senpi's hidden note to the model as a synthetic message that waits for the next turn. |
-| `commands.ts` `/todo edit`, `copy`, `export`, `import` | none | skipped | A server plugin has no editor overlay or clipboard, and it serves many directories, so `TODO.md` has no single base path. |
-| `markdown.ts` | `src/todo/markdown.ts` | adapted | Only `phasesToMarkdown`, which `/todo` uses; the parser served the skipped verbs. |
-| `todo-widget.ts`, `todo-widget-component.ts` | `src/tui/sidebar.tsx`, `src/tui/rows.ts` | adapted | The opencode sidebar Todo block shows the active phase and its tasks. |
-| `session-working.ts` (paused title) | none | skipped | Needs senpi's session liveness watcher. |
-| `native-todo-mirror.ts` (Cursor `todos`) | none | skipped | Specific to the Cursor provider. |
-| Adopting todo results run on another process ("hands") | none | skipped | opencode has no remote tool execution. |
+| `prompt.ts` `TODO_TOOL_DESCRIPTION` | `src/todo/prompt.ts` | match | 원문 그대로이다. `test/fixtures/senpi-prompts.json`에 배포본 사본이 있다. |
+| `prompt.ts` `TASK_MANAGEMENT_SECTION`(기본 "diet" 섹션) | `src/todo/prompt.ts`, `src/todo/system.ts` | match | 도구 목록에 `todo`가 있는 모든 요청의 시스템 프롬프트에 추가한다. |
+| `prompt.ts` `FULL_TASK_MANAGEMENT_SECTION`, `presetOwnsTodoRules` | 없음 | skipped | 둘 다 senpi 프롬프트 프리셋에 의존한다. opencode에는 프리셋이 없다. 그래서 기본 섹션을 적용한다. |
+| `tools/todo.ts` 매개변수 스키마와 필드 설명 | `src/todo/prompt.ts` | match | JSON Schema의 필드와 문구가 같다. `op`는 선택 필드로 둔다. 그래서 `op`가 없는 호출도 추론할 수 있다. |
+| `tools/todo.ts` 프롬프트 스니펫과 가이드라인 | `src/todo/prompt.ts`, `src/todo/system.ts` | adapted | opencode에는 도구별 가이드라인 슬롯이 없다. 그래서 가이드라인은 `## todo` 아래의 섹션 뒤에 둔다. |
+| `normalize.ts` `prepareTodoArguments`(스키마 검증 전) | `src/todo/tool.ts`, `src/todo/normalize.ts` | adapted | 도구 `execute.before` 훅에서 실행한다. opencode는 입력을 검증하기 전에 이 훅을 실행한다. |
+| `normalize.ts` `normalizeTodoParams`(op 추론, 별칭, 빈 패딩) | `src/todo/normalize.ts` | match | 바꾸지 않고 가져왔다. |
+| `fuzzy-match.ts`, `todo-resolution.ts`(`[auto-matched]`, "Did you mean") | `src/todo/fuzzy.ts`, `src/todo/operations.ts` | match | 모호성 힌트는 `/todo edit` 대신 `/todo`를 안내한다. `/todo edit`는 가져오지 않았다. |
+| `todo-operations.ts`(init의 중복 병합, 단계 없는 append) | `src/todo/operations.ts` | match | 바꾸지 않고 가져왔다. |
+| `todo-query.ts` | `src/todo/operations.ts`, `src/todo/state.ts` | match | 바꾸지 않고 가져왔다. |
+| `todo-format.ts` `formatSummary`(`Ask:` / `Now:` / `Next:`) | `src/todo/rendering.ts` | match | 모든 결과와 오류는 이 세 줄로 시작한다. |
+| `todo-format.ts` 핸드오프 신호 | 없음 | skipped | 이 신호는 senpi 프롬프트의 Ask / For you 핸드오프 블록을 가리킨다. opencode 프롬프트에는 이 블록이 없다. senpi도 이 블록이 없는 프롬프트에는 신호를 보내지 않는다. |
+| `todo-ask.ts` `captureListAsk` | `src/todo/ask.ts` | adapted | opencode 사용자 메시지를 읽는다. 첫 목록은 첫 요청에 연결한다. 이후 목록은 가장 새 요청에 연결한다. 목록은 플러그인 저장소에 있다. 그래서 압축 후 복원 요청은 필요 없다. |
+| `todo-storage.ts`(브랜치 엔트리) | `src/todo/reader.ts` | adapted | 목록은 assistant 메시지마다 플러그인 저장소에 저장한다. 그래서 되돌리기, 포크, 압축 후에도 목록이 일관된다. |
+| `first-turn.ts` `FIRST_TURN_REMINDER` | `src/todo/first-turn.ts` | match | 원문 그대로이다. |
+| `first-turn.ts` 게이트(첫 입력 요청, 질문·감탄문이 아님, 합성 입력 뒤가 아님) | `src/todo/first-turn.ts` | adapted | `context` 훅이 세션의 모든 요청에서 첫 요청 바로 뒤에 리마인더를 둔다. 이것은 senpi에서 저장된 리마인더가 기록에 남는 방식과 같다. |
+| `first-turn.ts` 강제 `tool_choice` | 없음 | skipped | opencode 2.5.1 요청 옵션에는 tool choice가 없다. 그래서 리마인더만 모델을 유도한다. |
+| `todo.firstTurnPlan` 설정, print/json 모드 게이트 | 없음 | skipped | opencode에는 이것을 위한 플러그인 설정과 실행 모드 신호가 없다. |
+| `commands.ts` `/todo` view, append, start, done, drop, rm, help | `src/todo/command.ts` | adapted | 출력은 TUI 토스트이다. 사용자가 목록을 편집하면 senpi의 숨은 모델 안내를 합성 메시지로 남긴다. 이 메시지는 다음 턴까지 기다린다. |
+| `commands.ts` `/todo edit`, `copy`, `export`, `import` | 없음 | skipped | 서버 플러그인에는 에디터 오버레이와 클립보드가 없다. 또 서버 플러그인은 여러 디렉터리를 처리한다. 그래서 `TODO.md`의 기준 경로를 하나로 정할 수 없다. |
+| `markdown.ts` | `src/todo/markdown.ts` | adapted | `/todo`가 사용하는 `phasesToMarkdown`만 가져왔다. 파서는 가져오지 않은 동사에만 사용되었다. |
+| `todo-widget.ts`, `todo-widget-component.ts` | `src/tui/sidebar.tsx`, `src/tui/rows.ts` | adapted | opencode 사이드바의 Todo 블록이 활성 단계와 그 작업을 보여 준다. |
+| `session-working.ts`(일시정지 제목) | 없음 | skipped | senpi의 세션 활성 감시기가 필요하다. |
+| `native-todo-mirror.ts`(Cursor `todos`) | 없음 | skipped | Cursor 공급자 전용이다. |
+| 다른 프로세스("hands")에서 실행한 todo 결과 채택 | 없음 | skipped | opencode에는 원격 도구 실행이 없다. |
 
 ## Goal
 
-| senpi file / behavior | Plugin file | Status | Reason |
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
 |---|---|---|---|
-| `transitions.ts` | `src/goal/transitions.ts` | match | Same allowed transitions per source and same errors. |
-| `todo-gate.ts` completion error, `todoResultAddsOpenTasks` | `src/goal/gate.ts` | match | Same text; `test/fixtures/senpi-todo-gate.json` holds it. |
-| `todo-gate.ts` stale-goal reminder | `src/goal/gate.ts` | adapted | Says a new goal "replaces" the completed one: goals are not archived here. |
-| `validation.ts` 4,000 code point cap, cut at the nearest whitespace | `src/goal/validation.ts` | match | Same cap and lookback. |
-| `validation.ts` side file with the full objective | `src/goal/validation.ts`, `src/goal/tools.ts` | adapted | The marker and notice say the full text is not kept; plugin storage is not something the model can read. |
-| `tool-registration.ts` `update_goal`, `get_goal` descriptions and checks | `src/goal/tools.ts` | match | Same text and the same reason rules. |
-| `tool-registration.ts` `create_goal` description | `src/goal/tools.ts` | adapted | Drops the side file and archive wording. |
-| `prompt.ts` continuation prompt | `src/goal/prompt.ts` | adapted | Same text with the permission-exclusion clause. Drops the `stop_session` bullet (no such tool) and names opencode's `question` tool. |
-| `prompt.ts` GPT-6 Astra prompt | `src/goal/prompt.ts` | match | Chosen from the session's model id with senpi's matcher. |
-| `prompt.ts` generic stall notice | `src/goal/prompt.ts` | match | Same text. |
-| `prompt.ts` stall notice for live channels | none | skipped | Its advice names senpi tools (`bash_output`, `task_output`, `eval`). |
-| `prompt.ts` output-length recovery prompt | none | skipped | No plugin hook sees a length-cut response. |
-| `todo-owed-backstop.ts` reminder text, two-reminder cap, reset on a closed task | `src/goal/backstop.ts` | match | Same text, cap and reset rule; the stop notice points at `/todo done` and `/todo drop`. |
-| `todo-owed-backstop.ts` suppressions | `src/goal/continuation.ts`, `src/goal/backstop.ts` | adapted | Child sessions, background work, the `backstop: false` option, question tool calls and a closing question are honored. opencode's idle hook never runs after an interrupt or failure. Run mode and length-cut checks have no opencode signal. |
-| `continuation.ts`, `agent-end-continuation.ts` | `src/goal/continuation.ts` | adapted | Continues from opencode's `experimental.idle` hook. A goal is blocked after 8 unchanged rounds or 60 rounds without progress. |
-| `command.ts`, `command-registration.ts` `/goal` | `src/goal/command.ts` | adapted | Follows opencode's built-in `/goal` syntax (`pause`, `resume`, `clear`). A new objective replaces the goal without a confirm dialog, which a server plugin cannot show. |
-| `store.ts`, `persistence.ts`, `goal-file-lock.ts` | `src/goal/store.ts` | adapted | Plugin storage under one server process instead of locked files; no archive. |
-| `stop-pause.ts`, `direct-input-lifecycle.ts` | `src/goal/continuation.ts` | adapted | A user interrupt or a failed session pauses the goal, and a new message resumes one blocked by the round caps. |
-| `session-start-continuation.ts`, `reload-reengagement.ts`, `continuation-recovery.ts` | `src/goal/continuation.ts` | adapted | An active goal found after a server restart is paused with its reason instead of re-engaged. |
-| `ui.ts`, `renderers.ts`, `format.ts` | `src/tui/sidebar.tsx`, `src/goal/compat-rpc.ts` | adapted | The sidebar Goal block and opencode's own goal indicator show the goal. |
-| `cache-warm*`, `monitor-continuation*`, `provider-retry.ts`, `rpc-wait-surface.ts`, `wait-*`, `elapsed-ticker.ts`, `turn-end-liveness*`, `parked-wait.ts` | none | skipped | Tied to senpi internals with no opencode v2 equivalent; out of scope. |
+| `transitions.ts` | `src/goal/transitions.ts` | match | 출처별 허용 전환과 오류가 같다. |
+| `todo-gate.ts` 완료 오류, `todoResultAddsOpenTasks` | `src/goal/gate.ts` | match | 텍스트가 같다. `test/fixtures/senpi-todo-gate.json`에 그 텍스트가 있다. |
+| `todo-gate.ts` 오래된 goal 리마인더 | `src/goal/gate.ts` | adapted | 새 goal이 완료된 goal을 "대체한다"고 안내한다. 이 플러그인은 goal을 보관하지 않는다. |
+| `validation.ts` 4,000 코드 포인트 상한, 가장 가까운 공백에서 자름 | `src/goal/validation.ts` | match | 상한과 되돌아보기 범위가 같다. |
+| `validation.ts` 전체 목표를 담은 사이드 파일 | `src/goal/validation.ts`, `src/goal/tools.ts` | adapted | 표시와 안내는 전체 텍스트를 보관하지 않는다고 알린다. 모델은 플러그인 저장소를 읽을 수 없다. |
+| `tool-registration.ts` `update_goal`, `get_goal` 설명과 검사 | `src/goal/tools.ts` | match | 텍스트와 이유 규칙이 같다. |
+| `tool-registration.ts` `create_goal` 설명 | `src/goal/tools.ts` | adapted | 사이드 파일과 보관 문구를 뺀다. |
+| `prompt.ts` 계속 진행 프롬프트 | `src/goal/prompt.ts` | adapted | 텍스트가 같고 권한 제외 조항을 포함한다. `stop_session` 항목은 뺀다(그 도구가 없다). opencode의 `question` 도구를 안내한다. |
+| `prompt.ts` GPT-6 Astra 프롬프트 | `src/goal/prompt.ts` | match | 세션의 모델 id로 고른다. 이때 senpi의 매처를 사용한다. |
+| `prompt.ts` 일반 정체 안내 | `src/goal/prompt.ts` | match | 텍스트가 같다. |
+| `prompt.ts` 활성 채널용 정체 안내 | 없음 | skipped | 이 안내는 senpi 도구(`bash_output`, `task_output`, `eval`)를 안내한다. |
+| `prompt.ts` 출력 길이 복구 프롬프트 | 없음 | skipped | 길이 때문에 잘린 응답을 보는 플러그인 훅이 없다. |
+| `todo-owed-backstop.ts` 리마인더 텍스트, 리마인더 2회 상한, 작업 종료 시 초기화 | `src/goal/backstop.ts` | match | 텍스트, 상한, 초기화 규칙이 같다. 중지 안내는 `/todo done`과 `/todo drop`을 안내한다. |
+| `todo-owed-backstop.ts` 억제 조건 | `src/goal/continuation.ts`, `src/goal/backstop.ts` | adapted | 자식 세션, 백그라운드 작업, `backstop: false` 옵션, question 도구 호출, 질문으로 끝나는 응답을 따른다. opencode의 idle 훅은 중단이나 실패 뒤에 실행되지 않는다. 실행 모드 검사와 길이 잘림 검사에는 opencode 신호가 없다. |
+| `continuation.ts`, `agent-end-continuation.ts` | `src/goal/continuation.ts` | adapted | opencode의 `experimental.idle` 훅에서 계속 진행한다. 변화 없는 라운드가 8회이거나 진전 없는 라운드가 60회이면 goal을 blocked로 바꾼다. |
+| `command.ts`, `command-registration.ts` `/goal` | `src/goal/command.ts` | adapted | opencode 내장 `/goal` 문법(`pause`, `resume`, `clear`)을 따른다. 새 목표는 확인 대화상자 없이 goal을 대체한다. 서버 플러그인은 확인 대화상자를 표시할 수 없다. |
+| `store.ts`, `persistence.ts`, `goal-file-lock.ts` | `src/goal/store.ts` | adapted | 잠금 파일 대신 서버 프로세스 하나의 플러그인 저장소를 사용한다. 보관 기능은 없다. |
+| `stop-pause.ts`, `direct-input-lifecycle.ts` | `src/goal/continuation.ts` | adapted | 사용자 중단이나 세션 실패는 goal을 일시정지한다. 라운드 상한 때문에 blocked가 된 goal은 새 메시지로 재개한다. |
+| `session-start-continuation.ts`, `reload-reengagement.ts`, `continuation-recovery.ts` | `src/goal/continuation.ts` | adapted | 서버 재시작 후 활성 goal이 있으면 다시 진행하지 않는다. 그 goal을 이유와 함께 일시정지한다. |
+| `ui.ts`, `renderers.ts`, `format.ts` | `src/tui/sidebar.tsx`, `src/goal/compat-rpc.ts` | adapted | 사이드바의 Goal 블록과 opencode의 goal 표시기가 goal을 보여 준다. |
+| `cache-warm*`, `monitor-continuation*`, `provider-retry.ts`, `rpc-wait-surface.ts`, `wait-*`, `elapsed-ticker.ts`, `turn-end-liveness*`, `parked-wait.ts` | 없음 | skipped | senpi 내부 구조에 의존하고 opencode v2에 대응하는 것이 없다. 범위 밖이다. |
 
 ## Explore
 
-Compared with senpi's `packages/senpi-task/src/agents/builtin/explore.ts` at oh-my-openagent commit `3979885dd1`.
+oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/senpi-task/src/agents/builtin/explore.ts`와 비교한다.
 
-| senpi file / behavior | Plugin file | Status | Reason |
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
 |---|---|---|---|
-| `EXPLORE_AGENT.description` | `src/explore/prompt.ts` | match | Verbatim. |
-| `EXPLORE_AGENT.prompt` | `src/explore/prompt.ts` | adapted | Verbatim except the tool names: `find` is opencode's `glob`, and the read-only bash broker line names `webfetch`, `websearch` and the read-only shell. The two LSP lines list only the registered `lsp_*` tools and lose their LSP wording when none is. |
-| A separate `explore` agent | `src/explore/agent.ts` | adapted | opencode already ships an `explore` subagent; the plugin replaces its description and prompt instead of adding a second one. |
-| `tools` allow list (`read`, `find`, `grep`, `ls`, `bash`, `lsp_*`) | `src/explore/agent.ts` | adapted | opencode's explore permissions stay for grep, glob, read, webfetch, websearch and external_directory, with no subagents; allow rules for the registered `lsp_*` tools go right after its deny-all, so user rules still come later. |
-| Read-only bash broker | `src/explore/agent.ts` | adapted | opencode's explore allows every shell command, so the plugin replaces that rule with `shell` deny-all, allows for read-only commands (`ls`, `cat`, `head`, `tail`, `wc`, `rg`, `grep`, `find`, read-only `git` and `gh` subcommands, ...), and denies after them for their writing forms (any `>` redirect, `find -exec`/`-delete`, `rg --pre`, `git --output`, ...). opencode checks each command of a shell line on its own, and refuses a line its scanner cannot analyze (`eval`, ...). Checked by E2E scenario E15. |
-| `x_search` denied, `executionMode: "in-process"` | none | skipped | No such tool or execution mode in opencode. |
-| User override of the agent | `src/explore/agent.ts` | adapted | opencode applies `agents.explore` from the user's config after external plugins, so the user's `system`, `description` and `permissions` win; checked by E2E scenario E13. |
+| `EXPLORE_AGENT.description` | `src/explore/prompt.ts` | match | 원문 그대로이다. |
+| `EXPLORE_AGENT.prompt` | `src/explore/prompt.ts` | adapted | 도구 이름만 다르고 원문 그대로이다. `find`는 opencode의 `glob`이다. 읽기 전용 bash 브로커 줄은 `webfetch`, `websearch`, 읽기 전용 셸을 안내한다. LSP 두 줄은 등록된 `lsp_*` 도구만 나열한다. 등록된 도구가 없으면 LSP 문구를 뺀다. |
+| 별도의 `explore` 에이전트 | `src/explore/agent.ts` | adapted | opencode에는 이미 `explore` 서브에이전트가 있다. 플러그인은 두 번째 에이전트를 추가하지 않는다. 기존 에이전트의 설명과 프롬프트를 대체한다. |
+| `tools` 허용 목록(`read`, `find`, `grep`, `ls`, `bash`, `lsp_*`) | `src/explore/agent.ts` | adapted | opencode explore의 grep, glob, read, webfetch, websearch, external_directory 권한은 그대로 둔다. 서브에이전트는 허용하지 않는다. 등록된 `lsp_*` 도구의 허용 규칙은 explore의 전체 거부 규칙 바로 뒤에 둔다. 그래서 사용자 규칙은 여전히 그 뒤에 온다. |
+| 읽기 전용 bash 브로커 | `src/explore/agent.ts` | adapted | opencode explore는 모든 셸 명령을 허용한다. 그래서 플러그인은 그 규칙을 `shell` 전체 거부로 대체한다. 그 뒤에 읽기 전용 명령(`ls`, `cat`, `head`, `tail`, `wc`, `rg`, `grep`, `find`, 읽기 전용 `git`·`gh` 하위 명령, ...)을 허용한다. 그 뒤에 이 명령들의 쓰기 형태(모든 `>` 리디렉션, `find -exec`/`-delete`, `rg --pre`, `git --output`, ...)를 거부한다. opencode는 셸 줄의 각 명령을 따로 검사한다. 스캐너가 분석할 수 없는 줄(`eval`, ...)은 거부한다. E2E 시나리오 E15로 확인한다. |
+| `x_search` 거부, `executionMode: "in-process"` | 없음 | skipped | opencode에는 그 도구와 실행 모드가 없다. |
+| 사용자의 에이전트 재정의 | `src/explore/agent.ts` | adapted | opencode는 외부 플러그인 뒤에 사용자 설정의 `agents.explore`를 적용한다. 그래서 사용자의 `system`, `description`, `permissions`가 우선한다. E2E 시나리오 E13으로 확인한다. |
 
-## LSP tools
+## LSP 도구
 
-senpi gets its LSP tools from oh-my-openagent's lsp daemon. This plugin ports the MIT [lsp-tools-mcp](https://github.com/code-yeongyu/lsp-tools-mcp) at commit `9cc6f75` instead, and follows senpi's `components/lsp/index.ts` for names and switches.
+senpi는 oh-my-openagent의 lsp 데몬에서 LSP 도구를 가져온다. 이 플러그인은 그 대신 MIT 라이선스의 [lsp-tools-mcp](https://github.com/code-yeongyu/lsp-tools-mcp) 커밋 `9cc6f75`를 가져왔다. 이름과 스위치는 senpi의 `components/lsp/index.ts`를 따른다.
 
-| senpi / lsp-tools-mcp behavior | Plugin file | Status | Reason |
+| senpi / lsp-tools-mcp 동작 | 플러그인 파일 | 상태 | 이유 |
 |---|---|---|---|
-| `lsp_diagnostics`, `lsp_goto_definition`, `lsp_find_references`, `lsp_symbols` | `src/lsp/tools.ts`, `src/lsp/register.ts` | adapted | lsp-tools-mcp's executors and descriptions, registered as native opencode tools instead of MCP tools; relative paths start at the session's directory. |
-| `lsp_prepare_rename`, `lsp_rename`, `status` | none | skipped | Not requested; rename writes files, which does not fit the read-only explore agent. |
-| LSP client, JSON-RPC transport, server manager, server definitions | `src/lsp/` | match | Ported; each plugin instance owns one manager and stops its servers on cleanup. |
-| Process signal cleanup handlers | none | skipped | A plugin must not install SIGINT/SIGTERM handlers in the opencode host; the plugin cleanup stops the servers. |
-| Cargo workspace root detection | `src/lsp/workspace-root.ts` | skipped | Needs a `cargo metadata` run and a TOML parser; the marker walk (`Cargo.toml`, `package.json`, `.git`, ...) still finds Rust roots in the common case. |
-| `.codex/lsp-client.json` server config | `src/lsp/config-loader.ts` | adapted | Reads the `lsp` key of the opencode config files instead (same entry shape as opencode's `ConfigLSP` schema). |
-| lsp-core project entries use the built-in command; omo-senpi warns about project-local commands | `src/lsp/config-loader.ts`, `src/lsp/tools.ts` | match | An `opencode.json` or `.opencode/opencode.json` found by walking up from the project may only tune a built-in server (`extensions`, `priority`, `initialization`, `disabled`). Its `command` and `env` are ignored, an entry for a server that is not built in is skipped, and each such entry logs one warning that tells the user to move custom commands to the global config. Only the global config directory, `OPENCODE_CONFIG` and `OPENCODE_CONFIG_CONTENT` may set them, since a repository cannot choose those. |
-| `omo-senpi-lsp-tools-enabled` flag | `src/options.ts` | adapted | Plugin option `lsp.enabled`. |
-| `omo-senpi-lsp-post-edit-diagnostics-enabled` flag | `src/options.ts`, `src/lsp/register.ts` | adapted | Plugin option `lsp.diagnostics` (default `true`); it is also off with `lsp.enabled: false` or `lsp_diagnostics` in `disabled_tools`. |
-| Post-edit diagnostics (`post-edit-diagnostics.ts`, lsp-core `post-edit`) | `src/lsp/post-edit.ts` | adapted | Own implementation in opencode's tool `execute.after` hook: after `write`, `edit` or `patch` succeeds, each edited file (patch: added, updated and moved-to files) gets `lsp_diagnostics` with `severity: "error"`, and errors are appended as `LSP errors detected in <file>, please fix:`. In Code Mode the note also goes into the string output a script receives. A file type with no configured server is cached per session and a missing server is noted once; compaction clears the cache. senpi's widget, its install-decision guidance and its project / temp / agent-dir file classification are not ported, so a missing-server note is shown for any file location. Checked by E2E scenario E14. |
-| Tool search exposure (`exposure: "search"`) | `src/lsp/register.ts` | adapted | The tools keep opencode's default Code Mode setting, so with Code Mode on they sit in its catalog and the model finds them with `search` and calls them through `execute`, like senpi's search exposure. |
-| omo-opencode `disabled_tools` | `src/options.ts`, `src/lsp/register.ts` | adapted | Removes the named tools from the tool list; the explore prompt drops the missing `lsp_*` tools. |
+| `lsp_diagnostics`, `lsp_goto_definition`, `lsp_find_references`, `lsp_symbols` | `src/lsp/tools.ts`, `src/lsp/register.ts` | adapted | lsp-tools-mcp의 실행기와 설명을 MCP 도구 대신 opencode 네이티브 도구로 등록한다. 상대 경로는 세션 디렉터리에서 시작한다. |
+| `lsp_prepare_rename`, `lsp_rename`, `status` | 없음 | skipped | 요청되지 않았다. rename은 파일을 쓴다. 이것은 읽기 전용 explore 에이전트와 맞지 않는다. |
+| LSP 클라이언트, JSON-RPC 전송, 서버 관리자, 서버 정의 | `src/lsp/` | match | 가져왔다. 플러그인 인스턴스마다 관리자 하나를 소유한다. 정리 단계에서 그 서버들을 중지한다. |
+| 프로세스 시그널 정리 핸들러 | 없음 | skipped | 플러그인은 opencode 호스트에 SIGINT/SIGTERM 핸들러를 설치하면 안 된다. 플러그인 정리 단계가 서버를 중지한다. |
+| Cargo 작업 공간 루트 감지 | `src/lsp/workspace-root.ts` | skipped | `cargo metadata` 실행과 TOML 파서가 필요하다. 일반적인 경우에는 마커 탐색(`Cargo.toml`, `package.json`, `.git`, ...)으로 Rust 루트를 찾는다. |
+| `.codex/lsp-client.json` 서버 설정 | `src/lsp/config-loader.ts` | adapted | 그 대신 opencode 설정 파일의 `lsp` 키를 읽는다. 엔트리 형태는 opencode의 `ConfigLSP` 스키마와 같다. |
+| lsp-core 프로젝트 엔트리는 내장 명령을 사용함, omo-senpi는 프로젝트 로컬 명령에 경고함 | `src/lsp/config-loader.ts`, `src/lsp/tools.ts` | match | 프로젝트에서 위로 올라가며 찾은 `opencode.json` 또는 `.opencode/opencode.json`은 내장 서버만 조정할 수 있다(`extensions`, `priority`, `initialization`, `disabled`). 그 파일의 `command`와 `env`는 무시한다. 내장이 아닌 서버의 엔트리는 건너뛴다. 이런 엔트리마다 경고를 하나 기록한다. 경고는 사용자 정의 명령을 전역 설정으로 옮기라고 안내한다. 전역 설정 디렉터리, `OPENCODE_CONFIG`, `OPENCODE_CONFIG_CONTENT`만 이 값들을 설정할 수 있다. 저장소는 이 값들을 선택할 수 없기 때문이다. |
+| `omo-senpi-lsp-tools-enabled` 플래그 | `src/options.ts` | adapted | 플러그인 옵션 `lsp.enabled`이다. |
+| `omo-senpi-lsp-post-edit-diagnostics-enabled` 플래그 | `src/options.ts`, `src/lsp/register.ts` | adapted | 플러그인 옵션 `lsp.diagnostics`(기본 `true`)이다. `lsp.enabled: false`이거나 `disabled_tools`에 `lsp_diagnostics`가 있어도 꺼진다. |
+| 편집 후 진단(`post-edit-diagnostics.ts`, lsp-core `post-edit`) | `src/lsp/post-edit.ts` | adapted | opencode 도구 `execute.after` 훅에서 직접 구현한다. `write`, `edit`, `patch`가 성공하면 편집한 각 파일(patch: 추가, 수정, 이동 대상 파일)에 `severity: "error"`로 `lsp_diagnostics`를 실행한다. 오류는 `LSP errors detected in <file>, please fix:` 형태로 결과에 덧붙인다. Code Mode에서는 스크립트가 받는 문자열 출력에도 이 안내를 넣는다. 서버가 설정되지 않은 파일 형식은 세션마다 캐시한다. 설치되지 않은 서버는 한 번만 안내한다. 압축은 이 캐시를 지운다. senpi의 위젯, 설치 결정 안내, 프로젝트 / 임시 / 에이전트 디렉터리 파일 분류는 가져오지 않았다. 그래서 서버 없음 안내는 파일 위치와 관계없이 표시한다. E2E 시나리오 E14로 확인한다. |
+| 도구 검색 노출(`exposure: "search"`) | `src/lsp/register.ts` | adapted | 이 도구들은 opencode의 기본 Code Mode 설정을 유지한다. Code Mode가 켜져 있으면 도구는 Code Mode 카탈로그에 있다. 모델은 `search`로 도구를 찾고 `execute`로 호출한다. 이것은 senpi의 search 노출과 같다. |
+| omo-opencode `disabled_tools` | `src/options.ts`, `src/lsp/register.ts` | adapted | 지정한 도구를 도구 목록에서 제거한다. explore 프롬프트는 없는 `lsp_*` 도구를 뺀다. |
