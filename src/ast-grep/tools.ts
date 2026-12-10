@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-SUL-1.0
-// This file, unlike the MIT files of this package, is licensed under the Sustainable Use License 1.0:
-// see LICENSES/SUL-1.0.md. Copyright (c) Yeongyu Kim and senpi contributors.
-// Source: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/mcp.ts (commit 3979885dd1).
-// MODIFIED: native opencode tools instead of a stdio MCP server, so the JSON-RPC layer, idle timeout and parent
-// watchdog are gone; the tools carry the ast_grep_ names senpi shows the model; the workdir defaults to the opencode
-// location directory and a relative one resolves against it; the binary comes from the @ast-grep/cli dependency.
+// 이 파일은 이 패키지의 MIT 파일과 다르게 Sustainable Use License 1.0을 따른다.
+// LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
+// 출처: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/mcp.ts (커밋 3979885dd1).
+// 수정: stdio MCP 서버 대신 opencode 네이티브 도구를 등록한다. 그래서 JSON-RPC 계층, 유휴 시간 초과, 부모 프로세스 감시가 없다.
+// 도구 이름은 senpi가 모델에 보여 주는 ast_grep_ 이름이다. 기본 작업 디렉터리는 opencode location 디렉터리이다.
+// 상대 경로 작업 디렉터리는 그 디렉터리에서 시작한다. 바이너리는 @ast-grep/cli 의존성에서 온다. 주석을 한국어로 옮겼다.
 
 import { resolve } from "node:path"
 import { AstGrepBinaryError, resolveAstGrepBinary } from "./binary.ts"
@@ -22,9 +22,8 @@ const LANGUAGES = [
 
 const STRICTNESS = ["cst", "smart", "ast", "relaxed", "signature"] as const
 
-// The parsers bound `pattern`, `rewrite` and `inlineRules` with Buffer.byteLength (UTF-8 BYTES) while JSON Schema
-// `maxLength` counts Unicode CODE POINTS, so the budget is published in the description and the parser stays
-// authoritative.
+// 파서는 `pattern`, `rewrite`, `inlineRules`를 Buffer.byteLength(UTF-8 바이트)로 제한한다. JSON Schema의 `maxLength`는
+// 유니코드 코드 포인트를 센다. 그래서 바이트 상한은 설명에 적는다. 최종 판정은 파서가 한다.
 const PATTERN_BYTES_NOTE = "Max 16 KiB (16384 BYTES, UTF-8): the limit counts bytes, not characters."
 const REWRITE_BYTES_NOTE = "Max 64 KiB (65536 BYTES, UTF-8): the limit counts bytes, not characters."
 const INLINE_RULES_BYTES_NOTE = "Max 64 KiB (65536 BYTES, UTF-8): the limit counts bytes, not characters."
@@ -156,8 +155,8 @@ export const AST_GREP_TOOLS: readonly AstGrepTool[] = [
         apply: { type: "boolean", description: "Write rule fixes to disk. Default false (dry run)." },
       },
       required: ["paths"],
-      // Exactly one explicit rule source per call: ruleFile XOR inlineRules. The scan parser enforces it, not a
-      // schema-level oneOf, because some model gateways reject JSON Schema composition keywords.
+      // 호출마다 명시한 규칙 소스는 정확히 하나이다(ruleFile 또는 inlineRules). 스키마의 oneOf가 아니라 scan 파서가
+      // 이 규칙을 적용한다. 일부 모델 게이트웨이는 JSON Schema 조합 키워드를 거부하기 때문이다.
       additionalProperties: false,
     },
   },
@@ -169,7 +168,7 @@ export interface AstGrepToolResult {
 }
 
 export interface AstGrepRunOptions {
-  /** The opencode location directory: the default workdir, and the base of a relative one. */
+  /** opencode location 디렉터리. 기본 작업 디렉터리이고, 상대 경로 작업 디렉터리의 기준이다. */
   readonly directory: string
   readonly signal?: AbortSignal
   readonly resolveBinary?: () => string

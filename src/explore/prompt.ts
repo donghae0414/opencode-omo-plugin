@@ -2,8 +2,8 @@
 // This file, unlike the rest of this package (MIT), is licensed under the Sustainable Use License 1.0:
 // see LICENSES/SUL-1.0.md. Copyright (c) Yeongyu Kim and senpi contributors.
 // Source: code-yeongyu/oh-my-openagent packages/senpi-task/src/agents/builtin/explore.ts (commit 3979885dd1).
-// MODIFIED: tool names adapted to opencode (find -> glob, the read-only bash broker -> read-only shell, webfetch and
-// websearch), and the lsp_* and ast_grep_search lines are built from the read-only tools this plugin actually registers.
+// 수정: 도구 이름을 opencode에 맞게 바꾸었다(find -> glob, 읽기 전용 bash 브로커 -> 읽기 전용 셸, webfetch와
+// websearch). lsp_*와 ast_grep_search 줄은 이 플러그인이 실제로 등록한 읽기 전용 도구로 만든다.
 
 import type { LspToolName } from "../lsp/tools.ts"
 

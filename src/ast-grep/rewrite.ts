@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: LicenseRef-SUL-1.0
-// This file, unlike the MIT files of this package, is licensed under the Sustainable Use License 1.0:
-// see LICENSES/SUL-1.0.md. Copyright (c) Yeongyu Kim and senpi contributors.
-// Source: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/tools/rewrite.ts (commit 3979885dd1).
-// MODIFIED: imports flattened, the tool name is ast_grep_rewrite, the unused input-schema export is dropped, the workdir default comes from the caller (no OMO_AST_GREP_PROJECT_CWD), and the preview-hook test seam is removed.
+// 이 파일은 이 패키지의 MIT 파일과 다르게 Sustainable Use License 1.0을 따른다.
+// LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
+// 출처: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/tools/rewrite.ts (커밋 3979885dd1).
+// 수정: import 경로를 평탄화했다. 도구 이름은 ast_grep_rewrite이다. 사용하지 않는 입력 스키마 export를 뺐다.
+// 기본 작업 디렉터리는 호출자가 정한다(OMO_AST_GREP_PROJECT_CWD는 사용하지 않는다). 미리보기 훅 테스트 지점을 뺐다.
+// 주석을 한국어로 옮겼다.
 
-// AST-aware rewrite: dry-run by default, mandatory metavariable preflight that `force` can never bypass,
-// and a two-pass apply (JSON preview, then a separate `--update-all` process) because
-// `sg` cannot combine JSON output with mutation.
+// AST 기반 rewrite. 기본 동작은 미리보기이다. 메타변수 사전 검사는 필수이고 `force`로 건너뛸 수 없다.
+// apply는 두 단계로 실행한다(JSON 미리보기, 그 뒤에 별도의 `--update-all` 프로세스).
+// `sg`는 JSON 출력과 파일 변경을 함께 할 수 없기 때문이다.
 
 import { normalizeRecords, type NormalizedMatch } from "./normalize.ts"
 import { validateRewriteHints } from "./pattern-hints.ts"
@@ -31,7 +33,7 @@ const MIN_TIMEOUT_MS = 1_000
 
 export const REWRITE_TOOL_NAME = "ast_grep_rewrite" as const
 
-// Verbatim model-facing description; do not reword.
+// 모델에 보이는 설명의 원문이다. 문구를 바꾸지 않는다.
 export const REWRITE_TOOL_DESCRIPTION =
   "Preview or apply an AST-aware rewrite. The pattern follows the same metavariable rules as `search`; the replacement may only reference metavariables captured by the pattern, and an empty replacement deletes the match. Dry-run is the default. Apply uses a JSON preview followed by a separate `--update-all` process because `sg` cannot safely combine JSON output and mutation. Truncated previews are never applied, and rewrite idempotency is not guaranteed."
 
@@ -86,15 +88,14 @@ export interface RewriteInput {
 }
 
 /**
- * Length in UNICODE CODE POINTS, not UTF-16 code units.
+ * 길이는 UTF-16 코드 단위가 아니라 유니코드 코드 포인트로 센다.
  *
- * The contract's per-string maxLength values are character counts, so a path,
- * glob or selector built from astral characters (each of which occupies two
- * UTF-16 units) must be accepted at exactly the limit. A naive `.length` check
- * would silently halve the usable length for any non-BMP string.
+ * 계약의 문자열별 maxLength 값은 문자 수이다. 그래서 astral 문자(각각 UTF-16 단위 두 개를 차지한다)로 만든
+ * 경로, glob, 선택자도 정확히 상한 길이에서 허용해야 한다. 단순한 `.length` 검사는 BMP 밖의 문자열에서
+ * 사용할 수 있는 길이를 반으로 줄인다.
  *
- * NOTE: `pattern` and `rewrite` are deliberately NOT measured this way — the
- * contract bounds those in KiB, so they stay byte-measured via Buffer.byteLength.
+ * 참고: `pattern`과 `rewrite`는 의도적으로 이 방법으로 세지 않는다. 계약은 이 둘을 KiB로 제한한다.
+ * 그래서 이 둘은 Buffer.byteLength로 바이트 수를 센다.
  */
 function codePointLength(value: string): number {
   return [...value].length
@@ -130,7 +131,7 @@ function parseRewriteInput(input: unknown): RewriteInput {
   if (typeof obj.pattern !== "string" || obj.pattern.length === 0) throw new Error("pattern must be a non-empty string")
   if (Buffer.byteLength(obj.pattern, "utf8") > MAX_PATTERN_BYTES) throw new Error("pattern must be at most 16KiB")
 
-  // The rewrite template is required but MAY be empty: an empty string deletes the match.
+  // rewrite 템플릿은 필수이다. 그러나 빈 문자열일 수 있다. 빈 문자열은 일치 항목을 지운다.
   if (typeof obj.rewrite !== "string") throw new Error("rewrite must be a string")
   if (Buffer.byteLength(obj.rewrite, "utf8") > MAX_REWRITE_BYTES) throw new Error("rewrite must be at most 64KiB")
 
@@ -247,12 +248,12 @@ function baseArgs(input: RewriteInput): string[] {
   return ["run", "-p", input.pattern, "-r", input.rewrite, "--lang", input.language]
 }
 
-/** Pass 1: JSON preview. Never mutates — `sg` only writes with `--update-all`. */
+/** 1단계: JSON 미리보기. 파일을 바꾸지 않는다. `sg`는 `--update-all`이 있을 때만 파일을 쓴다. */
 export function buildRewriteArgs(input: RewriteInput): string[] {
   return [...baseArgs(input), "--json=stream", ...scopeArgs(input), ...input.paths]
 }
 
-/** Pass 2: mutation. `--update-all` with NO `--json` (the combo previews without writing). */
+/** 2단계: 파일 변경. `--update-all`을 쓰고 `--json`은 쓰지 않는다(두 플래그를 함께 쓰면 미리보기만 한다). */
 export function buildRewriteApplyArgs(input: RewriteInput): string[] {
   return [...baseArgs(input), "--update-all", ...scopeArgs(input), ...input.paths]
 }
@@ -329,8 +330,8 @@ const RETRYABLE: ReadonlySet<RewriteErrorCode> = new Set<RewriteErrorCode>([
   "TIMEOUT",
 ])
 
-// `sg` emits "Warning: Pattern contains an ERROR node" on stderr for a malformed
-// query even when it exits 0, so a clean exit alone does not prove the pattern parsed.
+// 쿼리가 잘못되면 `sg`는 종료 코드가 0이어도 stderr에 "Warning: Pattern contains an ERROR node"를 출력한다.
+// 그래서 정상 종료만으로는 패턴을 파싱했다고 확인할 수 없다.
 const ERROR_NODE_RE = /Pattern contains an ERROR node/i
 
 function failure(
@@ -397,8 +398,8 @@ export async function executeRewrite(
 
   const workdir = input.workdir ?? process.cwd()
 
-  // Preflight. Unbound and cardinality rejections are always-reject inside
-  // validateRewriteHints, so `force` can never reach the spawn with them.
+  // 사전 검사. validateRewriteHints는 바인딩되지 않은 메타변수와 개수 불일치를 항상 거부한다.
+  // 그래서 이 오류가 있으면 `force`가 있어도 프로세스를 시작하지 않는다.
   const validation = validateRewriteHints(input.pattern, input.rewrite, input.language, {
     force: input.force,
     paths: input.paths,
@@ -417,7 +418,7 @@ export async function executeRewrite(
   }
   const warnings = validation.hints.map((hint) => hint.message)
 
-  // Pass 1 — JSON preview.
+  // 1단계: JSON 미리보기.
   let preview: Awaited<ReturnType<typeof spawnSgRunner>>
   try {
     preview = await spawnSgRunner({
@@ -489,7 +490,7 @@ export async function executeRewrite(
 
   if (!input.apply) return dryRun(null)
 
-  // Apply gating — every condition must hold before a mutating process is spawned.
+  // apply 조건. 파일을 바꾸는 프로세스를 시작하기 전에 모든 조건이 참이어야 한다.
   if (truncation.truncated) {
     return failure(
       "PREVIEW_TRUNCATED",
@@ -504,10 +505,9 @@ export async function executeRewrite(
     return dryRun(null, ["Nothing to apply: the preview found no matches."])
   }
 
-  // Budget is recomputed HERE — after every preceding await — so that time spent
-  // in the preview, in normalization, and in the staging window all count against
-  // the whole-call deadline. Computing it earlier would let a slow staging window
-  // push the mutation past the deadline the caller asked us to honor.
+  // 남은 시간은 여기에서, 앞의 모든 await 뒤에 다시 계산한다. 그래서 미리보기, 정규화, 준비 구간에서 사용한 시간도
+  // 전체 호출의 기한에 포함된다. 더 일찍 계산하면 준비 구간이 느릴 때 파일 변경이 호출자가 요청한 기한을
+  // 넘을 수 있다.
   const remainingBudgetMs = input.timeoutMs - elapsed()
   if (remainingBudgetMs <= 0) {
     return failure(
@@ -520,7 +520,7 @@ export async function executeRewrite(
     )
   }
 
-  // Pass 2 — mutation. No --json: `--update-all --json` previews without writing.
+  // 2단계: 파일 변경. --json은 쓰지 않는다. `--update-all --json`은 파일을 쓰지 않고 미리보기만 한다.
   let applyExitCode: number | null
   let applyStderr = ""
   try {
@@ -549,8 +549,8 @@ export async function executeRewrite(
     )
   }
 
-  // Exit 1 from the mutation pass after a non-empty preview means `sg` no longer
-  // sees those matches: the tree changed between passes. Never claim success.
+  // 미리보기가 비어 있지 않은데 변경 단계가 1로 종료하면, `sg`가 그 일치 항목을 더 이상 찾지 못한 것이다.
+  // 두 단계 사이에 파일 트리가 바뀌었다. 이때는 성공으로 보고하지 않는다.
   if (applyExitCode === 1) {
     return failure(
       "REWRITE_STALE_PREVIEW",

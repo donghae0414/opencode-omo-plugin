@@ -48,7 +48,7 @@ export const EXPLORE_SHELL_RULES: readonly Rule[] = [
 
 // Our transform runs after opencode's built-in agent plugin and before its config agent plugin, so a user's own
 // `agents.explore` settings still replace what is set here.
-/** `tools` are the read-only plugin tools explore may call: the registered LSP tools and `ast_grep_search`. */
+/** `tools`는 explore가 호출할 수 있는 읽기 전용 플러그인 도구이다. 등록된 LSP 도구와 `ast_grep_search`이다. */
 export async function registerExploreAgent(agent: Pick<Plugin.Context["agent"], "transform">, tools: readonly string[]) {
   await agent.transform((editor) => {
     if (!editor.get("explore")) return
@@ -58,8 +58,8 @@ export async function registerExploreAgent(agent: Pick<Plugin.Context["agent"], 
       // The built-in explore allows every shell command; its prompt alone asks for read-only ones.
       item.permissions = item.permissions.filter((rule) =>
         !(rule.action === "shell" && rule.resource === "*" && rule.effect === "allow"))
-      // Rules match last-wins: right after the built-in deny-all, the tool allows and the shell rules stay below any
-      // rule a user adds.
+      // 규칙은 마지막에 일치한 규칙이 이긴다. 도구 허용 규칙과 셸 규칙은 내장 전체 거부 규칙 바로 뒤에 둔다.
+      // 그래서 사용자가 추가한 규칙은 이 규칙들보다 뒤에 온다.
       const denyAll = item.permissions.findIndex((rule) => rule.action === "*" && rule.resource === "*" && rule.effect === "deny")
       item.permissions.splice(denyAll + 1, 0,
         ...tools.map((action) => ({ action, resource: "*", effect: "allow" as const })),

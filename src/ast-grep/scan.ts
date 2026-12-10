@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-SUL-1.0
-// This file, unlike the MIT files of this package, is licensed under the Sustainable Use License 1.0:
-// see LICENSES/SUL-1.0.md. Copyright (c) Yeongyu Kim and senpi contributors.
-// Source: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/tools/scan.ts (commit 3979885dd1).
-// MODIFIED: imports flattened, the tool name is ast_grep_scan, the unused input-schema export is dropped, and the workdir default comes from the caller (no OMO_AST_GREP_PROJECT_CWD).
+// 이 파일은 이 패키지의 MIT 파일과 다르게 Sustainable Use License 1.0을 따른다.
+// LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
+// 출처: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/tools/scan.ts (커밋 3979885dd1).
+// 수정: import 경로를 평탄화했다. 도구 이름은 ast_grep_scan이다. 사용하지 않는 입력 스키마 export를 뺐다.
+// 기본 작업 디렉터리는 호출자가 정한다(OMO_AST_GREP_PROJECT_CWD는 사용하지 않는다). 주석을 한국어로 옮겼다.
 
 import { normalizeRecords, type NormalizedMatch } from "./normalize.ts"
 import {
@@ -39,7 +40,7 @@ export interface ScanInput {
   readonly apply: boolean
 }
 
-/** JSON Schema maxLength counts Unicode code points, not UTF-16 code units. */
+/** JSON Schema의 maxLength는 UTF-16 코드 단위가 아니라 유니코드 코드 포인트를 센다. */
 function codePointLength(value: string): number {
   return [...value].length
 }
@@ -168,7 +169,7 @@ function scopeArgs(input: ScanInput): string[] {
   return args
 }
 
-/** Pass 1 is always a non-mutating JSON preview from one explicit rule source. */
+/** 1단계는 항상 명시한 규칙 소스 하나로 만든 JSON 미리보기이다. 파일을 바꾸지 않는다. */
 export function buildScanArgs(input: ScanInput): string[] {
   return [
     "scan",
@@ -180,7 +181,7 @@ export function buildScanArgs(input: ScanInput): string[] {
   ]
 }
 
-/** Pass 2 intentionally has --update-all and no JSON flag: JSON+update only previews. */
+/** 2단계는 의도적으로 --update-all을 쓰고 JSON 플래그를 쓰지 않는다. JSON과 update를 함께 쓰면 미리보기만 한다. */
 export function buildScanApplyArgs(input: ScanInput): string[] {
   return ["scan", ...sourceArgs(input), "--update-all", ...scopeArgs(input), ...input.paths]
 }

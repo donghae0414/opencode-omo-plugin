@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-SUL-1.0
-// This file, unlike the MIT files of this package, is licensed under the Sustainable Use License 1.0:
-// see LICENSES/SUL-1.0.md. Copyright (c) Yeongyu Kim and senpi contributors.
-// Source: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/sg-runner.ts (commit 3979885dd1).
-// MODIFIED: none: only the header and this package's import style.
+// 이 파일은 이 패키지의 MIT 파일과 다르게 Sustainable Use License 1.0을 따른다.
+// LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
+// 출처: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/sg-runner.ts (커밋 3979885dd1).
+// 수정: 코드는 바꾸지 않았다. 머리말을 추가하고, import 형식을 이 패키지에 맞추고, 주석을 한국어로 옮겼다.
 
 import { spawn } from "node:child_process"
 

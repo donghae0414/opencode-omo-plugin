@@ -24,13 +24,13 @@ export async function e16(host: QaHost) {
 
   // then
   const parent = await host.transcript(session, "parent")
-  // With Code Mode on, opencode lists plugin tools in its catalog, so the model may call them through `execute`.
+  // Code Mode가 켜져 있으면 opencode는 플러그인 도구를 카탈로그에 넣는다. 그래서 모델은 `execute`로 도구를 호출할 수 있다.
   const calls = parent.flatMap(message => message.type === "assistant" ? message.content : [])
     .flatMap(part => part.type === "tool" && part.state.status === "completed" &&
       (part.name.startsWith("ast_grep_") || part.name === "execute" && JSON.stringify(part.state.input).includes("ast_grep_"))
       ? [{ name: part.name, input: part.state.input, output: JSON.stringify(part.state.content ?? "") }] : [])
   host.observations.astGrepCalls = calls
-  // The payload JSON is escaped once per layer it is wrapped in, so compare it without the escapes.
+  // 페이로드 JSON은 감싸는 계층마다 한 번 이스케이프된다. 그래서 이스케이프를 뺀 값을 비교한다.
   const outputs = calls.map(call => call.output.replaceAll("\\", ""))
   check(outputs.some(output => output.includes('"kind":"search"') && output.includes('"path":"src/greet.ts"')),
     "no ast_grep_search result with the match in src/greet.ts")

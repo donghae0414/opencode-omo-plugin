@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-SUL-1.0
-// This file, unlike the MIT files of this package, is licensed under the Sustainable Use License 1.0:
-// see LICENSES/SUL-1.0.md. Copyright (c) Yeongyu Kim and senpi contributors.
-// Source: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/normalize.ts (commit 3979885dd1).
-// MODIFIED: none: only the header.
+// 이 파일은 이 패키지의 MIT 파일과 다르게 Sustainable Use License 1.0을 따른다.
+// LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
+// 출처: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/normalize.ts (커밋 3979885dd1).
+// 수정: 코드는 바꾸지 않았다. 머리말을 추가하고 주석을 한국어로 옮겼다.
 
 import { posix, win32 } from "node:path"
 

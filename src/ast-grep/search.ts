@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-SUL-1.0
-// This file, unlike the MIT files of this package, is licensed under the Sustainable Use License 1.0:
-// see LICENSES/SUL-1.0.md. Copyright (c) Yeongyu Kim and senpi contributors.
-// Source: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/tools/search.ts (commit 3979885dd1).
-// MODIFIED: imports flattened into src/ast-grep/, and the tool name is the ast_grep_search senpi shows the model.
+// 이 파일은 이 패키지의 MIT 파일과 다르게 Sustainable Use License 1.0을 따른다.
+// LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
+// 출처: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/tools/search.ts (커밋 3979885dd1).
+// 수정: import 경로를 src/ast-grep/ 안으로 평탄화했다. 도구 이름은 senpi가 모델에 보여 주는 ast_grep_search이다.
+// 주석을 한국어로 옮겼다.
 
-// Structural search with ast-grep.
+// ast-grep 구조 검색.
 
 import {
   DEFAULT_MATCHES,
@@ -17,7 +18,7 @@ import {
 import { normalizeRecords, type NormalizedMatch } from "./normalize.ts"
 import { validatePatternHints } from "./pattern-hints.ts"
 
-// ---- constants ----
+// ---- 상수 ----
 
 const MAX_PATTERN_BYTES = 16 * 1024
 const MAX_GLOBS = 32
@@ -30,11 +31,11 @@ const MAX_WORKDIR_LEN = 4096
 
 export const SEARCH_TOOL_NAME = "ast_grep_search" as const
 
-// Model-facing description, verbatim: do not modify.
+// 모델에 보이는 설명의 원문이다. 문구를 바꾸지 않는다.
 export const SEARCH_TOOL_DESCRIPTION =
   "Search code structurally with ast-grep. The pattern is code, not regex, and must parse as one AST node in the required language; use narrow paths. `$NAME` and `$_` match one whole node, while `$$$NAME` and `$$$` match zero-or-more nodes. Names are uppercase, `$$NAME` is invalid, partial-token captures do not work, and a repeated metavariable must match identical code. Wrap non-standalone syntax and use `selector` when needed. Parse warnings mean the query failed, not that the code is absent."
 
-// ---- input schema ----
+// ---- 입력 스키마 ----
 
 const LANGUAGES = [
   "bash",
@@ -64,7 +65,7 @@ const LANGUAGES = [
   "yaml",
 ] as const
 
-// strictness enum exactly [cst, smart, ast, relaxed, signature] — "template" excluded
+// strictness enum은 정확히 [cst, smart, ast, relaxed, signature]이다. "template"은 제외한다.
 const STRICTNESS = ["cst", "smart", "ast", "relaxed", "signature"] as const
 
 export interface SearchInput {
@@ -86,7 +87,7 @@ type ParseError = { ok: false; error: string }
 type ParseSuccess = { ok: true; value: SearchInput }
 type ParseResult = ParseError | ParseSuccess
 
-// JSON Schema maxLength counts Unicode code points, not UTF-16 code units.
+// JSON Schema의 maxLength는 UTF-16 코드 단위가 아니라 유니코드 코드 포인트를 센다.
 function codePoints(value: string): number {
   let count = 0
   for (const _ of value) count++
@@ -113,12 +114,12 @@ function parseSearchInput(input: unknown): ParseResult {
     return { ok: false, error: "pattern must be at most 16384 bytes" }
   }
 
-  // language (required, enum of 25 canonical names)
+  // language(필수, 표준 이름 25개의 enum)
   if (typeof obj.language !== "string" || !(LANGUAGES as readonly string[]).includes(obj.language)) {
     return { ok: false, error: `language must be one of: ${LANGUAGES.join(", ")}` }
   }
 
-  // paths (required, 1-64 non-empty strings, each ≤4096 code points)
+  // paths(필수, 빈 문자열이 아닌 문자열 1-64개, 각각 4096 코드 포인트 이하)
   if (!Array.isArray(obj.paths)) return { ok: false, error: "paths must be an array" }
   if (obj.paths.length < 1 || obj.paths.length > MAX_PATHS) {
     return { ok: false, error: `paths must have 1-${MAX_PATHS} entries` }
@@ -129,7 +130,7 @@ function parseSearchInput(input: unknown): ParseResult {
       return { ok: false, error: `each path must be at most ${MAX_PATH_LEN} characters` }
   }
 
-  // workdir (optional, non-empty string, ≤4096 code points)
+  // workdir(선택, 빈 문자열이 아님, 4096 코드 포인트 이하)
   if (obj.workdir !== undefined) {
     if (typeof obj.workdir !== "string") return { ok: false, error: "workdir must be a string" }
     if (obj.workdir.length === 0) return { ok: false, error: "workdir must be at least 1 character" }
@@ -137,7 +138,7 @@ function parseSearchInput(input: unknown): ParseResult {
       return { ok: false, error: `workdir must be at most ${MAX_WORKDIR_LEN} characters` }
   }
 
-  // globs (optional, ≤32 items, each non-empty ≤1024 code points)
+  // globs(선택, 32개 이하, 각각 빈 문자열이 아니고 1024 코드 포인트 이하)
   if (obj.globs !== undefined) {
     if (!Array.isArray(obj.globs)) return { ok: false, error: "globs must be an array" }
     if (obj.globs.length > MAX_GLOBS) return { ok: false, error: `globs must have at most ${MAX_GLOBS} entries` }
@@ -148,7 +149,7 @@ function parseSearchInput(input: unknown): ParseResult {
     }
   }
 
-  // selector (optional, non-empty string, ≤128 code points)
+  // selector(선택, 빈 문자열이 아님, 128 코드 포인트 이하)
   if (obj.selector !== undefined) {
     if (typeof obj.selector !== "string") return { ok: false, error: "selector must be a string" }
     if (obj.selector.length === 0) return { ok: false, error: "selector must be at least 1 character" }
@@ -156,7 +157,7 @@ function parseSearchInput(input: unknown): ParseResult {
       return { ok: false, error: `selector must be at most ${MAX_SELECTOR_LEN} characters` }
   }
 
-  // strictness (optional, enum [cst, smart, ast, relaxed, signature], default "smart")
+  // strictness(선택, enum [cst, smart, ast, relaxed, signature], 기본 "smart")
   let strictness: (typeof STRICTNESS)[number] = "smart"
   if (obj.strictness !== undefined) {
     if (typeof obj.strictness !== "string" || !(STRICTNESS as readonly string[]).includes(obj.strictness)) {
@@ -165,7 +166,7 @@ function parseSearchInput(input: unknown): ParseResult {
     strictness = obj.strictness as (typeof STRICTNESS)[number]
   }
 
-  // maxMatches (optional, integer 1-500, default 50)
+  // maxMatches(선택, 정수 1-500, 기본 50)
   let maxMatches = DEFAULT_MATCHES
   if (obj.maxMatches !== undefined) {
     if (
@@ -179,7 +180,7 @@ function parseSearchInput(input: unknown): ParseResult {
     maxMatches = obj.maxMatches
   }
 
-  // timeoutMs (optional, integer 1000-300000, default 300000)
+  // timeoutMs(선택, 정수 1000-300000, 기본 300000)
   let timeoutMs = DEFAULT_TIMEOUT_MS
   if (obj.timeoutMs !== undefined) {
     if (
@@ -193,22 +194,22 @@ function parseSearchInput(input: unknown): ParseResult {
     timeoutMs = obj.timeoutMs
   }
 
-  // includeHidden (optional, boolean)
+  // includeHidden(선택, boolean)
   if (obj.includeHidden !== undefined && typeof obj.includeHidden !== "boolean") {
     return { ok: false, error: "includeHidden must be a boolean" }
   }
 
-  // followSymlinks (optional, boolean)
+  // followSymlinks(선택, boolean)
   if (obj.followSymlinks !== undefined && typeof obj.followSymlinks !== "boolean") {
     return { ok: false, error: "followSymlinks must be a boolean" }
   }
 
-  // force (optional, boolean)
+  // force(선택, boolean)
   if (obj.force !== undefined && typeof obj.force !== "boolean") {
     return { ok: false, error: "force must be a boolean" }
   }
 
-  // additionalProperties: false — reject unknown keys
+  // additionalProperties: false. 알 수 없는 키는 거부한다.
   const known = new Set([
     "pattern",
     "language",
@@ -249,22 +250,22 @@ function parseSearchInput(input: unknown): ParseResult {
 export function buildSearchArgs(input: SearchInput): string[] {
   const args: string[] = ["run", "-p", input.pattern, "--lang", input.language, "--json=stream"]
 
-  // strictness (always emitted, defaults to "smart")
+  // strictness(항상 넣는다. 기본 "smart")
   args.push("--strictness", input.strictness ?? "smart")
 
-  // selector (optional)
+  // selector(선택)
   if (input.selector) args.push("--selector", input.selector)
 
-  // globs (optional, each as --globs <glob>)
+  // globs(선택, 각각 --globs <glob>로 넣는다)
   if (input.globs) for (const glob of input.globs) args.push("--globs", glob)
 
-  // includeHidden → --no-ignore hidden ONLY
+  // includeHidden → --no-ignore hidden만 넣는다
   if (input.includeHidden) args.push("--no-ignore", "hidden")
 
   // followSymlinks → --follow
   if (input.followSymlinks) args.push("--follow")
 
-  // paths (required, appended last)
+  // paths(필수, 마지막에 넣는다)
   args.push(...input.paths)
 
   return args
@@ -339,12 +340,11 @@ export interface SearchErrorPayload {
 
 export type SearchPayload = SearchSuccessPayload | SearchErrorPayload
 
-// ---- pattern parse failure detection ----
+// ---- 패턴 파싱 실패 감지 ----
 
-// sg emits "Warning: Pattern contains an ERROR node" on stderr when the pattern
-// is malformed but still parsed. The runner's hasSgErrorDiagnostic check looks
-// for lines STARTING with "ERROR" or "error:" — the warning line starts with
-// "Warning:" so it passes through undetected. We scan stderr ourselves.
+// 패턴이 잘못되었지만 파싱은 되면 sg는 stderr에 "Warning: Pattern contains an ERROR node"를 출력한다.
+// 실행기의 hasSgErrorDiagnostic 검사는 "ERROR" 또는 "error:"로 시작하는 줄만 찾는다. 이 경고 줄은
+// "Warning:"으로 시작하므로 그 검사는 이 경고를 찾지 못한다. 그래서 여기에서 stderr를 직접 검사한다.
 const ERROR_NODE_RE = /Pattern contains an ERROR node/i
 
 function detectPatternParseFailure(stderr: string): boolean {
@@ -382,7 +382,7 @@ export async function executeSearch(input: SearchInput, sgPath: string, signal?:
   const maxMatches = input.maxMatches ?? DEFAULT_MATCHES
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS
 
-  // Preflight: pattern hint validation
+  // 사전 검사: 패턴 힌트 검증
   const validation = validatePatternHints(input.pattern, input.language, {
     force: input.force,
     paths: input.paths,
@@ -401,10 +401,10 @@ export async function executeSearch(input: SearchInput, sgPath: string, signal?:
     )
   }
 
-  // Build CLI args
+  // CLI 인자를 만든다.
   const args = buildSearchArgs(input)
 
-  // Execute via runner
+  // 실행기로 실행한다.
   let runnerResult
   try {
     runnerResult = await spawnSgRunner({
@@ -438,7 +438,7 @@ export async function executeSearch(input: SearchInput, sgPath: string, signal?:
     )
   }
 
-  // Check for pattern parse failure via stderr (even on exit 0)
+  // stderr로 패턴 파싱 실패를 검사한다(종료 코드가 0이어도 검사한다).
   if (detectPatternParseFailure(runnerResult.stderr)) {
     return makeError(
       "PATTERN_PARSE_FAILED",
@@ -451,25 +451,25 @@ export async function executeSearch(input: SearchInput, sgPath: string, signal?:
     )
   }
 
-  // Collect warnings from hint validation (non-rejecting hints)
+  // 힌트 검증의 경고를 모은다(거부하지 않는 힌트).
   const warnings = validation.hints.map((h) => h.message)
 
-  // Normalize records
+  // 레코드를 정규화한다.
   const matches = normalizeRecords(runnerResult.records, workdir)
 
-  // Count unique files
+  // 고유 파일 수를 센다.
   const fileSet = new Set(matches.map((m) => m.path))
   const returnedFiles = fileSet.size
 
   const truncated = runnerResult.truncated
   const reason = runnerResult.reason
 
-  // When truncated, totalMatches/totalFiles are null (unknown)
-  // When not truncated, they equal the returned counts
+  // 결과가 잘리면 totalMatches와 totalFiles는 null(알 수 없음)이다.
+  // 결과가 잘리지 않으면 두 값은 반환한 개수와 같다.
   const totalMatches = truncated ? null : matches.length
   const totalFiles = truncated ? null : returnedFiles
 
-  // Add the limit warning when truncated due to match_limit
+  // match_limit 때문에 결과가 잘리면 상한 경고를 추가한다.
   if (truncated) {
     warnings.push(LIMIT_WARNING)
   }
