@@ -48,20 +48,21 @@ export const EXPLORE_SHELL_RULES: readonly Rule[] = [
 
 // Our transform runs after opencode's built-in agent plugin and before its config agent plugin, so a user's own
 // `agents.explore` settings still replace what is set here.
-export async function registerExploreAgent(agent: Pick<Plugin.Context["agent"], "transform">, lspTools: readonly string[]) {
+/** `tools` are the read-only plugin tools explore may call: the registered LSP tools and `ast_grep_search`. */
+export async function registerExploreAgent(agent: Pick<Plugin.Context["agent"], "transform">, tools: readonly string[]) {
   await agent.transform((editor) => {
     if (!editor.get("explore")) return
     editor.update("explore", (item) => {
       item.description = EXPLORE_DESCRIPTION
-      item.system = buildExplorePrompt(new Set(lspTools))
+      item.system = buildExplorePrompt(new Set(tools))
       // The built-in explore allows every shell command; its prompt alone asks for read-only ones.
       item.permissions = item.permissions.filter((rule) =>
         !(rule.action === "shell" && rule.resource === "*" && rule.effect === "allow"))
-      // Rules match last-wins: right after the built-in deny-all, the LSP allows and the shell rules stay below any
+      // Rules match last-wins: right after the built-in deny-all, the tool allows and the shell rules stay below any
       // rule a user adds.
       const denyAll = item.permissions.findIndex((rule) => rule.action === "*" && rule.resource === "*" && rule.effect === "deny")
       item.permissions.splice(denyAll + 1, 0,
-        ...lspTools.map((action) => ({ action, resource: "*", effect: "allow" as const })),
+        ...tools.map((action) => ({ action, resource: "*", effect: "allow" as const })),
         ...EXPLORE_SHELL_RULES)
     })
   })

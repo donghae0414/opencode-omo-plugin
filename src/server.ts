@@ -1,4 +1,5 @@
 import { Plugin } from "@opencode/plugin"
+import { READ_ONLY_AST_GREP_TOOL, enabledAstGrepTools, registerAstGrepTools } from "./ast-grep/register.ts"
 import { registerExploreAgent } from "./explore/agent.ts"
 import { createBuiltinGoalDetector } from "./goal/builtin.ts"
 import { registerGoalCommand } from "./goal/command.ts"
@@ -99,7 +100,12 @@ export async function setupPlugin(ctx: PluginContext, options: Options = { boot:
     postEdit: postEditDiagnosticsEnabled(settings), warn: options.warn,
   })
   const lspNames = lspTools.map((tool) => tool.name)
-  await registerExploreAgent(ctx.agent, lspNames)
+  const astGrepTools = enabledAstGrepTools(settings)
+  await registerAstGrepTools(ctx.tool, ctx.location.directory, astGrepTools)
+  await registerExploreAgent(ctx.agent, [
+    ...lspNames,
+    ...astGrepTools.filter((tool) => tool.name === READ_ONLY_AST_GREP_TOOL).map((tool) => tool.name),
+  ])
   const research = !settings.disabledTools.has(REMOTE_RESEARCH)
   if (research) await registerRemoteResearchTool(ctx.tool, ctx.location.directory)
   await registerLibrarianAgent(ctx.agent, lspNames, research)
