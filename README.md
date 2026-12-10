@@ -8,4 +8,150 @@ An [opencode](https://github.com/anomalyco/opencode) v2 plugin that brings omo-s
 
 ## Status
 
-Early stage. Nothing is implemented yet.
+Built for opencode 2.5.1. Two features so far, both following senpi:
+
+- **todo**: a phased `todo` tool for the agent, plus a `/todo` command for you.
+- **goal**: a goal the agent keeps working on until it is really done, with `/goal`.
+
+The todo and goal code started from [opencode-todo-goal](https://github.com/donghae0414/opencode-todo-goal) v0.2.0 and was then brought up to senpi's latest behavior. [docs/senpi-parity.md](docs/senpi-parity.md) lists, item by item, what matches senpi, what was adapted for opencode, and what was left out and why.
+
+<img src="docs/images/sidebar.png" alt="opencode sidebar with the Goal block (Goal active and its objective) above the Todo block (active phase and its tasks)" width="404">
+
+## Install
+
+Add one entry to `opencode.json`. It loads both the server part and the TUI part:
+
+```json
+{
+  "plugins": ["-opencode.goal", "github:donghae0414/opencode-omo-plugin#main"]
+}
+```
+
+`"-opencode.goal"` turns off opencode's built-in goal so there's only one `/goal`. If the built-in goal is still on, the TUI shows a warning toast once per launch.
+
+opencode stays on the commit it installed for a given spec. To pin a version or to upgrade, put a commit SHA or tag after `#`.
+
+Two more settings are recommended:
+
+- Add `"-opencode.sidebar.todo"` to `plugins` in `~/.config/opencode/cli.json` (the same config directory as `opencode.json`):
+
+  ```json
+  {
+    "plugins": ["-opencode.sidebar.todo"]
+  }
+  ```
+
+  opencode's built-in todo sidebar only shows the last built-in `todowrite` list and ignores `todo`.
+- Keep opencode's `todo` experimental flag off (`OPENCODE_FLAGS=todo` or `experimental.todo`). With it on, the built-in `todowrite` shows up beside `todo`.
+
+**Options.** To turn off the no-goal reminders, use the object form of the entry:
+
+```json
+{
+  "plugins": [
+    "-opencode.goal",
+    { "package": "github:donghae0414/opencode-omo-plugin#main", "options": { "backstop": false } }
+  ]
+}
+```
+
+## The `todo` tool
+
+The agent gets one native tool named `todo`. Tasks and phases are referenced by their exact text; there are no generated IDs like `task-1`.
+
+| op | Required fields | Effect |
+|----|-----------------|--------|
+| `init` | `list: [{phase, items}]` or flat `items` | Initialize the full list (replaces existing) |
+| `start` | `task` | Mark a task in progress (demotes the previous one) |
+| `done` | `task` or `phase` | Mark completed |
+| `drop` | `task` or `phase` | Mark abandoned |
+| `rm` | `task` or `phase` (optional) | Remove a task or a phase's tasks; omit both to clear all |
+| `append` | `phase?`, `items` | Append tasks; without a phase they go to the active phase |
+| `view` | none | Read-only echo of the list |
+
+Each call is all or nothing: if any part fails, the list stays as it was and the call returns an error. When a task finishes, the earliest open task is promoted to in progress.
+
+Like senpi, the tool forgives near misses and says what it fixed, so the model learns the exact form:
+
+- A call without `op` is read from its shape (a `list` means `init`), a list sent as a JSON string or wrapped one level too deep is unwrapped, and a repeated phase or task in `init` is merged.
+- A task or phase named with different casing or spacing is matched (`[auto-matched] ...`); a miss suggests the closest one (`Did you mean ...?`).
+
+Every result opens with `Ask:` (the user request the list serves, taken from the session's user messages), `Now:` and `Next:` lines.
+
+On the first work request of a session (not a question), the model gets senpi's reminder to plan the whole request with `todo` first.
+
+The list belongs to the session. It survives an opencode restart and compaction, a revert drops what the reverted turns did, and a fork starts with the parent's list at the fork point. If a session used the built-in `todowrite` earlier and never called `todo`, its last `todowrite` list loads as one phase named "Tasks".
+
+Every model request whose tool list includes `todo` gets senpi's task-management section in the system prompt.
+
+### `/todo`
+
+| Command | Effect |
+|---------|--------|
+| `/todo` | Show the list (with Ask, Now and Next) in a toast |
+| `/todo append [<phase>] <task...>` | Add a task; the phase is matched loosely or created |
+| `/todo start <task>` | Mark a task in progress |
+| `/todo done [<task\|phase>]` | Mark a task, a phase, or everything completed |
+| `/todo drop [<task\|phase>]` | Mark a task, a phase, or everything abandoned |
+| `/todo rm [<task\|phase>]` | Remove a task, a phase, or everything |
+
+Tasks and phases are matched by a unique part of their text. After an edit, the model is told on its next turn what you changed.
+
+## Goals
+
+The agent gets three tools:
+
+- `create_goal` sets a goal for the session. It fails while another goal is still unfinished, and only works in a top-level session.
+- `update_goal` sets the status to `complete` or `blocked`. `blocked` needs a reason. Only you can pause or resume.
+- `get_goal` returns the current goal.
+
+You use `/goal`:
+
+| Command | Effect |
+|---------|--------|
+| `/goal <objective>` | Set a goal and start working on it |
+| `/goal pause` | Pause the goal; no new continuations start |
+| `/goal resume` | Resume a paused or blocked goal |
+| `/goal clear` | Remove the goal |
+
+opencode's goal indicator and dialog under the prompt show this goal, its status and its reason. The sidebar's Goal block shows the status, the objective and, for a paused or blocked goal, why it stopped.
+
+| Active | Paused | Blocked | Complete |
+| --- | --- | --- | --- |
+| <img src="docs/images/goal-active.png" alt="Goal active" width="200"> | <img src="docs/images/goal-paused.png" alt="Goal paused, with the reason Paused by the user" width="200"> | <img src="docs/images/goal-blocked.png" alt="Goal blocked, with the reason Waiting for the release key" width="200"> | <img src="docs/images/goal-complete.png" alt="Goal complete" width="200"> |
+
+### Continuation rules
+
+While a goal is active, each time the agent goes idle it gets senpi's continuation prompt and keeps working. GPT-6 Astra models get senpi's shorter version. The goal is blocked, with the reason shown, after 8 rounds in a row where nothing changed, or after 60 rounds without real tool progress.
+
+The goal pauses when you interrupt the turn (ESC), when the session fails, and after a server restart. A connected TUI shows a toast when a goal pauses or gets blocked.
+
+### Todo gate
+
+`update_goal` with `status: "complete"` is refused while any todo is pending or in progress. When `init` or `append` leaves open tasks and there's no goal, or the goal is already complete, the todo result ends with a reminder to set a new goal.
+
+### Reminders without a goal (backstop)
+
+With no goal, or a complete one, a turn that ends with open todos and doesn't ask you a question gets a hidden reminder to finish them. That happens at most twice in a row; after that you get one warning toast instead. The count starts over when you send a message, or when a task that was open at the last reminder gets closed. Set the `backstop` option to `false` to turn reminders off.
+
+## Limitations
+
+- A server stop between a revert being staged and the plugin handling its outcome may leave the list as it was before the revert.
+- A revert or fork whose boundary is hidden by a compaction isn't covered yet.
+- Only normal use is supported: the plugin installed as shown above and loaded for the whole session.
+- There's no desktop or web GUI panel; desktop, web and headless users still get continuations and reminders, but no toasts (including `/todo` output).
+- Subagents get the `todo` tool and its prompt section too.
+
+## Development
+
+```sh
+bun install
+bun test             # unit tests
+bun run typecheck    # tsc --noEmit
+bun run qa:e2e       # real opencode 2.5.1 end-to-end suite (needs opencode credentials)
+bun run qa:tui       # TUI screenshots
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.
