@@ -62,3 +62,33 @@ How this plugin's todo and goal compare with senpi at commit `fd94da8ccd`
 | `session-start-continuation.ts`, `reload-reengagement.ts`, `continuation-recovery.ts` | `src/goal/continuation.ts` | adapted | An active goal found after a server restart is paused with its reason instead of re-engaged. |
 | `ui.ts`, `renderers.ts`, `format.ts` | `src/tui/sidebar.tsx`, `src/goal/compat-rpc.ts` | adapted | The sidebar Goal block and opencode's own goal indicator show the goal. |
 | `cache-warm*`, `monitor-continuation*`, `provider-retry.ts`, `rpc-wait-surface.ts`, `wait-*`, `elapsed-ticker.ts`, `turn-end-liveness*`, `parked-wait.ts` | none | skipped | Tied to senpi internals with no opencode v2 equivalent; out of scope. |
+
+## Explore
+
+Compared with senpi's `packages/senpi-task/src/agents/builtin/explore.ts` at oh-my-openagent commit `3979885dd1`.
+
+| senpi file / behavior | Plugin file | Status | Reason |
+|---|---|---|---|
+| `EXPLORE_AGENT.description` | `src/explore/prompt.ts` | match | Verbatim. |
+| `EXPLORE_AGENT.prompt` | `src/explore/prompt.ts` | adapted | Verbatim except the tool names: `find` is opencode's `glob`, and the read-only bash broker line names `webfetch`, `websearch` and the read-only shell. The two LSP lines list only the registered `lsp_*` tools and lose their LSP wording when none is. |
+| A separate `explore` agent | `src/explore/agent.ts` | adapted | opencode already ships an `explore` subagent; the plugin replaces its description and prompt instead of adding a second one. |
+| `tools` allow list (`read`, `find`, `grep`, `ls`, `bash`, `lsp_*`) | `src/explore/agent.ts` | adapted | opencode's read-only explore permissions stay (shell, grep, glob, read, webfetch, websearch, no subagents); allow rules for the registered `lsp_*` tools go right after its deny-all, so user rules still come later. |
+| `x_search` denied, `executionMode: "in-process"` | none | skipped | No such tool or execution mode in opencode. |
+| User override of the agent | `src/explore/agent.ts` | adapted | opencode applies `agents.explore` from the user's config after external plugins, so the user's `system`, `description` and `permissions` win; checked by E2E scenario E13. |
+
+## LSP tools
+
+senpi gets its LSP tools from oh-my-openagent's lsp daemon. This plugin ports the MIT [lsp-tools-mcp](https://github.com/code-yeongyu/lsp-tools-mcp) at commit `9cc6f75` instead, and follows senpi's `components/lsp/index.ts` for names and switches.
+
+| senpi / lsp-tools-mcp behavior | Plugin file | Status | Reason |
+|---|---|---|---|
+| `lsp_diagnostics`, `lsp_goto_definition`, `lsp_find_references`, `lsp_symbols` | `src/lsp/tools.ts`, `src/lsp/register.ts` | adapted | lsp-tools-mcp's executors and descriptions, registered as native opencode tools instead of MCP tools; relative paths start at the session's directory. |
+| `lsp_prepare_rename`, `lsp_rename`, `status` | none | skipped | Not requested; rename writes files, which does not fit the read-only explore agent. |
+| LSP client, JSON-RPC transport, server manager, server definitions | `src/lsp/` | match | Ported; each plugin instance owns one manager and stops its servers on cleanup. |
+| Process signal cleanup handlers | none | skipped | A plugin must not install SIGINT/SIGTERM handlers in the opencode host; the plugin cleanup stops the servers. |
+| Cargo workspace root detection | `src/lsp/workspace-root.ts` | skipped | Needs a `cargo metadata` run and a TOML parser; the marker walk (`Cargo.toml`, `package.json`, `.git`, ...) still finds Rust roots in the common case. |
+| `.codex/lsp-client.json` server config | `src/lsp/config-loader.ts` | adapted | Reads the `lsp` key of the opencode config files instead (same entry shape as opencode's `ConfigLSP` schema). |
+| `omo-senpi-lsp-tools-enabled` flag | `src/options.ts` | adapted | Plugin option `lsp.enabled`. |
+| `omo-senpi-lsp-post-edit-diagnostics-enabled`, post-edit diagnostics | none | skipped | Not ported yet, so there is no `lsp.diagnostics` option. |
+| Tool search exposure (`exposure: "search"`) | `src/lsp/register.ts` | adapted | The tools keep opencode's default Code Mode setting, so with Code Mode on they sit in its catalog and the model finds them with `search` and calls them through `execute`, like senpi's search exposure. |
+| omo-opencode `disabled_tools` | `src/options.ts`, `src/lsp/register.ts` | adapted | Removes the named tools from the tool list; the explore prompt drops the missing `lsp_*` tools. |
