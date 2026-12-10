@@ -76,6 +76,22 @@ oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/senpi-task/src/agents/bui
 | `x_search` 거부, `executionMode: "in-process"` | 없음 | skipped | opencode에는 그 도구와 실행 모드가 없다. |
 | 사용자의 에이전트 재정의 | `src/explore/agent.ts` | adapted | opencode는 외부 플러그인 뒤에 사용자 설정의 `agents.explore`를 적용한다. 그래서 사용자의 `system`, `description`, `permissions`가 우선한다. E2E 시나리오 E13으로 확인한다. |
 
+## Librarian
+
+oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/senpi-task/src/agents/builtin/librarian.ts`, `src/runners/in-process/curated-readonly-bash.ts`와 비교한다.
+
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| `LIBRARIAN_AGENT.description` | `src/librarian/prompt.ts` | match | 원문 그대로이다. |
+| `LIBRARIAN_AGENT.prompt` | `src/librarian/prompt.ts` | adapted | 도구 이름만 다르고 원문 그대로이다. `find`는 opencode의 `glob`이다. `ls`는 뺀다(opencode에는 목록 도구가 없다). `bash`는 `remote_research`이다. LSP 줄은 등록된 `lsp_*` 도구만 나열한다. `x_search` 줄은 뺀다. `remote_research`가 꺼져 있으면 브로커 줄들을 한 줄로 대체한다. 그 줄은 원격 조회를 사용할 수 없다고 알린다. |
+| `librarian` 서브에이전트(`mode: "subagent"`, 모델 없음) | `src/librarian/agent.ts` | adapted | 플러그인의 agent transform으로 추가한다. 이 에이전트는 호출한 에이전트의 모델로 실행한다. 사용자 설정의 `agents.librarian`이 여전히 우선한다. |
+| `tools` 허용 목록(`read`, `find`, `grep`, `ls`, `bash`, `lsp_*`) | `src/librarian/agent.ts` | adapted | 먼저 모든 도구를 거부한다. 그 뒤에 `grep`, `glob`, `read`(opencode explore의 `.env` 확인 규칙 포함), 등록된 `lsp_*` 도구, `remote_research`, `external_directory`를 허용한다. 서브에이전트는 거부한다. 셸, `edit`, `write`, `patch`, `webfetch`, `websearch`는 허용하지 않는다. |
+| `x_search`, `executionMode: "in-process"` | 없음 | skipped | opencode에는 그 도구와 실행 모드가 없다. |
+| 큐레이션된 읽기 전용 `bash` 브로커(허용 목록, curl의 `--disable`, 인자 64개, 시간 제한 1-120초와 기본 30초, 버퍼 512 KiB, 앞부분 50 KB / 2,000줄과 잘림 안내) | `src/librarian/broker.ts` | match | 같은 허용 목록과 한도를 직접 구현한다. 이것을 `remote_research` 도구로 등록한다. 명령은 플러그인 디렉터리에서 `execFile`로 실행한다(셸 없음). |
+| librarian의 도구 세트에만 있는 브로커 | `src/librarian/agent.ts`, `src/librarian/broker.ts` | adapted | opencode 도구는 모든 에이전트에 공통이다. 그래서 다른 모든 에이전트에 `remote_research` 거부 규칙을 추가한다(전부 거부된 도구는 숨겨진다). 또 도구는 에이전트가 `librarian`이 아닌 호출을 거부한다. |
+| omo-opencode `disabled_tools` | `src/server.ts` | adapted | `disabled_tools`에 `remote_research`가 있으면 도구, 그 허용 규칙, 그 프롬프트 줄을 건너뛴다. |
+| 실제 실행 | `qa/scenarios/e17.ts` | adapted | E2E 시나리오 E17로 확인한다. 부모 에이전트가 `librarian`에 작업을 맡긴다. librarian은 `remote_research`로 실제 커밋 SHA를 읽는다. POST, clone, 셸 문법 요청은 거부된다. |
+
 ## LSP 도구
 
 senpi는 oh-my-openagent의 lsp 데몬에서 LSP 도구를 가져온다. 이 플러그인은 그 대신 MIT 라이선스의 [lsp-tools-mcp](https://github.com/code-yeongyu/lsp-tools-mcp) 커밋 `9cc6f75`를 가져왔다. 이름과 스위치는 senpi의 `components/lsp/index.ts`를 따른다.

@@ -8,12 +8,13 @@ An [opencode](https://github.com/anomalyco/opencode) v2 plugin that brings omo-s
 
 ## Status
 
-Built for opencode 2.5.1. Four features so far, all following senpi:
+Built for opencode 2.5.1. Five features so far, all following senpi:
 
 - **todo**: a phased `todo` tool for the agent, plus a `/todo` command for you.
 - **goal**: a goal the agent keeps working on until it is really done, with `/goal`.
 - **explore**: opencode's built-in `explore` subagent gets senpi's explore prompt.
 - **LSP tools**: `lsp_diagnostics`, `lsp_goto_definition`, `lsp_find_references` and `lsp_symbols` as native tools.
+- **librarian**: a read-only `librarian` subagent for remote research, with senpi's prompt and a shell-free `gh`/`curl` broker tool.
 
 The todo and goal code started from [opencode-todo-goal](https://github.com/donghae0414/opencode-todo-goal) v0.2.0 and was then brought up to senpi's latest behavior. [docs/senpi-parity.md](docs/senpi-parity.md) (Korean) lists, item by item, what matches senpi, what was adapted for opencode, and what was left out and why. [docs/harness-status.md](docs/harness-status.md) (Korean) tracks every hook, subagent, tool, command, option and TUI piece: done, in progress, planned or undecided.
 
@@ -154,6 +155,14 @@ opencode's built-in `explore` subagent keeps its name and its read-only permissi
 
 Your own config still wins. opencode applies `agents.explore` from `opencode.json` (or `.opencode/agents/explore.md`) after this plugin, so a `system`, `description` or `permissions` you set there replaces or extends what the plugin set. Fields you don't set keep the plugin's value.
 
+## Librarian agent
+
+The plugin adds a `librarian` subagent for questions about other repositories, library internals and official docs. It has senpi's librarian prompt (classify the request, pin a commit SHA, cite permalinks) and no model of its own, so it runs on the model of the agent that calls it. It may read local files (`read`, `glob`, `grep`, the registered `lsp_*` tools) but has no shell, no `edit`/`write`/`patch` and no subagents.
+
+Remote reads go through `remote_research`, which takes `{ program: "gh" | "curl", args: [...] }` and runs that program directly, without a shell. Only read-only forms pass: `gh repo view`, `gh search code|commits|issues|prs|repos`, `gh issue|pr view`, `gh release view|list`, GET-only `gh api` (no `--method`, fields, `--input` or `graphql`), and `curl` of one `https://` URL with harmless flags (run with `--disable` so `~/.curlrc` is ignored). Anything else, such as shell syntax, cloning, redirects, output files, uploads or request bodies, is refused before it runs. A call may take up to 120 seconds (default 30), and output is cut to its first 50 KB or 2,000 lines. `gh` uses your existing login or `GH_TOKEN`.
+
+Only the librarian gets `remote_research`: every other agent gets a deny rule that hides it, and the tool itself refuses calls from any other agent, so neither opencode's shell permissions nor a later allow rule can give it to another agent. Put `remote_research` in `disabled_tools` to drop it; the librarian's prompt then says that remote retrieval is unavailable. As with explore, your `agents.librarian` config is applied after the plugin and wins.
+
 ## LSP tools
 
 | Tool | Use |
@@ -205,4 +214,4 @@ bun run qa:tui       # TUI screenshots
 
 ## License
 
-MIT, except one file: `src/explore/prompt.ts` is derived from senpi's explore prompt and is under the Sustainable Use License 1.0 ([LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md)), which allows free non-commercial and internal use. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.
+MIT, except two files: `src/explore/prompt.ts` and `src/librarian/prompt.ts` are derived from senpi's explore and librarian prompts and are under the Sustainable Use License 1.0 ([LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md)), which allows free non-commercial and internal use. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.
