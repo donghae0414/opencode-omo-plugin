@@ -73,9 +73,10 @@ describe("todo rendering", () => {
 	});
 
 	it("summarizes empty lists and surfaces errors", () => {
-		expect(formatSummary([], [])).toBe("Todo list cleared.");
-		expect(formatSummary([], [], true)).toBe("Todo list is empty.");
-		expect(formatSummary([], ["boom"])).toBe("Errors: boom");
+		const header = "Ask: (no user request captured)\nNow: none - no todo list\nNext: none\n\n";
+		expect(formatSummary([], [])).toBe(`${header}Todo list cleared.`);
+		expect(formatSummary([], [], true)).toBe(`${header}Todo list is empty.`);
+		expect(formatSummary([], ["boom"])).toBe(`${header}Errors: boom`);
 	});
 
 	it("summarizes remaining items, overall progress, and the active phase", () => {
@@ -129,7 +130,7 @@ describe("todo rendering", () => {
 		const summary = formatSummary(phases, ["something failed"]);
 
 		// then
-		expect(summary.startsWith("Errors: something failed")).toBe(true);
+		expect(summary).toStartWith("Ask: (no user request captured)\nNow: none - all tasks closed\nNext: none\n\nErrors: something failed");
 		expect(summary).toContain("Remaining items: none.");
 		expect(summary).toContain("    - [ ] Dropped (dropped)");
 	});

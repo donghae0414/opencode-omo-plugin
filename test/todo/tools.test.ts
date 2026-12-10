@@ -3,8 +3,8 @@ import type { ToolContext } from "@opencode/plugin/promise/tool"
 import { setupTodo } from "../../src/server.ts"
 import { formatSummary } from "../../src/todo/rendering.ts"
 import type { TodoOpEntry, TodoPhase, TodoStatus } from "../../src/todo/state.ts"
-import promptFixture from "../fixtures/pi-prompts.json"
-import schemaFixture from "../fixtures/pi-todo-schema.json"
+import promptFixture from "../fixtures/senpi-prompts.json"
+import schemaFixture from "../fixtures/senpi-todo-schema.json"
 import { createFakeServerContext } from "../helpers/fake-context.ts"
 import type { ServerEvent, SessionInfo } from "../helpers/fake-context.ts"
 
@@ -75,7 +75,7 @@ test("an unknown task gets pi's task-N hint and leaves state unchanged", async (
 
   // when / then
   await expect(host.exec({ op: "done", task: "task-2" })).rejects.toThrow(formatSummary(previous.phases, [
-    'Task "task-2" not found. Tasks are referenced by content, not by IDs — pass the task\'s full text from the previous result.',
+    'Task "task-2" not found. Tasks are referenced by content, not by IDs: pass the task\'s full text from the previous result.',
   ]))
   expect(await host.read()).toEqual(previous)
   expect(host.rpcEmits).toHaveLength(1)
@@ -164,4 +164,61 @@ test("QA: storage rejection during done throws with no state change or changed e
   await expect(host.exec({ op: "done", task: "A" })).rejects.toThrow("write failed")
   expect(await host.read()).toEqual(previous)
   expect(host.rpcEmits).toHaveLength(1)
+})
+
+const userMessage = (id: string, text: string) => ({ type: "user", id, text, time: { created: 0 } })
+
+test("the execute.before hook parses a list sent as a JSON string before validation and the result reports it", async () => {
+  // given
+  const host = await fixture()
+  const event = { tool: "todo", input: { op: "init", list: JSON.stringify([{ phase: "Setup", items: ["A"] }]) } } as Parameters<typeof host.fireTool<"execute.before">>[1]
+
+  // when
+  await host.fireTool("execute.before", event)
+  const result = await host.exec(event.input as TodoOpEntry)
+
+  // then
+  expect(event.input).toMatchObject({ op: "init", list: [{ phase: "Setup", items: ["A"] }] })
+  expect(result.metadata?.phases).toEqual([phase("Setup", ["A", "in_progress"])])
+  expect(result.content).toStartWith('[auto-corrected] "list" was sent as a JSON string; parsed it.')
+  expect(result.content).not.toContain("__todoPreparedCorrections")
+})
+
+test("a call without op infers init from a list and a task with other casing auto-matches", async () => {
+  // given
+  const host = await fixture()
+
+  // when
+  const init = await host.exec({ list: [{ phase: "Work", items: ["Write the code"] }] } as unknown as TodoOpEntry)
+  const done = await host.exec({ op: "done", task: "write THE code" })
+
+  // then
+  expect(init.content).toStartWith('[auto-corrected] "op" was missing; interpreted as "init"')
+  expect(done.content).toStartWith('[auto-matched] task "write THE code" -> "Write the code"')
+  expect(done.metadata).toMatchObject({ corrections: [expect.stringContaining("[auto-matched]")], completedTasks: [{ phase: "Work", content: "Write the code" }] })
+})
+
+test("a miss suggests the closest task instead of guessing", async () => {
+  // given
+  const host = await fixture()
+  await host.exec({ op: "init", items: ["Deploy the service"] })
+
+  // when / then
+  await expect(host.exec({ op: "done", task: "Deploy the servic" })).rejects.toThrow('Did you mean "Deploy the service"?')
+})
+
+test("the first list anchors its Ask to the first user request and a later init to the newest one", async () => {
+  // given
+  const host = await fixture()
+  host.setMessages(id, [userMessage("u1", "Ship the release"), userMessage("u2", "Also update the docs")] as unknown as Parameters<typeof host.setMessages>[1])
+
+  // when
+  const first = await host.exec({ op: "init", items: ["A"] })
+  const append = await host.exec({ op: "append", phase: "Tasks", items: ["B"] })
+  const redirect = await host.exec({ op: "init", items: ["C"] })
+
+  // then
+  expect(first.content).toStartWith("Ask: Ship the release\nNow: A (Tasks)\nNext: none\n\n")
+  expect(append.metadata?.ask).toMatchObject({ entryId: "u1", text: "Ship the release" })
+  expect(redirect.metadata?.ask).toMatchObject({ entryId: "u2", text: "Also update the docs" })
 })

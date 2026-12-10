@@ -1,8 +1,5 @@
 {
   "type": "object",
-  "required": [
-    "op"
-  ],
   "properties": {
     "op": {
       "anyOf": [
@@ -34,7 +31,8 @@
           "type": "string",
           "const": "view"
         }
-      ]
+      ],
+      "description": "Operation to perform. Required: always pass it explicitly."
     },
     "list": {
       "type": "array",
@@ -47,13 +45,13 @@
         "properties": {
           "phase": {
             "type": "string",
-            "description": "Phase name"
+            "description": "Phase name, in the language the user writes in"
           },
           "items": {
             "type": "array",
             "items": {
               "type": "string",
-              "description": "Task content"
+              "description": "Task content, in the language the user writes in"
             },
             "description": "Tasks for this phase",
             "minItems": 1
@@ -64,19 +62,19 @@
     },
     "task": {
       "type": "string",
-      "description": "Task content"
+      "description": "Exact task text copied from the previous todo result"
     },
     "phase": {
       "type": "string",
-      "description": "Phase name"
+      "description": "Exact phase name copied from the previous todo result"
     },
     "items": {
       "type": "array",
       "items": {
         "type": "string",
-        "description": "Task content"
+        "description": "Task content, in the language the user writes in"
       },
-      "description": "Tasks to append"
+      "description": "Task texts to append"
     }
   }
 }

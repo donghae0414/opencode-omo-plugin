@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { setupTodo } from "../../src/server.ts"
-import prompts from "../fixtures/pi-prompts.json"
+import prompts from "../fixtures/senpi-prompts.json"
 import { createFakeServerContext } from "../helpers/fake-context.ts"
 import type { SessionHookInput, SessionInfo, SessionMessages } from "../helpers/fake-context.ts"
 

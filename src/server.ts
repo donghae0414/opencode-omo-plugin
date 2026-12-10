@@ -11,6 +11,8 @@ import { safeHook } from "./hooks.ts"
 import type { Warn } from "./hooks.ts"
 import { todoRpc } from "./rpc.ts"
 import type { TodoSnapshot } from "./rpc.ts"
+import { registerTodoCommand } from "./todo/command.ts"
+import { createFirstTurnReminder } from "./todo/first-turn.ts"
 import { createTodoReader } from "./todo/reader.ts"
 import { addTaskSection } from "./todo/system.ts"
 import { registerTodoTool } from "./todo/tool.ts"
@@ -27,13 +29,12 @@ type SetupOptions = Options & {
   readonly readGoalFields?: (sessionID: SessionID) => Promise<Pick<TodoSnapshot, "goal" | "builtinGoalEnabled">>
   readonly afterApply?: Parameters<typeof registerTodoTool>[1]["afterApply"]
 }
-type TodoContext = Parameters<typeof createTodoReader>[0] & Pick<Plugin.Context, "tool"> & {
+type TodoContext = Omit<Parameters<typeof createTodoReader>[0], "session"> & Pick<Plugin.Context, "tool"> & {
   readonly rpc: Pick<Plugin.Context["rpc"], "register">
-}
-type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick<Plugin.Context, "options">> & {
   readonly session: Pick<Plugin.Context["session"], "get" | "context" | "hook" | "synthetic">
   readonly command: Pick<Plugin.Context["command"], "transform">
 }
+type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick<Plugin.Context, "options">>
 
 export async function setupTodo(ctx: TodoContext, options: SetupOptions = { boot: currentBoot(), warn, clock }) {
   const reader = await createTodoReader(ctx, options)
@@ -47,14 +48,20 @@ export async function setupTodo(ctx: TodoContext, options: SetupOptions = { boot
   })
   const emit = async (change: Pick<TodoSnapshot, "phases" | "rev"> & { readonly sessionID: SessionID }) =>
     rpc.events.emit("changed", { ...change, ...await readGoalFields(change.sessionID) })
-  await registerTodoTool(ctx.tool, { reader, afterApply: options.afterApply, changed: safeHook(options.warn, emit) })
+  const changed = safeHook(options.warn, emit)
+  await registerTodoTool(ctx.tool, {
+    reader, session: ctx.session, now: options.clock.now, afterApply: options.afterApply, changed,
+  })
+  const notify = createNotifier(rpc, options.warn)
+  await registerTodoCommand(ctx.command, { reader, session: ctx.session, notify, changed })
   const add = safeHook(options.warn, addTaskSection)
   await ctx.session.hook("context", add)
+  await ctx.session.hook("context", safeHook(options.warn, createFirstTurnReminder(ctx.session)))
   await ctx.session.hook("generate", add)
   await ctx.session.hook("compaction", add)
   /** Publishes the session's current snapshot, e.g. after its goal changed. */
   const announce = safeHook(options.warn, async (sessionID: SessionID) => emit({ sessionID, ...await reader.read(sessionID) }))
-  return { reader, rpc, announce }
+  return { reader, rpc, announce, notify }
 }
 
 export async function setupPlugin(ctx: PluginContext, options: Options = { boot: currentBoot(), warn, clock }) {
@@ -76,10 +83,9 @@ export async function setupPlugin(ctx: PluginContext, options: Options = { boot:
   })
   await registerGoalTools(ctx.tool, { store, reader: todo.reader, session: ctx.session })
   await registerGoalCommand(ctx.command, { store, session: ctx.session })
-  const notify = createNotifier(todo.rpc, options.warn)
-  await registerContinuation(ctx, { reader: todo.reader, store, notify, warn: options.warn, now: options.clock.now })
+  await registerContinuation(ctx, { reader: todo.reader, store, notify: todo.notify, warn: options.warn, now: options.clock.now })
   builtin.arm()
-  return { ...todo, store, notify }
+  return { ...todo, store }
 }
 
 export default Plugin.define({

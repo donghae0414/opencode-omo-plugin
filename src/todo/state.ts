@@ -22,11 +22,20 @@ export type TodoCompletionTransition = {
 	content: string;
 };
 
+/** The user request a todo list serves, captured mechanically from the session's user messages. */
+export type TodoAsk = {
+	entryId: string;
+	text: string;
+	capturedAt: number;
+};
+
 export type TodoToolDetails = {
 	op?: TodoOperation;
 	phases: TodoPhase[];
 	storage: "session" | "memory";
+	corrections?: string[];
 	completedTasks?: TodoCompletionTransition[];
+	ask?: TodoAsk;
 };
 
 export type TodoStateEntry = {

@@ -48,41 +48,52 @@ describe("todo init operation", () => {
 		]);
 	});
 
-	it("rejects duplicate phases, duplicate tasks, and empty phases", () => {
+	it("merges a repeated phase and keeps the first copy of a repeated task, with a correction each", () => {
+		// given
+		const errors: string[] = [];
+		const corrections: string[] = [];
+
+		// when
+		const phases = initPhases(
+			{
+				op: "init",
+				list: [
+					{ phase: "Repeat", items: ["one", "same"] },
+					{ phase: "Repeat", items: ["two", "same"] },
+				],
+			},
+			errors,
+			corrections,
+		);
+
+		// then
+		expect(errors).toEqual([]);
+		expect(phases).toEqual([
+			{
+				name: "Repeat",
+				tasks: [
+					{ content: "one", status: "pending" },
+					{ content: "same", status: "pending" },
+					{ content: "two", status: "pending" },
+				],
+			},
+		]);
+		expect(corrections).toEqual([
+			'[auto-corrected] merged duplicate phase "Repeat" in init list',
+			'[auto-corrected] kept first duplicate task "same" in init list',
+		]);
+	});
+
+	it("rejects empty phases and a missing list", () => {
 		// given
 		const errors: string[] = [];
 
 		// when
-		initPhases(
-			{
-				op: "init",
-				list: [
-					{ phase: "Repeat", items: ["one"] },
-					{ phase: "Repeat", items: ["two"] },
-				],
-			},
-			errors,
-		);
-		initPhases(
-			{
-				op: "init",
-				list: [
-					{ phase: "A", items: ["same"] },
-					{ phase: "B", items: ["same"] },
-				],
-			},
-			errors,
-		);
 		initPhases({ op: "init", list: [{ phase: "Empty", items: [] }] }, errors);
 		initPhases({ op: "init" }, errors);
 
 		// then
-		expect(errors).toEqual([
-			'Duplicate phase "Repeat" in init list',
-			'Duplicate task "same" in init list',
-			'Phase "Empty" has no tasks in init list',
-			"Missing list for init operation",
-		]);
+		expect(errors).toEqual(['Phase "Empty" has no tasks in init list', "Missing list for init operation"]);
 	});
 });
 
@@ -258,16 +269,24 @@ describe("todo append operation", () => {
 		expect(withinBatch.phases).toEqual(initialized);
 	});
 
-	it("requires a phase name and items", () => {
+	it("requires items, and without a phase appends to the active phase with a correction", () => {
 		// given
 		const errors: string[] = [];
+		const corrections: string[] = [];
+		const phases: TodoPhase[] = [
+			{ name: "Done", tasks: [{ content: "a", status: "completed" }] },
+			{ name: "Active", tasks: [{ content: "b", status: "in_progress" }] },
+			{ name: "Later", tasks: [{ content: "c", status: "pending" }] },
+		];
 
 		// when
-		appendItems([], { op: "append", items: ["x"] }, errors);
+		appendItems(phases, { op: "append", items: ["x"] }, errors, corrections);
 		appendItems([], { op: "append", phase: "P" }, errors);
 
 		// then
-		expect(errors).toEqual(["Missing phase name for append operation", "Missing items for append operation"]);
+		expect(errors).toEqual(["Missing items for append operation"]);
+		expect(phases[1]?.tasks.map((task) => task.content)).toEqual(["b", "x"]);
+		expect(corrections).toEqual(['[auto-corrected] append had no phase; used "Active"']);
 	});
 });
 

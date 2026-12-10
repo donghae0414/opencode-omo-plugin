@@ -2,7 +2,7 @@ import type { Plugin } from "@opencode/plugin"
 import { safeHook } from "../hooks.ts"
 import type { Warn } from "../hooks.ts"
 import { getLatestPhasesFromBranchEntries, isTodoPhaseArray } from "./state.ts"
-import type { TodoPhase } from "./state.ts"
+import type { TodoAsk, TodoPhase } from "./state.ts"
 import { isIncompleteTodo } from "./rendering.ts"
 
 type Context = Pick<Plugin.Context, "storage" | "event"> & {
@@ -10,7 +10,7 @@ type Context = Pick<Plugin.Context, "storage" | "event"> & {
 }
 type SessionID = Parameters<Context["session"]["get"]>[0]["sessionID"]
 type Messages = Awaited<ReturnType<Context["session"]["context"]>>
-type Snapshot = { readonly rev: number; readonly phases: TodoPhase[] }
+type Snapshot = { readonly rev: number; readonly phases: TodoPhase[]; readonly ask?: TodoAsk }
 type Entry = Snapshot & { readonly messageID: string }
 type History = { readonly rev: number; readonly entries: Entry[] }
 type Revert = { readonly messageID: string; readonly keepRevs: number[]; readonly stagedMaxRev: number; readonly boot: string }
@@ -38,7 +38,12 @@ function record(value: unknown): value is Record<string, unknown> {
 
 function isEntry(value: unknown): value is Entry {
   return record(value) && typeof value.rev === "number" && typeof value.messageID === "string" &&
-    isTodoPhaseArray(value.phases)
+    isTodoPhaseArray(value.phases) && (value.ask === undefined || isAsk(value.ask))
+}
+
+function isAsk(value: unknown): value is TodoAsk {
+  return record(value) && typeof value.entryId === "string" && typeof value.text === "string" &&
+    typeof value.capturedAt === "number"
 }
 
 function isRevert(value: unknown): value is Revert {
@@ -171,7 +176,7 @@ export async function createTodoReader({ storage, session, event }: Context, { b
     after = page.next
   }
 
-  type Use<T> = (state: Snapshot, save: (phases: TodoPhase[]) => Promise<number>) => Promise<T>
+  type Use<T> = (state: Snapshot, save: (phases: TodoPhase[], ask?: TodoAsk) => Promise<number>) => Promise<T>
   async function accessSnapshot<T>(read: Read, use: Use<T>) {
     const { sessionID: id, messageID, settled } = read
     const deadline = clock.now() + WAIT
@@ -214,10 +219,11 @@ export async function createTodoReader({ storage, session, event }: Context, { b
             await storage.set(HIST + id, { rev, entries })
           }
           const state = latest ?? adopted ?? { rev: 0, phases: legacy?.phases ?? [] }
-          const save = async (phases: TodoPhase[]) => {
+          const save = async (phases: TodoPhase[], ask?: TodoAsk) => {
             if (messageID === undefined) throw new Error("todo write requires an assistant message")
             const next = rev + 1
-            await storage.set(HIST + id, { rev: next, entries: [...entries, { rev: next, messageID, phases }] })
+            const entry = { rev: next, messageID, phases, ...(ask ? { ask } : {}) }
+            await storage.set(HIST + id, { rev: next, entries: [...entries, entry] })
             return next
           }
           return { ready: true as const, value: await use(state, save) }
@@ -259,6 +265,8 @@ export async function createTodoReader({ storage, session, event }: Context, { b
   return {
     withSnapshot,
     read: (sessionID: SessionID) => withSnapshot({ sessionID }, async ({ phases, rev }) => ({ phases, rev })),
+    /** The newest message the log knows, which a user's /todo edit is recorded against so an undo past it drops the edit. */
+    latestMessage: (sessionID: SessionID) => lock(sessionID, async () => (await log(sessionID)).at(-1)),
     openTasks: (sessionID: SessionID, messageID?: string) =>
       withSnapshot({ sessionID, messageID, settled: true }, async ({ phases }) =>
         phases.flatMap(({ name, tasks }) => tasks.filter(isIncompleteTodo).map(({ content }) => ({ phase: name, content }))),
