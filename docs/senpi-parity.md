@@ -113,7 +113,7 @@ senpi는 oh-my-openagent의 lsp 데몬에서 LSP 도구를 가져온다. 이 플
 
 ## ast-grep 도구
 
-senpi는 oh-my-openagent의 stdio MCP 서버 `packages/ast-grep-mcp`를 `_ast_grep`으로 등록한다(`packages/omo-senpi/src/components/ast-grep`). 모델은 그 도구를 `ast_grep_search`, `ast_grep_rewrite`, `ast_grep_scan`으로 본다. 이 플러그인은 oh-my-openagent 커밋 `3979885dd1`의 그 서버를 네이티브 도구로 가져왔다. 가져온 파일은 Sustainable Use License 1.0을 유지한다.
+senpi는 oh-my-openagent의 stdio MCP 서버 `packages/ast-grep-mcp`를 `_ast_grep`으로 등록한다(`packages/omo-senpi/src/components/ast-grep`). senpi는 MCP 도구 이름을 `mcp_<서버>_<도구>`로 만든다. 그래서 senpi에서 모델은 그 도구를 `mcp__ast_grep_search`, `mcp__ast_grep_rewrite`, `mcp__ast_grep_scan`으로 본다. 이 플러그인의 도구 이름은 원본 omo 네이티브 도구와 같은 `ast_grep_*`이다. 이 플러그인은 oh-my-openagent 커밋 `3979885dd1`의 그 서버를 네이티브 도구로 가져왔다. 가져온 파일은 Sustainable Use License 1.0을 유지한다.
 
 | senpi / ast-grep-mcp 동작 | 플러그인 파일 | 상태 | 이유 |
 |---|---|---|---|

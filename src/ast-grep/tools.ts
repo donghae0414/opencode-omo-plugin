@@ -3,7 +3,8 @@
 // LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
 // 출처: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/mcp.ts (커밋 3979885dd1).
 // 수정: stdio MCP 서버 대신 opencode 네이티브 도구를 등록한다. 그래서 JSON-RPC 계층, 유휴 시간 초과, 부모 프로세스 감시가 없다.
-// 도구 이름은 senpi가 모델에 보여 주는 ast_grep_ 이름이다. 기본 작업 디렉터리는 opencode location 디렉터리이다.
+// 도구 이름은 원본 omo 네이티브 도구와 같은 ast_grep_ 이름이다. senpi는 모델에 mcp__ast_grep_ 이름을 보여 준다.
+// 기본 작업 디렉터리는 opencode location 디렉터리이다.
 // 상대 경로 작업 디렉터리는 그 디렉터리에서 시작한다. 바이너리는 @ast-grep/cli 의존성에서 온다. 주석을 한국어로 옮겼다.
 
 import { resolve } from "node:path"
@@ -47,7 +48,7 @@ const workdirSchema = {
   type: "string",
   minLength: 1,
   maxLength: 4096,
-  description: "Working directory for the sg process. Defaults to the server's cwd.",
+  description: "Working directory for the sg process. Defaults to the session directory; a relative workdir starts there.",
 }
 
 const maxMatchesSchema = {

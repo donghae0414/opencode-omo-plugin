@@ -2,7 +2,8 @@
 // 이 파일은 이 패키지의 MIT 파일과 다르게 Sustainable Use License 1.0을 따른다.
 // LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
 // 출처: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/tools/search.ts (커밋 3979885dd1).
-// 수정: import 경로를 src/ast-grep/ 안으로 평탄화했다. 도구 이름은 senpi가 모델에 보여 주는 ast_grep_search이다.
+// 수정: import 경로를 src/ast-grep/ 안으로 평탄화했다. 도구 이름은 원본 omo 네이티브 도구와 같은 ast_grep_search이다.
+// senpi는 모델에 mcp__ast_grep_search를 보여 준다.
 // 주석을 한국어로 옮겼다.
 
 // ast-grep 구조 검색.
