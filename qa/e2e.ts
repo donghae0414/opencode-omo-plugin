@@ -13,9 +13,17 @@ import { e7 } from "./scenarios/e7.ts"
 import { e8 } from "./scenarios/e8.ts"
 import { e9 } from "./scenarios/e9.ts"
 import { e10 } from "./scenarios/e10.ts"
+import { e11 } from "./scenarios/e11.ts"
+import { e12 } from "./scenarios/e12.ts"
+import { USER_EXPLORE_SYSTEM, e13 } from "./scenarios/e13.ts"
 
-const scenarios = { E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10 } as const
+const scenarios = {
+  E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13,
+} as const
 type ID = keyof typeof scenarios
+// QA_SCENARIOS=E11,E12 runs a subset; the default is every scenario.
+const selected = (Object.keys(scenarios) as ID[])
+  .filter(id => !process.env.QA_SCENARIOS || process.env.QA_SCENARIOS.split(",").includes(id))
 type Attempt = {
   readonly pass: boolean
   readonly reason?: string
@@ -24,6 +32,7 @@ type Attempt = {
 }
 const suiteDir = join(".omo/evidence/e2e", new Date().toISOString().replaceAll(":", "-"))
 const spec = process.env.QA_PLUGIN_SPEC ?? resolve(import.meta.dir, "..")
+const probe = resolve(import.meta.dir, "probe")
 const shutdown = new AbortController()
 const suiteSignal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(30 * 60_000)])
 let secretsFound = false
@@ -59,7 +68,12 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
   let unavailable = false
   try {
     signal.throwIfAborted()
-    env = await createQaEnv({ pluginSpec, ...(id === "E7" ? { plugins: [pluginSpec] } : {}) })
+    const lspOff = { package: spec, options: { lsp: { enabled: false } } }
+    env = await createQaEnv(
+      id === "E12" ? { pluginSpec: lspOff, plugins: ["-opencode.goal", lspOff, probe] } :
+      id === "E13" ? { pluginSpec, config: { agents: { explore: { system: USER_EXPLORE_SYSTEM } } } } :
+      { pluginSpec, ...(id === "E7" ? { plugins: [pluginSpec] } : {}) },
+    )
     signal.throwIfAborted()
     host = new QaHost(env, signal)
     await scenarios[id](host)
@@ -102,7 +116,7 @@ async function run() {
   process.on("SIGINT", onSignal)
   process.on("SIGTERM", onSignal)
   try {
-    for (const id of Object.keys(scenarios) as ID[]) {
+    for (const id of selected) {
       if (suiteSignal.aborted) break
       console.log(`WORKING: todo 10 - ${id}`)
       const signal = AbortSignal.any([suiteSignal, AbortSignal.timeout(300_000)])
@@ -132,7 +146,7 @@ async function run() {
   await save(summary, { scenarios: results, secretsFound, leftoverProcesses, cleanupFailed })
   console.log(summary)
   return !suiteSignal.aborted && !secretsFound && !cleanupFailed &&
-    Object.keys(scenarios).every(key => results[key as ID]?.pass) ? 0 : 1
+    selected.every(key => results[key]?.pass) ? 0 : 1
 }
 
 try {

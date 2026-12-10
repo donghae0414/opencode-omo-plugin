@@ -101,16 +101,16 @@ export class QaHost {
     await Promise.all(this.streams.map(stream => stream.close()))
   }
 
-  async plugin(directory = this.env.work) {
+  async plugin(directory = this.env.work, id = "opencode-omo-plugin") {
     const feed = await this.events()
     let cursor = feed.events.length
-    this.pluginSources[directory] = null
+    if (id === "opencode-omo-plugin") this.pluginSources[directory] = null
     for (;;) {
       const { data } = await this.client.plugin.list({ location: { directory } }, this.options)
       this.observations[`inventory:${directory}`] = data.filter(item => item.state.status === "failed")
-      const plugin = data.find(item => item.id === "opencode-omo-plugin" && item.state.status === "active")
+      const plugin = data.find(item => item.id === id && item.state.status === "active")
       if (plugin) {
-        this.pluginSources[directory] = plugin.source
+        if (id === "opencode-omo-plugin") this.pluginSources[directory] = plugin.source
         return
       }
       // A load failure can lack an ID because the package's entrypoint was never loaded.
@@ -162,7 +162,26 @@ export class QaHost {
     return value
   }
 
-  async transcript({ sessionID }: Session, label: string) {
+  async agent(agentID: string, label: string, directory = this.env.work) {
+    const { data } = await this.client.agent.get({ agentID, location: { directory } }, this.options)
+    this.observations[label] = data
+    return data
+  }
+
+  /** Tool names as the QA tool probe plugin (qa/probe) sees them after every plugin's transform. */
+  async toolNames(label: string, directory = this.env.work) {
+    const result = await this.client.rpc.call({
+      rpcID: "qa-tool-probe", method: "tools", location: { directory }, input: {},
+    }, this.options)
+    const value: unknown = result.output
+    check(isRecord(value) && Array.isArray(value.names) && value.names.every(name => typeof name === "string"),
+      "invalid tool probe response")
+    const names = value.names as string[]
+    this.observations[label] = names
+    return names
+  }
+
+  async transcript({ sessionID }: Pick<Session, "sessionID">, label: string) {
     const messages = await this.client.session.context({ sessionID }, this.options)
     this.transcripts[label] = messages
     return messages
