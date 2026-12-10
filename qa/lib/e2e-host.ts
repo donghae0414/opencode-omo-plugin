@@ -178,8 +178,8 @@ export class QaHost {
     return this.client.experimental.session.wait(input, this.options)
   }
 
-  command({ sessionID }: Session, text: string) {
-    return this.client.session.command({ sessionID, name: "goal", text }, this.options)
+  command({ sessionID }: Session, text: string, name = "goal") {
+    return this.client.session.command({ sessionID, name, text }, this.options)
   }
 }
 

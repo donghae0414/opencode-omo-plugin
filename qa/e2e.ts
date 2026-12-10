@@ -12,8 +12,9 @@ import { e6 } from "./scenarios/e6.ts"
 import { e7 } from "./scenarios/e7.ts"
 import { e8 } from "./scenarios/e8.ts"
 import { e9 } from "./scenarios/e9.ts"
+import { e10 } from "./scenarios/e10.ts"
 
-const scenarios = { E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9 } as const
+const scenarios = { E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10 } as const
 type ID = keyof typeof scenarios
 type Attempt = {
   readonly pass: boolean
