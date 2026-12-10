@@ -3,8 +3,8 @@
 // LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
 // 출처: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/tools/rewrite.ts (커밋 3979885dd1).
 // 수정: import 경로를 평탄화했다. 도구 이름은 ast_grep_rewrite이다. 사용하지 않는 입력 스키마 export를 뺐다.
-// 기본 작업 디렉터리는 호출자가 정한다(OMO_AST_GREP_PROJECT_CWD는 사용하지 않는다). 미리보기 훅 테스트 지점을 뺐다.
-// 주석을 한국어로 옮겼다.
+// 기본 작업 디렉터리는 호출자가 정한다(OMO_AST_GREP_PROJECT_CWD는 사용하지 않는다). 미리보기 훅은 미리보기 결과를 받는다.
+// 호출자는 이 훅에서 권한을 검사한다. 주석을 한국어로 옮겼다.
 
 // AST 기반 rewrite. 기본 동작은 미리보기이다. 메타변수 사전 검사는 필수이고 `force`로 건너뛸 수 없다.
 // apply는 두 단계로 실행한다(JSON 미리보기, 그 뒤에 별도의 `--update-all` 프로세스).
@@ -323,6 +323,14 @@ export interface RewriteErrorPayload {
 
 export type RewritePayload = RewriteSuccessPayload | RewriteErrorPayload
 
+/** 미리보기와 apply 사이의 지점. 훅이 예외를 던지면 apply를 시작하지 않는다. */
+export interface RewriteHooks {
+  readonly onPreviewComplete?: (preview: {
+    readonly workdir: string
+    readonly matches: readonly NormalizedMatch[]
+  }) => void | Promise<void>
+}
+
 const RETRYABLE: ReadonlySet<RewriteErrorCode> = new Set<RewriteErrorCode>([
   "ABORTED",
   "OUTPUT_PARSE_FAILED",
@@ -377,6 +385,7 @@ export async function executeRewrite(
   rawInput: RewriteInput,
   sgPath: string,
   signal?: AbortSignal,
+  hooks?: RewriteHooks,
 ): Promise<RewritePayload> {
   const startedAt = performance.now()
   const elapsed = () => Math.max(0, Math.round(performance.now() - startedAt))
@@ -504,6 +513,7 @@ export async function executeRewrite(
   if (matches.length === 0) {
     return dryRun(null, ["Nothing to apply: the preview found no matches."])
   }
+  await hooks?.onPreviewComplete?.({ workdir, matches })
 
   // 남은 시간은 여기에서, 앞의 모든 await 뒤에 다시 계산한다. 그래서 미리보기, 정규화, 준비 구간에서 사용한 시간도
   // 전체 호출의 기한에 포함된다. 더 일찍 계산하면 준비 구간이 느릴 때 파일 변경이 호출자가 요청한 기한을

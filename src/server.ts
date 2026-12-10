@@ -42,6 +42,7 @@ type TodoContext = Omit<Parameters<typeof createTodoReader>[0], "session"> & Pic
 }
 type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick<Plugin.Context, "options">> & {
   readonly agent: Pick<Plugin.Context["agent"], "transform">
+  readonly permission: Pick<Plugin.Context["permission"], "assert">
   readonly location: { readonly directory: string }
 }
 
@@ -101,7 +102,7 @@ export async function setupPlugin(ctx: PluginContext, options: Options = { boot:
   })
   const lspNames = lspTools.map((tool) => tool.name)
   const astGrepTools = enabledAstGrepTools(settings)
-  await registerAstGrepTools(ctx.tool, ctx.location.directory, astGrepTools)
+  await registerAstGrepTools(ctx.tool, ctx.permission, ctx.location.directory, astGrepTools)
   await registerExploreAgent(ctx.agent, [
     ...lspNames,
     ...astGrepTools.filter((tool) => tool.name === READ_ONLY_AST_GREP_TOOL).map((tool) => tool.name),

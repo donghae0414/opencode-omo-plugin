@@ -3,7 +3,9 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, isAbsolute, join } from "node:path"
 import { AstGrepBinaryError, resolveAstGrepBinary } from "../../src/ast-grep/binary.ts"
-import { runAstGrepTool } from "../../src/ast-grep/tools.ts"
+import { registerAstGrepTools } from "../../src/ast-grep/register.ts"
+import { AST_GREP_TOOLS, runAstGrepTool } from "../../src/ast-grep/tools.ts"
+import { createFakeServerContext } from "../helpers/fake-context.ts"
 
 const SOURCE = 'export function greet(name: string) {\n  console.log("hi", name)\n  return name\n}\n'
 let directory = ""
@@ -91,6 +93,30 @@ describe("ast_grep_rewrite", () => {
     // then
     expect(payload).toMatchObject({ ok: true, applied: true, application: { performed: true } })
     expect(await readFile(join(directory, "greet.ts"), "utf8")).toBe(SOURCE.replace("console.log", "logger.info"))
+  })
+
+  test("under an edit deny rule, apply is rejected and the file is unchanged", async () => {
+    // given
+    const host = createFakeServerContext()
+    const asked: { action: string; resources: readonly string[] }[] = []
+    const permission = {
+      assert: async ({ action, resources }: { action: string; resources: readonly string[] }) => {
+        asked.push({ action, resources })
+        if (action === "edit") throw new Error("denied by rule: edit *")
+      },
+    }
+    await registerAstGrepTools(host.context.tool, permission, directory, AST_GREP_TOOLS)
+    const rewrite = host.tools().find((tool) => tool.name === "ast_grep_rewrite")!
+
+    // when
+    const call = rewrite.execute({ ...rename, apply: true }, {
+      sessionID: "s", agent: "build", messageID: "m", id: "c", signal: new AbortController().signal,
+    } as Parameters<typeof rewrite.execute>[1])
+
+    // then
+    await expect(call).rejects.toThrow("denied by rule: edit *")
+    expect(asked).toEqual([{ action: "edit", resources: ["greet.ts"] }])
+    expect(await readFile(join(directory, "greet.ts"), "utf8")).toBe(SOURCE)
   })
 
   test("a rewrite that names a metavariable the pattern did not capture is refused before ast-grep runs", async () => {

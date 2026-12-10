@@ -9,7 +9,7 @@
 
 import { resolve } from "node:path"
 import { AstGrepBinaryError, resolveAstGrepBinary } from "./binary.ts"
-import { REWRITE_TOOL_DESCRIPTION, REWRITE_TOOL_NAME, executeRewrite } from "./rewrite.ts"
+import { REWRITE_TOOL_DESCRIPTION, REWRITE_TOOL_NAME, executeRewrite, type RewriteHooks } from "./rewrite.ts"
 import { SCAN_TOOL_DESCRIPTION, SCAN_TOOL_NAME, executeScan } from "./scan.ts"
 import { SEARCH_TOOL_DESCRIPTION, SEARCH_TOOL_NAME, executeSearch, searchInputSchema } from "./search.ts"
 
@@ -172,6 +172,8 @@ export interface AstGrepRunOptions {
   /** opencode location 디렉터리. 기본 작업 디렉터리이고, 상대 경로 작업 디렉터리의 기준이다. */
   readonly directory: string
   readonly signal?: AbortSignal
+  /** rewrite와 scan의 미리보기와 apply 사이에서 부른다. */
+  readonly hooks?: RewriteHooks
   readonly resolveBinary?: () => string
 }
 
@@ -196,7 +198,7 @@ function messageOf(error: unknown): string {
 export async function runAstGrepTool(
   name: AstGrepToolName,
   args: Record<string, unknown>,
-  { directory, signal, resolveBinary = resolveAstGrepBinary }: AstGrepRunOptions,
+  { directory, signal, hooks, resolveBinary = resolveAstGrepBinary }: AstGrepRunOptions,
 ): Promise<AstGrepToolResult> {
   let sgPath: string
   try {
@@ -217,6 +219,6 @@ export async function runAstGrepTool(
     }
     return result(await executeSearch(parsed, sgPath, signal))
   }
-  if (name === REWRITE_TOOL_NAME) return result(await executeRewrite(input as never, sgPath, signal))
-  return result(await executeScan(input, sgPath, signal))
+  if (name === REWRITE_TOOL_NAME) return result(await executeRewrite(input as never, sgPath, signal, hooks))
+  return result(await executeScan(input, sgPath, signal, hooks))
 }

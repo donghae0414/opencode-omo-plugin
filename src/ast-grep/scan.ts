@@ -3,7 +3,10 @@
 // LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
 // 출처: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/tools/scan.ts (커밋 3979885dd1).
 // 수정: import 경로를 평탄화했다. 도구 이름은 ast_grep_scan이다. 사용하지 않는 입력 스키마 export를 뺐다.
-// 기본 작업 디렉터리는 호출자가 정한다(OMO_AST_GREP_PROJECT_CWD는 사용하지 않는다). 주석을 한국어로 옮겼다.
+// 기본 작업 디렉터리는 호출자가 정한다(OMO_AST_GREP_PROJECT_CWD는 사용하지 않는다). rewrite.ts와 같은
+// 미리보기 훅 지점을 추가했다. 호출자는 이 훅에서 권한을 검사한다. 주석을 한국어로 옮겼다.
+
+import type { RewriteHooks } from "./rewrite.ts"
 
 import { normalizeRecords, type NormalizedMatch } from "./normalize.ts"
 import {
@@ -316,7 +319,12 @@ function toScanMatches(records: readonly Record<string, unknown>[], workdir: str
   })
 }
 
-export async function executeScan(rawInput: unknown, sgPath: string, signal?: AbortSignal): Promise<ScanPayload> {
+export async function executeScan(
+  rawInput: unknown,
+  sgPath: string,
+  signal?: AbortSignal,
+  hooks?: RewriteHooks,
+): Promise<ScanPayload> {
   const startedAt = performance.now()
   const elapsed = () => Math.max(0, Math.round(performance.now() - startedAt))
 
@@ -387,6 +395,7 @@ export async function executeScan(rawInput: unknown, sgPath: string, signal?: Ab
     )
   }
   if (matches.length === 0) return dryRun(["Nothing to apply: the preview found no matches."])
+  await hooks?.onPreviewComplete?.({ workdir, matches })
 
   const remainingBudgetMs = input.timeoutMs - elapsed()
   if (remainingBudgetMs <= 0) {
