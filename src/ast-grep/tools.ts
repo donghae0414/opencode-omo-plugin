@@ -62,7 +62,7 @@ const timeoutMsSchema = {
   type: "integer",
   minimum: 1000,
   maximum: 300000,
-  description: "Whole-call timeout budget in milliseconds (default 300000).",
+  description: "Timeout budget in milliseconds for ast-grep work (default 300000). Time spent waiting for a permission answer is not counted.",
 }
 
 const includeHiddenSchema = { type: "boolean", description: "Include hidden files (--no-ignore hidden)." }

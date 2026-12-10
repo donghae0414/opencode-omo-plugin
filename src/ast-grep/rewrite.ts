@@ -521,8 +521,8 @@ export async function executeRewrite(
 
   // 남은 시간은 여기에서, 앞의 모든 await 뒤에 다시 계산한다. 그래서 미리보기, 정규화, 준비 구간에서 사용한 시간도
   // 전체 호출의 기한에 포함된다. 더 일찍 계산하면 준비 구간이 느릴 때 파일 변경이 호출자가 요청한 기한을
-  // 넘을 수 있다. 훅에서 쓴 시간은 빼지 않는다. 훅은 사용자의 권한 응답을 기다릴 수 있다. 그 시간은 ast-grep의
-  // 작업 시간이 아니다.
+  // 넘을 수 있다. 훅에서 기다린 시간은 기한에 넣지 않는다. 훅은 사용자의 권한 응답을 기다릴 수 있다. 그 시간은
+  // ast-grep의 작업 시간이 아니다.
   const remainingBudgetMs = Math.round(input.timeoutMs - elapsed() + hookMs)
   if (remainingBudgetMs <= 0) {
     return failure(

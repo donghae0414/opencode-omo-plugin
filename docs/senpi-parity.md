@@ -117,7 +117,7 @@ senpi는 oh-my-openagent의 stdio MCP 서버 `packages/ast-grep-mcp`를 `_ast_gr
 
 | senpi / ast-grep-mcp 동작 | 플러그인 파일 | 상태 | 이유 |
 |---|---|---|---|
-| `search` / `rewrite` / `scan` 입력 스키마, 설명, 상한, 오류 코드(`mcp.ts`) | `src/ast-grep/tools.ts` | match | 매개변수와 상한이 같다. pattern 16 KiB, rewrite와 inlineRules 64 KiB, paths 1-64개, maxMatches 1-500(기본 50), timeoutMs 최대 300000이다. 도구의 텍스트 결과는 같은 JSON 페이로드이다. |
+| `search` / `rewrite` / `scan` 입력 스키마, 설명, 상한, 오류 코드(`mcp.ts`) | `src/ast-grep/tools.ts` | match | 매개변수와 상한이 같다. pattern 16 KiB, rewrite와 inlineRules 64 KiB, paths 1-64개, maxMatches 1-500(기본 50), timeoutMs 최대 300000이다. `timeoutMs` 설명은 다르다. 이 플러그인은 권한 응답을 기다린 시간을 기한에 넣지 않으므로, 설명에 그 내용을 적는다. 도구의 텍스트 결과는 같은 JSON 페이로드이다. |
 | 도구 실행기(`tools/search.ts`, `tools/rewrite.ts`, `tools/scan.ts`) | `src/ast-grep/search.ts`, `rewrite.ts`, `scan.ts` | match | 기본 동작은 미리보기이다. apply는 크기를 제한한 JSON 미리보기를 만든다. 그 뒤에 별도의 `--update-all` 실행을 한다. 잘린 미리보기는 파일을 바꾸지 않는다. scan은 `ruleFile`과 `inlineRules` 중 정확히 하나를 받는다. scan은 `sgconfig.yml`을 찾지 않는다. |
 | `sg-runner.ts`, `normalize.ts`, `pattern-hints.ts` | `src/ast-grep/` | match | 바꾸지 않고 가져왔다. 이 파일들에 출력 상한, 시간 초과와 중단, 경로 정규화, 패턴 힌트, 메타변수 사전 검사가 있다. |
 | stdio MCP 서버, 유휴 시간 초과, 부모 프로세스 감시 | `src/ast-grep/register.ts` | adapted | 플러그인은 opencode 네이티브 도구를 등록한다. 별도의 서버 프로세스는 없다. 도구 호출의 중단 신호가 ast-grep을 중지한다. |

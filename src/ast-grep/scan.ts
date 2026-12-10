@@ -401,7 +401,8 @@ export async function executeScan(
   await hooks?.onPreviewComplete?.({ workdir, matches })
   const hookMs = performance.now() - hookStartedAt
 
-  // 훅은 사용자의 권한 응답을 기다릴 수 있다. 그 시간은 ast-grep의 작업 시간이 아니므로 기한에서 뺀다.
+  // 훅은 사용자의 권한 응답을 기다릴 수 있다. 그 시간은 ast-grep의 작업 시간이 아니다. 그래서 훅에서 기다린
+  // 시간은 기한에 넣지 않는다.
   const remainingBudgetMs = Math.round(input.timeoutMs - elapsed() + hookMs)
   if (remainingBudgetMs <= 0) {
     return failure(
