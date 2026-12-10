@@ -94,8 +94,8 @@
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
 | 도구 | `ast_grep_search` | `omoa:packages/omo-senpi/src/components/ast-grep/index.ts` | 완료 | #5 | `src/ast-grep/search.ts`, `src/ast-grep/tools.ts`, `src/ast-grep/register.ts` | 공통 파일: `src/ast-grep/sg-runner.ts`, `src/ast-grep/normalize.ts`, `src/ast-grep/pattern-hints.ts`, `src/ast-grep/binary.ts` |
-| 도구 | `ast_grep_rewrite` | `omoa:packages/omo-senpi/src/components/ast-grep/index.ts` | 완료 | #5 | `src/ast-grep/rewrite.ts`, `src/ast-grep/tools.ts`, `src/ast-grep/register.ts` | 기본은 미리보기, `apply: true`일 때만 파일을 씀. 쓰기 전에 `edit`·`external_directory` 권한을 검사하고, 검사한 미리보기 파일만 씀 |
-| 도구 | `ast_grep_scan` | `omoa:packages/omo-senpi/src/components/ast-grep/index.ts` | 완료 | #5 | `src/ast-grep/scan.ts`, `src/ast-grep/tools.ts`, `src/ast-grep/register.ts` | `ruleFile` 또는 `inlineRules` 하나만, `sgconfig.yml`은 찾지 않음. 쓰기 전에 `edit`·`external_directory` 권한을 검사하고, 검사한 미리보기 파일만 씀 |
+| 도구 | `ast_grep_rewrite` | `omoa:packages/omo-senpi/src/components/ast-grep/index.ts` | 완료 | #5 | `src/ast-grep/rewrite.ts`, `src/ast-grep/tools.ts`, `src/ast-grep/register.ts` | 기본은 미리보기, `apply: true`일 때만 파일을 씀. 쓰기 전에 미리보기 파일의 `edit`·`external_directory` 권한을 검사. apply는 원래 `paths`를 다시 검색하므로 두 단계 사이에 새로 일치한 파일은 검사 없이 씀 |
+| 도구 | `ast_grep_scan` | `omoa:packages/omo-senpi/src/components/ast-grep/index.ts` | 완료 | #5 | `src/ast-grep/scan.ts`, `src/ast-grep/tools.ts`, `src/ast-grep/register.ts` | `ruleFile` 또는 `inlineRules` 하나만, `sgconfig.yml`은 찾지 않음. 쓰기 전에 미리보기 파일의 `edit`·`external_directory` 권한을 검사. apply는 원래 `paths`를 다시 검색하므로 두 단계 사이에 새로 일치한 파일은 검사 없이 씀 |
 | 옵션 | `disabled_tools`의 `ast_grep_*` | — | 완료 | #5 | `src/ast-grep/register.ts` | 지정한 도구는 등록하지 않음 |
 
 ## librarian

@@ -4,14 +4,13 @@
 // 출처: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/tools/rewrite.ts (커밋 3979885dd1).
 // 수정: import 경로를 평탄화했다. 도구 이름은 ast_grep_rewrite이다. 사용하지 않는 입력 스키마 export를 뺐다.
 // 기본 작업 디렉터리는 호출자가 정한다(OMO_AST_GREP_PROJECT_CWD는 사용하지 않는다). 미리보기 훅은 미리보기 결과를 받는다.
-// 호출자는 이 훅에서 권한을 검사한다. apply 단계는 미리보기 파일만 쓴다. 훅에서 기다린 시간은 기한에 넣지 않는다.
+// 호출자는 이 훅에서 권한을 검사한다. 훅에서 기다린 시간은 기한에 넣지 않는다.
 // 주석을 한국어로 옮겼다.
 
 // AST 기반 rewrite. 기본 동작은 미리보기이다. 메타변수 사전 검사는 필수이고 `force`로 건너뛸 수 없다.
 // apply는 두 단계로 실행한다(JSON 미리보기, 그 뒤에 별도의 `--update-all` 프로세스).
 // `sg`는 JSON 출력과 파일 변경을 함께 할 수 없기 때문이다.
 
-import { resolve } from "node:path"
 import { normalizeRecords, type NormalizedMatch } from "./normalize.ts"
 import { validateRewriteHints } from "./pattern-hints.ts"
 import {
@@ -536,15 +535,12 @@ export async function executeRewrite(
   }
 
   // 2단계: 파일 변경. --json은 쓰지 않는다. `--update-all --json`은 파일을 쓰지 않고 미리보기만 한다.
-  // 경로는 input.paths가 아니라 미리보기 파일 목록이다. 훅은 이 목록으로 권한을 검사한다. 두 단계 사이에
-  // 일치하는 파일이 새로 생겨도 그 파일은 쓰지 않는다. 절대 경로를 쓰므로 `-`로 시작하는 파일 이름도 옵션이 되지 않는다.
-  const previewFiles = [...new Set(matches.map((match) => resolve(workdir, match.path)))]
   let applyExitCode: number | null
   let applyStderr = ""
   try {
     const applied = await spawnSgRunner({
       sgPath,
-      args: buildRewriteApplyArgs({ ...input, paths: previewFiles }),
+      args: buildRewriteApplyArgs(input),
       workdir,
       maxMatches: input.maxMatches,
       timeoutMs: remainingBudgetMs,

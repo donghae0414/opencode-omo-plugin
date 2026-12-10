@@ -156,14 +156,14 @@ describe("ast_grep_rewrite", () => {
     }
   })
 
-  test("apply writes only the previewed files, not a matching file created during the permission check", async () => {
+  test("like upstream, apply searches paths again and also writes a matching file created during the permission check", async () => {
     // when
     const { payload } = await run("ast_grep_rewrite", { ...rename, paths: ["."], apply: true }, createLateFile)
 
-    // then
+    // then: counts stay preview-based
     expect(payload).toMatchObject({ ok: true, applied: true, counts: { plannedFiles: 1 } })
     expect(await readFile(join(directory, "greet.ts"), "utf8")).toBe(SOURCE.replace("console.log", "logger.info"))
-    expect(await readFile(join(directory, "late.ts"), "utf8")).toBe(LATE_SOURCE)
+    expect(await readFile(join(directory, "late.ts"), "utf8")).toBe(LATE_SOURCE.replace("console.log", "logger.info"))
   })
 
   test("time spent waiting in the permission check does not count against timeoutMs", async () => {
@@ -223,14 +223,14 @@ describe("ast_grep_scan", () => {
     expect(await readFile(join(directory, "greet.ts"), "utf8")).toBe(SOURCE)
   })
 
-  test("scan apply writes only the previewed files, not a matching file created during the permission check", async () => {
+  test("like upstream, scan apply searches paths again and also writes a matching file created during the permission check", async () => {
     // when
     const { payload } = await run("ast_grep_scan", { inlineRules: rule, paths: ["."], apply: true }, createLateFile)
 
-    // then
+    // then: counts stay preview-based
     expect(payload).toMatchObject({ ok: true, applied: true, counts: { plannedFiles: 1 } })
     expect(await readFile(join(directory, "greet.ts"), "utf8")).toBe(SOURCE.replace("console.log", "logger.info"))
-    expect(await readFile(join(directory, "late.ts"), "utf8")).toBe(LATE_SOURCE)
+    expect(await readFile(join(directory, "late.ts"), "utf8")).toBe(LATE_SOURCE.replace("console.log", "logger.info"))
   })
 
   test("time spent waiting in the permission check does not count against the scan timeoutMs", async () => {
