@@ -41,6 +41,7 @@ type TodoContext = Omit<Parameters<typeof createTodoReader>[0], "session"> & Pic
 }
 type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick<Plugin.Context, "options">> & {
   readonly agent: Pick<Plugin.Context["agent"], "transform">
+  readonly permission: Pick<Plugin.Context["permission"], "hook">
   readonly location: { readonly directory: string }
 }
 
@@ -102,7 +103,7 @@ export async function setupPlugin(ctx: PluginContext, options: Options = { boot:
   await registerExploreAgent(ctx.agent, lspNames)
   const research = !settings.disabledTools.has(REMOTE_RESEARCH)
   if (research) await registerRemoteResearchTool(ctx.tool, ctx.location.directory)
-  await registerLibrarianAgent(ctx.agent, lspNames, research)
+  await registerLibrarianAgent(ctx.agent, ctx.permission, lspNames, research)
   await removeDisabledTools(ctx.tool, settings.disabledTools)
   return { ...todo, store, stopLsp }
 }

@@ -27,9 +27,19 @@ export function librarianPermissions(lspTools: readonly string[], research: bool
 // `agents.librarian` 설정을 외부 플러그인 뒤에 적용한다. 그래서 사용자 설정이 우선한다.
 export async function registerLibrarianAgent(
   agent: Pick<Plugin.Context["agent"], "transform">,
+  permission: Pick<Plugin.Context["permission"], "hook">,
   lspTools: readonly string[],
   research: boolean,
 ) {
+  // opencode는 사용자 전역 권한 규칙을 모든 에이전트 규칙 뒤에 붙인다. 그래서 전역 "allow"가 위의 거부를 덮어쓴다.
+  // evaluate 훅은 규칙 판정 뒤에 실행한다. 그래서 이 훅이 허용 목록 밖의 librarian 요청을 다시 거부한다.
+  // 훅은 거부만 추가한다. `.env` 읽기의 ask 규칙은 `read` 판정에 그대로 남는다.
+  const allowed = new Set(librarianPermissions(lspTools, research).filter((rule) => rule.effect !== "deny").map((rule) => rule.action))
+  await permission.hook("evaluate", (event) => {
+    if (event.agent !== LIBRARIAN || allowed.has(event.action)) return
+    event.effect = "deny"
+    event.message = `The ${LIBRARIAN} agent is read-only and may not use ${event.action}.`
+  })
   await agent.transform((editor) => {
     editor.update(LIBRARIAN, (item) => {
       item.name = "Librarian" as typeof item.name
