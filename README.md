@@ -152,7 +152,7 @@ With no goal, or a complete one, a turn that ends with open todos and doesn't as
 
 ## Explore agent
 
-opencode's built-in `explore` subagent keeps its name and its read-only permissions, but gets senpi's description and system prompt: state the intent first, launch several searches at once, and end with a `<results>` block of absolute paths, the answer and next steps. The tool names in the prompt are opencode's (`glob`, `grep`, the read-only shell, `webfetch`, `websearch`, the LSP tools and `ast_grep_search`), and explore is allowed to call the registered `lsp_*` tools and `ast_grep_search`, but not `ast_grep_rewrite` or `ast_grep_scan`, which can write files.
+opencode's built-in `explore` subagent keeps its name and its read-only permissions, but gets senpi's description and system prompt: state the intent first, launch several searches at once, and end with a `<results>` block of absolute paths, the answer and next steps. The prompt uses opencode tool names: `glob`, `grep`, the read-only shell, `webfetch`, `websearch`, the LSP tools and `ast_grep_search`. Explore can call the registered `lsp_*` tools and `ast_grep_search`. Explore cannot call `ast_grep_rewrite` or `ast_grep_scan`, because these tools can write files.
 
 Your own config still wins. opencode applies `agents.explore` from `opencode.json` (or `.opencode/agents/explore.md`) after this plugin, so a `system`, `description` or `permissions` you set there replaces or extends what the plugin set. Fields you don't set keep the plugin's value.
 
@@ -205,13 +205,21 @@ After opencode's `write`, `edit` or `patch` tool succeeds, the plugin also check
 
 | Tool | What it does |
 |---|---|
-| `ast_grep_search` | Finds code by AST pattern (`console.log($$$ARGS)`) in the given `paths`, for one `language` |
-| `ast_grep_rewrite` | Previews a rewrite of every match (`rewrite: "logger.info($$$ARGS)"`); `apply: true` writes it |
-| `ast_grep_scan` | Runs one YAML rule source, `ruleFile` or `inlineRules` (never a discovered `sgconfig.yml`); `apply: true` writes its fixes |
+| `ast_grep_search` | Finds code that matches an AST pattern, such as `console.log($$$ARGS)`. You give one `language` and the `paths`. |
+| `ast_grep_rewrite` | Shows a preview of a rewrite for each match, such as `rewrite: "logger.info($$$ARGS)"`. With `apply: true`, it writes the rewrite. |
+| `ast_grep_scan` | Runs one YAML rule source: `ruleFile` or `inlineRules`. It never uses an `sgconfig.yml` file. With `apply: true`, it writes the fixes. |
 
-They are senpi's ast-grep tools with the same parameters, limits (up to 500 matches, 50 by default; a 300 s budget per call) and JSON result. Paths and `workdir` start at the session's directory. `rewrite` and `scan` always preview first and only write in a second ast-grep run when the preview was not truncated, so a capped preview is never applied.
+These tools are senpi's ast-grep tools. They use the same parameters, limits and JSON result as senpi. A call returns at most 500 matches. The default is 50 matches. A call stops after 300 seconds.
 
-The binary comes with the plugin: the `@ast-grep/cli` dependency installs a native `ast-grep` for your platform, and the plugin runs it by absolute path. It never runs an `sg` from `PATH`, which on Linux is usually shadow-utils. If the native package is missing (for example, installed without optional dependencies), each call returns `BINARY_NOT_FOUND` with the reason. Name a tool in `disabled_tools` to remove it.
+Paths and `workdir` start at the session directory.
+
+`ast_grep_rewrite` and `ast_grep_scan` always make a preview first. They write files only in a second ast-grep run. They do the second run only when the preview is complete. A truncated preview never changes files.
+
+The plugin includes the binary. The `@ast-grep/cli` dependency installs a native `ast-grep` binary for your platform. The plugin runs this binary by its absolute path. The plugin never runs `sg` from `PATH`. On Linux, `sg` is usually a shadow-utils command.
+
+If the native package is missing, each call returns `BINARY_NOT_FOUND` with the reason. This occurs when you install the plugin without optional dependencies.
+
+To remove a tool, add its name to `disabled_tools`.
 
 ## Limitations
 
