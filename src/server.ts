@@ -1,4 +1,5 @@
 import { Plugin } from "@opencode/plugin"
+import { registerExploreAgent } from "./explore/agent.ts"
 import { createBuiltinGoalDetector } from "./goal/builtin.ts"
 import { registerGoalCommand } from "./goal/command.ts"
 import { registerContinuation } from "./goal/continuation.ts"
@@ -9,6 +10,8 @@ import { createGoalStore, currentBoot } from "./goal/store.ts"
 import { registerGoalTools } from "./goal/tools.ts"
 import { safeHook } from "./hooks.ts"
 import type { Warn } from "./hooks.ts"
+import { enabledLspTools, registerLspTools, removeDisabledTools } from "./lsp/register.ts"
+import { readSettings } from "./options.ts"
 import { todoRpc } from "./rpc.ts"
 import type { TodoSnapshot } from "./rpc.ts"
 import { registerTodoCommand } from "./todo/command.ts"
@@ -34,7 +37,10 @@ type TodoContext = Omit<Parameters<typeof createTodoReader>[0], "session"> & Pic
   readonly session: Pick<Plugin.Context["session"], "get" | "context" | "hook" | "synthetic">
   readonly command: Pick<Plugin.Context["command"], "transform">
 }
-type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick<Plugin.Context, "options">>
+type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick<Plugin.Context, "options">> & {
+  readonly agent: Pick<Plugin.Context["agent"], "transform">
+  readonly location: { readonly directory: string }
+}
 
 export async function setupTodo(ctx: TodoContext, options: SetupOptions = { boot: currentBoot(), warn, clock }) {
   const reader = await createTodoReader(ctx, options)
@@ -85,12 +91,17 @@ export async function setupPlugin(ctx: PluginContext, options: Options = { boot:
   await registerGoalCommand(ctx.command, { store, session: ctx.session })
   await registerContinuation(ctx, { reader: todo.reader, store, notify: todo.notify, warn: options.warn, now: options.clock.now })
   builtin.arm()
-  return { ...todo, store }
+  const settings = readSettings(ctx.options, (problem) => options.warn(new Error(problem)))
+  const lspTools = enabledLspTools(settings)
+  const stopLsp = await registerLspTools(ctx.tool, ctx.location.directory, lspTools)
+  await registerExploreAgent(ctx.agent, lspTools.map((tool) => tool.name))
+  await removeDisabledTools(ctx.tool, settings.disabledTools)
+  return { ...todo, store, stopLsp }
 }
 
 export default Plugin.define({
   id: todoRpc.id,
   async setup(ctx) {
-    await setupPlugin(ctx)
+    return (await setupPlugin(ctx)).stopLsp
   },
 })

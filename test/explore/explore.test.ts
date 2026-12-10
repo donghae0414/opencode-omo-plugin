@@ -1,0 +1,116 @@
+import { describe, expect, test } from "bun:test"
+import { registerExploreAgent } from "../../src/explore/agent"
+import { EXPLORE_DESCRIPTION, buildExplorePrompt } from "../../src/explore/prompt"
+import { currentBoot } from "../../src/goal/store"
+import { setupPlugin } from "../../src/server"
+import { createFakeServerContext } from "../helpers/fake-context"
+
+const ALL_LSP = ["lsp_diagnostics", "lsp_goto_definition", "lsp_find_references", "lsp_symbols"]
+
+async function plugin(pluginOptions?: Record<string, unknown>) {
+  const host = createFakeServerContext()
+  const warnings: unknown[] = []
+  const setup = await setupPlugin({ ...host.context, ...(pluginOptions ? { options: pluginOptions } : {}) }, {
+    boot: currentBoot(), warn: (error) => { warnings.push(error) }, clock: host.clock,
+  })
+  await setup.stopLsp?.()
+  const explore = host.agents().get("explore")!
+  return { tools: host.tools().map((tool) => tool.name), explore, warnings }
+}
+
+describe("explore prompt", () => {
+  test("names every LSP tool when all are registered", () => {
+    // when
+    const prompt = buildExplorePrompt(new Set(ALL_LSP))
+
+    // then
+    expect(prompt).toContain("LSP tools (lsp_goto_definition, lsp_find_references, lsp_symbols, lsp_diagnostics)")
+    expect(prompt).toContain("combine LSP symbols/references with focused grep and read calls")
+    expect(prompt).toContain("- **File patterns** (find by name/extension): glob")
+  })
+
+  test("names only the registered LSP tools", () => {
+    // when
+    const prompt = buildExplorePrompt(new Set(["lsp_find_references"]))
+
+    // then
+    expect(prompt.match(/lsp_\w+/g)).toEqual(["lsp_find_references"])
+    expect(prompt).toContain("combine LSP references with focused grep and read calls")
+  })
+
+  test("has no LSP line at all without LSP tools", () => {
+    // when
+    const prompt = buildExplorePrompt(new Set())
+
+    // then
+    expect(prompt).not.toMatch(/lsp/i)
+    expect(prompt).toContain("- **Structural patterns** (function shapes, class structures): combine focused grep and read calls")
+  })
+})
+
+describe("explore agent", () => {
+  test("replaces description and system and allows the LSP tools right after the built-in deny-all", async () => {
+    // when
+    const { explore, tools } = await plugin()
+
+    // then
+    expect(tools.filter((name) => name.startsWith("lsp_"))).toEqual(ALL_LSP)
+    expect(explore.description).toBe(EXPLORE_DESCRIPTION)
+    expect(explore.system).toBe(buildExplorePrompt(new Set(ALL_LSP)))
+    expect(explore.permissions.slice(0, 5)).toEqual([
+      { action: "*", resource: "*", effect: "deny" },
+      ...ALL_LSP.map((action) => ({ action, resource: "*", effect: "allow" as const })),
+    ])
+    expect(explore.permissions.at(-1)).toEqual({ action: "subagent", resource: "*", effect: "deny" })
+  })
+
+  test("is not recreated when another plugin removed it", async () => {
+    // given
+    const host = createFakeServerContext()
+    await host.context.agent.transform((editor) => editor.remove("explore"))
+
+    // when
+    await registerExploreAgent(host.context.agent, ALL_LSP)
+
+    // then
+    expect(host.agents().has("explore")).toBe(false)
+  })
+})
+
+describe("plugin options", () => {
+  test("lsp.enabled false registers no LSP tool and leaves LSP out of the explore prompt and permissions", async () => {
+    // when
+    const { tools, explore, warnings } = await plugin({ lsp: { enabled: false } })
+
+    // then
+    expect(tools.filter((name) => name.startsWith("lsp_"))).toEqual([])
+    expect(explore.system).not.toMatch(/lsp/i)
+    expect(explore.permissions.filter((rule) => rule.action.startsWith("lsp_"))).toEqual([])
+    expect(warnings).toEqual([])
+  })
+
+  test("disabled_tools removes the named tools, LSP or not, and the prompt drops the missing LSP tool", async () => {
+    // when
+    const { tools, explore } = await plugin({ disabled_tools: ["lsp_symbols", "todo"] })
+
+    // then
+    expect(tools).not.toContain("lsp_symbols")
+    expect(tools).not.toContain("todo")
+    expect(tools).toContain("lsp_diagnostics")
+    expect(explore.system).not.toContain("lsp_symbols")
+    expect(explore.permissions.map((rule) => rule.action)).not.toContain("lsp_symbols")
+  })
+
+  test("malformed options are reported and the defaults stay", async () => {
+    // when
+    const { tools, warnings } = await plugin({ lsp: false, disabled_tools: "todo" })
+
+    // then
+    expect(tools).toContain("todo")
+    expect(tools).toContain("lsp_symbols")
+    expect(warnings.map((error) => error instanceof Error && error.message)).toEqual([
+      'option "lsp" must be an object like { "enabled": false }',
+      'option "disabled_tools" must be an array of tool names',
+    ])
+  })
+})
