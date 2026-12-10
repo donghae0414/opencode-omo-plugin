@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-SUL-1.0
-// This file, unlike the rest of this package (MIT), is licensed under the Sustainable Use License 1.0:
-// see LICENSES/SUL-1.0.md. Copyright (c) Yeongyu Kim and senpi contributors.
-// Source: code-yeongyu/oh-my-openagent packages/senpi-task/src/agents/builtin/librarian.ts (commit 3979885dd1).
-// MODIFIED: tool names adapted to opencode (find -> glob, ls dropped since opencode has no list tool, the read-only
-// bash broker -> remote_research), the x_search line dropped, the LSP line built from the LSP tools this plugin
-// actually registers, and the broker lines replaced by one limitation line when remote_research is disabled.
+// 이 파일은 이 패키지의 나머지(MIT)와 달리 Sustainable Use License 1.0을 따른다.
+// LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
+// 출처: code-yeongyu/oh-my-openagent packages/senpi-task/src/agents/builtin/librarian.ts (커밋 3979885dd1).
+// 수정한 내용: 도구 이름을 opencode에 맞추었다(find -> glob, opencode에는 목록 도구가 없어서 ls는 뺀다,
+// 읽기 전용 bash 브로커 -> remote_research). x_search 줄을 뺀다. LSP 줄은 이 플러그인이 실제로 등록한
+// LSP 도구로 만든다. remote_research가 꺼져 있으면 브로커 줄들을 제한 안내 한 줄로 대체한다.
 
 import type { LspToolName } from "../lsp/tools.ts"
 

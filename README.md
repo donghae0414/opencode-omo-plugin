@@ -14,7 +14,7 @@ Built for opencode 2.5.1. Five features so far, all following senpi:
 - **goal**: a goal the agent keeps working on until it is really done, with `/goal`.
 - **explore**: opencode's built-in `explore` subagent gets senpi's explore prompt.
 - **LSP tools**: `lsp_diagnostics`, `lsp_goto_definition`, `lsp_find_references` and `lsp_symbols` as native tools.
-- **librarian**: a read-only `librarian` subagent for remote research, with senpi's prompt and a shell-free `gh`/`curl` broker tool.
+- **librarian**: a read-only `librarian` subagent for remote research. It has senpi's prompt and a `gh`/`curl` broker tool that uses no shell.
 
 The todo and goal code started from [opencode-todo-goal](https://github.com/donghae0414/opencode-todo-goal) v0.2.0 and was then brought up to senpi's latest behavior. [docs/senpi-parity.md](docs/senpi-parity.md) (Korean) lists, item by item, what matches senpi, what was adapted for opencode, and what was left out and why. [docs/harness-status.md](docs/harness-status.md) (Korean) tracks every hook, subagent, tool, command, option and TUI piece: done, in progress, planned or undecided.
 
@@ -157,11 +157,17 @@ Your own config still wins. opencode applies `agents.explore` from `opencode.jso
 
 ## Librarian agent
 
-The plugin adds a `librarian` subagent for questions about other repositories, library internals and official docs. It has senpi's librarian prompt (classify the request, pin a commit SHA, cite permalinks) and no model of its own, so it runs on the model of the agent that calls it. It may read local files (`read`, `glob`, `grep`, the registered `lsp_*` tools) but has no shell, no `edit`/`write`/`patch` and no subagents.
+The plugin adds a `librarian` subagent. It answers questions about other repositories, library internals and official docs. It has senpi's librarian prompt: classify the request, pin a commit SHA, and cite permalinks. It has no model of its own, so it runs on the model of the agent that calls it. It can read local files with `read`, `glob`, `grep` and the registered `lsp_*` tools. It has no shell, no `edit`, `write` or `patch`, and no subagents.
 
-Remote reads go through `remote_research`, which takes `{ program: "gh" | "curl", args: [...] }` and runs that program directly, without a shell. Only read-only forms pass: `gh repo view`, `gh search code|commits|issues|prs|repos`, `gh issue|pr view`, `gh release view|list`, GET-only `gh api` (no `--method`, fields, `--input` or `graphql`), and `curl` of one `https://` URL with harmless flags (run with `--disable` so `~/.curlrc` is ignored). Anything else, such as shell syntax, cloning, redirects, output files, uploads or request bodies, is refused before it runs. A call may take up to 120 seconds (default 30), and output is cut to its first 50 KB or 2,000 lines. `gh` uses your existing login or `GH_TOKEN`.
+Remote reads go through the `remote_research` tool. The tool takes `{ program: "gh" | "curl", args: [...] }` and runs that program directly, without a shell. Only these read-only forms pass:
 
-Only the librarian gets `remote_research`: every other agent gets a deny rule that hides it, and the tool itself refuses calls from any other agent, so neither opencode's shell permissions nor a later allow rule can give it to another agent. Put `remote_research` in `disabled_tools` to drop it; the librarian's prompt then says that remote retrieval is unavailable. As with explore, your `agents.librarian` config is applied after the plugin and wins.
+- `gh repo view`, `gh search code|commits|issues|prs|repos`, `gh issue|pr view` and `gh release view|list`.
+- `gh api` with GET only: no `--method`, no fields, no `--input` and no `graphql`.
+- `curl` of one `https://` URL with harmless flags. The broker adds `--disable`, so curl ignores `~/.curlrc`.
+
+The broker refuses all other requests before they run. Examples are shell syntax, clones, redirects, output files, uploads and request bodies. A call can take up to 120 seconds (default 30). The tool keeps only the first 50 KB or 2,000 lines of output. `gh` uses your existing login or `GH_TOKEN`.
+
+Only the librarian gets `remote_research`. Every other agent gets a deny rule that hides the tool. The tool also refuses calls from other agents. Thus opencode's shell permissions and later allow rules cannot give the tool to another agent. To remove the tool, put `remote_research` in `disabled_tools`. The librarian's prompt then says that remote retrieval is not available. As with explore, opencode applies your `agents.librarian` config after the plugin, so your config wins.
 
 ## LSP tools
 

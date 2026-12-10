@@ -6,8 +6,7 @@ type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask"
 
 const allow = (action: string): Rule => ({ action, resource: "*", effect: "allow" })
 
-// The read rules of opencode's own explore agent, without its shell, webfetch and websearch: remote reads go
-// through the broker only.
+// opencode explore 에이전트의 읽기 규칙이다. 셸, webfetch, websearch는 뺀다. 원격 읽기는 브로커만 사용한다.
 export function librarianPermissions(lspTools: readonly string[], research: boolean): Rule[] {
   return [
     { action: "*", resource: "*", effect: "deny" },
@@ -24,8 +23,8 @@ export function librarianPermissions(lspTools: readonly string[], research: bool
   ]
 }
 
-// No model is set, so the librarian runs on the caller's model. A user's `agents.librarian` config is applied after
-// external plugins and still wins.
+// 모델을 설정하지 않는다. 그래서 librarian은 호출한 에이전트의 모델로 실행한다. opencode는 사용자의
+// `agents.librarian` 설정을 외부 플러그인 뒤에 적용한다. 그래서 사용자 설정이 우선한다.
 export async function registerLibrarianAgent(
   agent: Pick<Plugin.Context["agent"], "transform">,
   lspTools: readonly string[],
@@ -40,7 +39,7 @@ export async function registerLibrarianAgent(
       item.permissions = librarianPermissions(lspTools, research)
     })
     if (!research) return
-    // A wholly denied tool is left out of an agent's tool list, so the other agents never see the broker.
+    // opencode는 전부 거부된 도구를 에이전트의 도구 목록에서 뺀다. 그래서 다른 에이전트는 브로커를 보지 못한다.
     for (const other of editor.list()) {
       if (other.id !== LIBRARIAN) other.permissions.push({ action: REMOTE_RESEARCH, resource: "*", effect: "deny" })
     }

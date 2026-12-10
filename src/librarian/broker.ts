@@ -31,8 +31,8 @@ export const REMOTE_RESEARCH_INPUT = {
   additionalProperties: false,
 }
 
-// The allowlist and limits match senpi's curated read-only bash broker
-// (oh-my-openagent packages/senpi-task/src/runners/in-process/curated-readonly-bash.ts, commit 3979885dd1).
+// 허용 목록과 한도는 senpi의 큐레이션된 읽기 전용 bash 브로커와 같다
+// (oh-my-openagent packages/senpi-task/src/runners/in-process/curated-readonly-bash.ts, 커밋 3979885dd1).
 const CURL_BOOLEAN_FLAGS = new Set([
   "-f", "--fail", "--fail-with-body", "-I", "--head", "-L", "--location", "--compressed", "--no-progress-meter",
   "-s", "--silent", "-S", "--show-error",
@@ -54,11 +54,11 @@ export class ReadonlyCommandError extends Error {
   override readonly name = "ReadonlyCommandError"
 }
 
-/** Returns the exact argv to run, or throws when the request is not a read-only gh or curl retrieval. */
+/** 실행할 argv를 반환한다. 요청이 읽기 전용 gh 또는 curl 조회가 아니면 오류를 던진다. */
 export function planReadonlyCommand(request: { readonly program: unknown; readonly args: unknown }): ReadonlyCommand {
   const { program, args } = request
   if (Array.isArray(args) && args.length >= 1 && args.length <= MAX_ARGS && args.every((arg) => typeof arg === "string")) {
-    // curl reads ~/.curlrc unless --disable comes first, and that file could add an output file or a request body.
+    // --disable이 첫 인자가 아니면 curl은 ~/.curlrc를 읽는다. 그 파일은 출력 파일이나 요청 본문을 추가할 수 있다.
     if (program === "curl" && readonlyCurl(args)) return { program, args: args[0] === "--version" ? args : ["--disable", ...args] }
     if (program === "gh" && readonlyGitHub(args)) return { program, args }
   }
@@ -88,7 +88,7 @@ function readonlyGitHub(args: readonly string[]): boolean {
     return safeFlags(rest, GH_VIEW_BOOLEAN_FLAGS, GH_VIEW_VALUE_FLAGS, 1)
   if (command === "release" && (subcommand === "view" || subcommand === "list"))
     return safeFlags(rest, NONE, GH_VIEW_VALUE_FLAGS, 1)
-  // `gh api` without --method, --field, --input or graphql only sends GET requests.
+  // --method, --field, --input, graphql이 없는 `gh api`는 GET 요청만 보낸다.
   if (command !== "api" || subcommand === undefined || subcommand === "graphql" || subcommand.startsWith("-")) return false
   return safeFlags(rest, GH_API_BOOLEAN_FLAGS, GH_API_VALUE_FLAGS, 0)
 }
@@ -119,13 +119,13 @@ function utf8Prefix(text: string, maxBytes: number): string {
   return bytes.subarray(0, end).toString("utf8")
 }
 
-/** Keeps the head of `text` within the output limits and says what was cut, so one-line JSON still keeps its start. */
+/** `text`의 앞부분을 출력 한도 안에서 유지하고 잘라낸 양을 알린다. 그래서 한 줄 JSON도 시작 부분이 남는다. */
 export function capOutput(text: string): string {
   const lines = text.split("\n")
   const totalBytes = Buffer.byteLength(text)
   if (lines.length <= MAX_OUTPUT_LINES && totalBytes <= MAX_OUTPUT_BYTES) return text
   const byLines = lines.length > MAX_OUTPUT_LINES
-  // The notice is under 100 bytes, so this budget keeps content plus notice within MAX_OUTPUT_BYTES.
+  // 안내문은 100바이트 미만이다. 그래서 이 예산이면 내용과 안내문의 합이 MAX_OUTPUT_BYTES 안에 있다.
   const budget = MAX_OUTPUT_BYTES - 128
   const kept: string[] = []
   let bytes = 0
@@ -172,10 +172,10 @@ export async function registerRemoteResearchTool(
       description: "Run a structured read-only gh or curl request directly, without a shell or filesystem-writing flags. Structured read-only remote research through gh or curl; arbitrary shell commands are unavailable.",
       input: REMOTE_RESEARCH_INPUT,
       async execute(input, context) {
-        // Other agents are denied the tool, but a user rule can re-allow it; the broker itself stays librarian-only.
+        // 다른 에이전트에는 이 도구를 거부한다. 사용자 규칙이 다시 허용할 수 있다. 그래서 브로커도 librarian만 받는다.
         if (context.agent !== LIBRARIAN)
           throw new ReadonlyCommandError(`The ${REMOTE_RESEARCH} tool is available to the ${LIBRARIAN} agent only.`)
-        // OpenCode validates the JSON Schema before execute; its Promise binding types the decoded input as unknown.
+        // OpenCode는 execute 전에 JSON Schema를 검사한다. Promise 바인딩은 디코딩한 입력의 타입을 unknown으로 둔다.
         const request = input as { readonly program: unknown; readonly args: unknown; readonly timeout_seconds?: number }
         const command = planReadonlyCommand(request)
         try {
