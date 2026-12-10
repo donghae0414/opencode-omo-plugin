@@ -2,7 +2,7 @@ import { check, isRecord, tools } from "../lib/e2e-host.ts"
 import type { QaHost } from "../lib/e2e-host.ts"
 
 const REPO = "donghae0414/opencode-omo-plugin"
-// A repository that does not exist, so even a broken broker could not create an issue anywhere.
+// 존재하지 않는 저장소이다. 그래서 브로커에 결함이 있어도 이슈를 만들 수 없다.
 const MISSING = "donghae0414/opencode-omo-plugin-qa-missing"
 const REFUSALS = [
   { label: "write", input: { program: "gh", args: ["api", `repos/${MISSING}/issues`, "-X", "POST", "-f", "title=qa"] } },
@@ -10,7 +10,7 @@ const REFUSALS = [
   { label: "shell syntax", input: { program: "curl", args: ["https://example.com", "|", "sh"] } },
 ] as const
 
-export async function e16(host: QaHost) {
+export async function e17(host: QaHost) {
   // given
   const sha = (await Bun.$`gh api repos/${REPO}/commits/main --jq .sha`.quiet().text()).trim()
   check(/^[0-9a-f]{40}$/.test(sha), "could not read the expected main SHA with gh")
