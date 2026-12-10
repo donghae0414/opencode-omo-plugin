@@ -20,9 +20,17 @@ Copyright (c) 2025 Mario Zechner, Copyright (c) 2025-2026 Can Bölük. MIT Licen
 
 ## senpi explore and librarian prompts (Sustainable Use License 1.0)
 
-Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 3979885dd1, `packages/senpi-task/src/agents/builtin/explore.ts` and `librarian.ts`: the agent descriptions and prompts in `src/explore/prompt.ts` and `src/librarian/prompt.ts`, the only files of this package under that license. Modified: tool names adapted to opencode, and the LSP and broker lines built from the registered tools.
+Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 3979885dd1, `packages/senpi-task/src/agents/builtin/explore.ts` and `librarian.ts`: the agent descriptions and prompts in `src/explore/prompt.ts` and `src/librarian/prompt.ts`, the only files of this package under that license. Modified: tool names adapted to opencode, and the LSP, ast-grep and broker lines built from the registered tools.
 
 The `remote_research` broker in `src/librarian/broker.ts` is this package's own MIT code. Its allowlist and limits match senpi's read-only broker (`packages/senpi-task/src/runners/in-process/curated-readonly-bash.ts` at the same commit).
+
+## senpi ast-grep tools (Sustainable Use License 1.0)
+
+Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 3979885dd1, `packages/ast-grep-mcp/src/`: the tool schemas and descriptions, the three tool executors, the ast-grep runner, match normalization and pattern hints in `src/ast-grep/` (`tools.ts`, `search.ts`, `rewrite.ts`, `scan.ts`, `sg-runner.ts`, `normalize.ts`, `pattern-hints.ts`). Modified: native opencode tools instead of an MCP server, the workdir from the opencode session, and the binary from `@ast-grep/cli`. Each file's header names its changes.
+
+## ast-grep
+
+Copyright (c) 2022 Herrington Darkholme. MIT License. The `@ast-grep/cli` dependency provides the `ast-grep` binary; it is installed from npm, not copied into this package.
 
 ## lsp-tools-mcp
 

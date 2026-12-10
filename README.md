@@ -8,13 +8,14 @@ An [opencode](https://github.com/anomalyco/opencode) v2 plugin that brings omo-s
 
 ## Status
 
-Built for opencode 2.5.1. Five features so far, all following senpi:
+Built for opencode 2.5.1. Six features so far, all following senpi:
 
 - **todo**: a phased `todo` tool for the agent, plus a `/todo` command for you.
 - **goal**: a goal the agent keeps working on until it is really done, with `/goal`.
 - **explore**: opencode's built-in `explore` subagent gets senpi's explore prompt.
 - **LSP tools**: `lsp_diagnostics`, `lsp_goto_definition`, `lsp_find_references` and `lsp_symbols` as native tools.
 - **librarian**: a read-only `librarian` subagent for remote research. It has senpi's prompt and a `gh`/`curl` broker tool that uses no shell.
+- **ast-grep tools**: `ast_grep_search`, `ast_grep_rewrite` and `ast_grep_scan` for structural code search and rewrites.
 
 The todo and goal code started from [opencode-todo-goal](https://github.com/donghae0414/opencode-todo-goal) v0.2.0 and was then brought up to senpi's latest behavior. [docs/senpi-parity.md](docs/senpi-parity.md) (Korean) lists, item by item, what matches senpi, what was adapted for opencode, and what was left out and why. [docs/harness-status.md](docs/harness-status.md) (Korean) tracks every hook, subagent, tool, command, option and TUI piece: done, in progress, planned or undecided.
 
@@ -151,7 +152,7 @@ With no goal, or a complete one, a turn that ends with open todos and doesn't as
 
 ## Explore agent
 
-opencode's built-in `explore` subagent keeps its name and its read-only permissions, but gets senpi's description and system prompt: state the intent first, launch several searches at once, and end with a `<results>` block of absolute paths, the answer and next steps. The tool names in the prompt are opencode's (`glob`, `grep`, the read-only shell, `webfetch`, `websearch`, and the LSP tools), and explore is allowed to call the registered `lsp_*` tools.
+opencode's built-in `explore` subagent keeps its name and its read-only permissions, but gets senpi's description and system prompt: state the intent first, launch several searches at once, and end with a `<results>` block of absolute paths, the answer and next steps. The tool names in the prompt are opencode's (`glob`, `grep`, the read-only shell, `webfetch`, `websearch`, the LSP tools and `ast_grep_search`), and explore is allowed to call the registered `lsp_*` tools and `ast_grep_search`, but not `ast_grep_rewrite` or `ast_grep_scan`, which can write files.
 
 Your own config still wins. opencode applies `agents.explore` from `opencode.json` (or `.opencode/agents/explore.md`) after this plugin, so a `system`, `description` or `permissions` you set there replaces or extends what the plugin set. Fields you don't set keep the plugin's value.
 
@@ -200,6 +201,18 @@ Only the global config may set `command` and `env`, so a cloned repository can't
 
 After opencode's `write`, `edit` or `patch` tool succeeds, the plugin also checks each edited file with `lsp_diagnostics` (errors only) and appends any errors to the tool result as `LSP errors detected in <file>, please fix:`, so the model sees a type error right after the edit that caused it. A file type with no server is skipped for the rest of the session, and a server that is not installed is mentioned once. `lsp.diagnostics: false`, `lsp.enabled: false` or `lsp_diagnostics` in `disabled_tools` turns this off.
 
+## ast-grep tools
+
+| Tool | What it does |
+|---|---|
+| `ast_grep_search` | Finds code by AST pattern (`console.log($$$ARGS)`) in the given `paths`, for one `language` |
+| `ast_grep_rewrite` | Previews a rewrite of every match (`rewrite: "logger.info($$$ARGS)"`); `apply: true` writes it |
+| `ast_grep_scan` | Runs one YAML rule source, `ruleFile` or `inlineRules` (never a discovered `sgconfig.yml`); `apply: true` writes its fixes |
+
+They are senpi's ast-grep tools with the same parameters, limits (up to 500 matches, 50 by default; a 300 s budget per call) and JSON result. Paths and `workdir` start at the session's directory. `rewrite` and `scan` always preview first and only write in a second ast-grep run when the preview was not truncated, so a capped preview is never applied.
+
+The binary comes with the plugin: the `@ast-grep/cli` dependency installs a native `ast-grep` for your platform, and the plugin runs it by absolute path. It never runs an `sg` from `PATH`, which on Linux is usually shadow-utils. If the native package is missing (for example, installed without optional dependencies), each call returns `BINARY_NOT_FOUND` with the reason. Name a tool in `disabled_tools` to remove it.
+
 ## Limitations
 
 - A server stop between a revert being staged and the plugin handling its outcome may leave the list as it was before the revert.
@@ -207,7 +220,7 @@ After opencode's `write`, `edit` or `patch` tool succeeds, the plugin also check
 - Only normal use is supported: the plugin installed as shown above and loaded for the whole session.
 - There's no desktop or web GUI panel; desktop, web and headless users still get continuations and reminders, but no toasts (including `/todo` output).
 - Subagents get the `todo` tool and its prompt section too.
-- `disabled_tools` removes tools registered before this plugin's own transform runs: opencode's built-in tools and this plugin's. Tools added later (such as MCP tools) are not removed, and the explore prompt is only rewritten for `lsp_*` names.
+- `disabled_tools` removes tools registered before this plugin's own transform runs: opencode's built-in tools and this plugin's. Tools added later (such as MCP tools) are not removed, and the explore prompt is only rewritten for `lsp_*` names and `ast_grep_search`.
 - Post-edit diagnostics only follow opencode's `write`, `edit` and `patch` tools; files changed by a shell command are not checked.
 
 ## Development
@@ -222,4 +235,4 @@ bun run qa:tui       # TUI screenshots
 
 ## License
 
-MIT, except two files: `src/explore/prompt.ts` and `src/librarian/prompt.ts` are derived from senpi's explore and librarian prompts and are under the Sustainable Use License 1.0 ([LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md)), which allows free non-commercial and internal use. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.
+MIT, except the files that start with `SPDX-License-Identifier: LicenseRef-SUL-1.0`: `src/explore/prompt.ts` and `src/librarian/prompt.ts` (senpi's explore and librarian prompts) and the ported ast-grep tools in `src/ast-grep/` (all but `binary.ts` and `register.ts`) are under the Sustainable Use License 1.0 ([LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md)), which allows free non-commercial and internal use. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.
