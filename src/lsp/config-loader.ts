@@ -18,16 +18,42 @@ interface LspEntry {
 	initialization?: Record<string, unknown>;
 }
 
+/**
+ * `global` is anything the user's own environment picks: the global config directory, `OPENCODE_CONFIG` and
+ * `OPENCODE_CONFIG_CONTENT`. `project` is a config file found by walking up from the project, which a cloned
+ * repository controls, so like senpi its entries may only tune a built-in server and never choose a command or env.
+ */
 type ConfigSource = "project" | "global";
 
 export interface ServerWithSource extends ResolvedServer {
 	source: ConfigSource | "builtin";
 }
 
+/** A project entry whose `command`/`env` were ignored; with no built-in server of that id the whole entry is. */
+export interface IgnoredProjectEntry {
+	id: string;
+	path: string;
+	fields: Array<"command" | "env">;
+	builtin: boolean;
+}
+
+export function warnIgnoredProjectEntry({ id, path, fields, builtin }: IgnoredProjectEntry): void {
+	const outcome = builtin ? `the built-in ${id} server runs instead` : `no built-in ${id} server exists, so the entry is skipped`;
+	console.warn(
+		`[opencode-omo-plugin lsp] ignored ${fields.join("/")} of lsp.${id} in project config ${path}; ${outcome}. Move custom LSP commands to the global opencode config.`,
+	);
+}
+
+interface ConfigDocument {
+	source: ConfigSource;
+	path: string;
+	lsp: unknown;
+}
+
 const CONFIG_NAMES = ["opencode.json", "opencode.jsonc"];
 
 /** Config documents in opencode's load order, lowest priority first. */
-export function getConfigDocuments(directory: string, env: NodeJS.ProcessEnv = process.env): Array<{ source: ConfigSource; lsp: unknown }> {
+export function getConfigDocuments(directory: string, env: NodeJS.ProcessEnv = process.env): ConfigDocument[] {
 	const globalDir = env["OPENCODE_CONFIG_DIR"] ?? join(env["XDG_CONFIG_HOME"] || join(homedir(), ".config"), "opencode");
 	const ancestors: string[] = [];
 	for (let dir = resolve(directory); ; dir = dirname(dir)) {
@@ -43,16 +69,16 @@ export function getConfigDocuments(directory: string, env: NodeJS.ProcessEnv = p
 			CONFIG_NAMES.map((name) => ({ source: "project" as const, path: join(dir, ".opencode", name) })),
 		),
 	];
-	const documents: Array<{ source: ConfigSource; lsp: unknown }> = [];
+	const documents: ConfigDocument[] = [];
 	const seen = new Set<string>();
 	for (const file of files) {
 		if (seen.has(file.path) || !existsSync(file.path)) continue;
 		seen.add(file.path);
 		const config = loadJsonc(readFileSync(file.path, "utf-8"));
-		if (config) documents.push({ source: file.source, lsp: config["lsp"] });
+		if (config) documents.push({ source: file.source, path: file.path, lsp: config["lsp"] });
 	}
 	const inline = env["OPENCODE_CONFIG_CONTENT"] ? loadJsonc(env["OPENCODE_CONFIG_CONTENT"]) : undefined;
-	if (inline) documents.push({ source: "project", lsp: inline["lsp"] });
+	if (inline) documents.push({ source: "global", path: "OPENCODE_CONFIG_CONTENT", lsp: inline["lsp"] });
 	return documents;
 }
 
@@ -63,10 +89,15 @@ function loadJsonc(text: string): Record<string, unknown> | undefined {
 
 /**
  * Servers for `directory`: configured entries first (higher-priority documents win per id), then the built-in
- * definitions that no entry disabled. `lsp: false` in the winning document turns every server off.
+ * definitions that no entry disabled. `lsp: false` in the winning document turns every server off. A project entry
+ * keeps the built-in command and drops its env; each one that set them is passed to `onIgnored`.
  */
-export function getMergedServers(directory: string, env: NodeJS.ProcessEnv = process.env): ServerWithSource[] {
-	const entries = new Map<string, { source: ConfigSource; entry: LspEntry }>();
+export function getMergedServers(
+	directory: string,
+	env: NodeJS.ProcessEnv = process.env,
+	onIgnored: (entry: IgnoredProjectEntry) => void = warnIgnoredProjectEntry,
+): ServerWithSource[] {
+	const entries = new Map<string, { source: ConfigSource; path: string; entry: LspEntry }>();
 	let enabled = true;
 	for (const document of getConfigDocuments(directory, env)) {
 		if (typeof document.lsp === "boolean") {
@@ -76,19 +107,20 @@ export function getMergedServers(directory: string, env: NodeJS.ProcessEnv = pro
 		if (!isRecord(document.lsp)) continue;
 		for (const [id, rawEntry] of Object.entries(document.lsp)) {
 			const entry = parseLspEntry(rawEntry);
-			if (entry) entries.set(id, { source: document.source, entry });
+			if (entry) entries.set(id, { source: document.source, path: document.path, entry });
 		}
 	}
 	if (!enabled) return [];
 
 	const servers: ServerWithSource[] = [];
 	const disabled = new Set<string>();
-	for (const [id, { source, entry }] of entries) {
-		if (entry.disabled) {
+	for (const [id, { source, path, entry: configured }] of entries) {
+		if (configured.disabled) {
 			disabled.add(id);
 			continue;
 		}
 		const builtin = BUILTIN_SERVERS[id];
+		const entry = source === "project" ? withoutProjectCommand(id, path, configured, builtin !== undefined, onIgnored) : configured;
 		const command = entry.command ?? builtin?.command;
 		const extensions = entry.extensions ?? builtin?.extensions;
 		if (!command || !extensions) continue;
@@ -133,6 +165,19 @@ export function getMergedServers(directory: string, env: NodeJS.ProcessEnv = pro
 		}
 		return b.priority - a.priority;
 	});
+}
+
+function withoutProjectCommand(
+	id: string,
+	path: string,
+	entry: LspEntry,
+	builtin: boolean,
+	onIgnored: (entry: IgnoredProjectEntry) => void,
+): LspEntry {
+	const { command, env, ...rest } = entry;
+	const fields = [...(command ? ["command" as const] : []), ...(env ? ["env" as const] : [])];
+	if (fields.length) onIgnored({ id, path, fields, builtin });
+	return rest;
 }
 
 function parseLspEntry(value: unknown): LspEntry | null {

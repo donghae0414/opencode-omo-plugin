@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 
 import { isDirectoryPath, type WithLspClientOptions, withLspClient } from "./client-wrapper.js";
-import { getMergedServers } from "./config-loader.js";
+import { getMergedServers, warnIgnoredProjectEntry } from "./config-loader.js";
 import { DEFAULT_MAX_DIAGNOSTICS, DEFAULT_MAX_REFERENCES, DEFAULT_MAX_SYMBOLS } from "./constants.js";
 import { aggregateDiagnosticsForDirectory } from "./directory-diagnostics.js";
 import {
@@ -423,9 +423,16 @@ export const LSP_TOOLS: readonly LspTool[] = [
 
 /** One language-server pool per plugin instance; `stop` ends every server it started. */
 export function createLspRuntime(directory: string, manager = new LspManager()) {
+	// The config is re-read on every call, so each ignored project entry is reported once per plugin instance.
+	const warned = new Set<string>();
 	return {
 		run(tool: LspTool, params: Record<string, unknown>, signal?: AbortSignal) {
-			const servers = getMergedServers(directory);
+			const servers = getMergedServers(directory, process.env, (ignored) => {
+				const key = JSON.stringify([ignored.path, ignored.id, ignored.fields]);
+				if (warned.has(key)) return;
+				warned.add(key);
+				warnIgnoredProjectEntry(ignored);
+			});
 			return tool.execute(params, { manager, servers, directory, ...(signal ? { signal } : {}) });
 		},
 		stop: () => manager.stopAll(),

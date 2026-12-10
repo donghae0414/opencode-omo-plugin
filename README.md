@@ -176,7 +176,9 @@ The tools start the language server on first use and reuse it per project root; 
 }
 ```
 
-An entry with a built-in id replaces its command or extensions, `disabled: true` turns a server off, and `"lsp": false` turns them all off. The global config (`~/.config/opencode/opencode.json`) and the project's `opencode.json` / `.opencode/opencode.json` are read, nearer ones first; `{env:...}` and `{file:...}` substitutions are not applied.
+An entry with a built-in id replaces its command or extensions, `disabled: true` turns a server off, and `"lsp": false` turns them all off. The global config (`~/.config/opencode/opencode.json`, `OPENCODE_CONFIG`, `OPENCODE_CONFIG_CONTENT`) and the project's `opencode.json` / `.opencode/opencode.json` are read, nearer ones first; `{env:...}` and `{file:...}` substitutions are not applied.
+
+Only the global config may set `command` and `env`, so a cloned repository can't make the tools run a program of its choice. A project entry can tune a built-in server (`extensions`, `priority`, `initialization`, `disabled`); its `command` and `env` are ignored, an entry for a server that isn't built in is skipped, and the server log gets one warning per ignored entry.
 
 ## Limitations
 
