@@ -1,3 +1,5 @@
+import type { ServerLookupResult } from "./types.js";
+
 export class LspConnectionClosedError extends Error {
 	override readonly name = "LspConnectionClosedError";
 
@@ -42,6 +44,13 @@ export class LspInvalidPathError extends Error {
 
 export class LspServerLookupError extends Error {
 	override readonly name = "LspServerLookupError";
+
+	constructor(
+		message: string,
+		readonly lookup: Exclude<ServerLookupResult, { status: "found" }>,
+	) {
+		super(message);
+	}
 }
 
 export class LspServerInitializingError extends Error {

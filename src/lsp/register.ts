@@ -1,19 +1,38 @@
 import type { Plugin } from "@opencode/plugin"
-import { LSP_TOOLS, createLspRuntime, type LspTool } from "./tools.ts"
+import { safeHook, type Warn } from "../hooks.ts"
 import type { Settings } from "../options.ts"
+import { createPostEditDiagnostics } from "./post-edit.ts"
+import { LSP_TOOLS, createLspRuntime, type LspTool } from "./tools.ts"
 
 export function enabledLspTools(settings: Settings): readonly LspTool[] {
   return settings.lsp.enabled ? LSP_TOOLS.filter((tool) => !settings.disabledTools.has(tool.name)) : []
 }
 
+/** Post-edit diagnostics run `lsp_diagnostics`, so they follow `lsp.enabled` and its `disabled_tools` entry too. */
+export function postEditDiagnosticsEnabled(settings: Settings): boolean {
+  return settings.lsp.enabled && settings.lsp.diagnostics && !settings.disabledTools.has("lsp_diagnostics")
+}
+
 export async function registerLspTools(
-  tool: Pick<Plugin.Context["tool"], "transform">,
+  ctx: {
+    readonly tool: Pick<Plugin.Context["tool"], "transform" | "hook">
+    readonly session: Pick<Plugin.Context["session"], "hook">
+  },
   directory: string,
   tools: readonly LspTool[],
+  { postEdit, warn }: { readonly postEdit: boolean; readonly warn: Warn },
 ) {
-  if (!tools.length) return undefined
+  if (!tools.length && !postEdit) return undefined
   const runtime = createLspRuntime(directory)
-  await tool.transform((editor) => {
+  if (postEdit) {
+    const diagnostics = LSP_TOOLS.find((lsp) => lsp.name === "lsp_diagnostics")!
+    const postEditDiagnostics = createPostEditDiagnostics(directory, (filePath) =>
+      runtime.run(diagnostics, { filePath, severity: "error" }))
+    await ctx.tool.hook("execute.after", safeHook(warn, postEditDiagnostics.after))
+    await ctx.session.hook("compaction", safeHook(warn, ({ sessionID }) => postEditDiagnostics.reset(sessionID)))
+  }
+  if (!tools.length) return runtime.stop
+  await ctx.tool.transform((editor) => {
     for (const lsp of tools) {
       editor.add({
         name: lsp.name,

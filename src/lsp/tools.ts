@@ -11,6 +11,7 @@ import {
 	formatLocation,
 	formatSymbolInfo,
 } from "./formatters.js";
+import { LspServerLookupError } from "./errors.js";
 import { inferExtensionFromDirectory } from "./infer-extension.js";
 import { LspManager } from "./manager.js";
 import type { Diagnostic, DocumentSymbol, Location, LocationLink, SeverityFilter, SymbolInfo } from "./types.js";
@@ -101,6 +102,18 @@ function isDocumentSymbol(symbol: DocumentSymbol | SymbolInfo): symbol is Docume
 	return "range" in symbol;
 }
 
+/** Why no server ran for the file, so a caller can tell an unknown file type from a server that is not installed. */
+function availability(error: unknown): { availability?: { kind: "not_configured"; extension: string } | { kind: "not_installed"; serverId: string } } {
+	if (!(error instanceof LspServerLookupError)) return {};
+	const { lookup } = error;
+	return {
+		availability:
+			lookup.status === "not_configured"
+				? { kind: "not_configured", extension: lookup.extension }
+				: { kind: "not_installed", serverId: lookup.server.id },
+	};
+}
+
 /** Relative paths are taken from the opencode location directory, not the server process cwd. */
 function filePathParam(params: Record<string, unknown>, options: WithLspClientOptions): string {
 	return resolve(options.directory, requireString(params, "filePath"));
@@ -173,6 +186,7 @@ async function executeLspDiagnostics(
 				truncated: false,
 				error: message,
 				errorKind: "missing_dependency",
+				...availability(error),
 			});
 		}
 		throw error;

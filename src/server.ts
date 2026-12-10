@@ -10,7 +10,7 @@ import { createGoalStore, currentBoot } from "./goal/store.ts"
 import { registerGoalTools } from "./goal/tools.ts"
 import { safeHook } from "./hooks.ts"
 import type { Warn } from "./hooks.ts"
-import { enabledLspTools, registerLspTools, removeDisabledTools } from "./lsp/register.ts"
+import { enabledLspTools, postEditDiagnosticsEnabled, registerLspTools, removeDisabledTools } from "./lsp/register.ts"
 import { readSettings } from "./options.ts"
 import { todoRpc } from "./rpc.ts"
 import type { TodoSnapshot } from "./rpc.ts"
@@ -93,7 +93,9 @@ export async function setupPlugin(ctx: PluginContext, options: Options = { boot:
   builtin.arm()
   const settings = readSettings(ctx.options, (problem) => options.warn(new Error(problem)))
   const lspTools = enabledLspTools(settings)
-  const stopLsp = await registerLspTools(ctx.tool, ctx.location.directory, lspTools)
+  const stopLsp = await registerLspTools(ctx, ctx.location.directory, lspTools, {
+    postEdit: postEditDiagnosticsEnabled(settings), warn: options.warn,
+  })
   await registerExploreAgent(ctx.agent, lspTools.map((tool) => tool.name))
   await removeDisabledTools(ctx.tool, settings.disabledTools)
   return { ...todo, store, stopLsp }

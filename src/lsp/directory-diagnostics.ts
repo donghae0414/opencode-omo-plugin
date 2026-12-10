@@ -131,7 +131,7 @@ export async function aggregateDiagnosticsForDirectory(
 
 	const serverResult = findServerForExtension(extension, options.servers, options.directory);
 	if (serverResult.status !== "found") {
-		throw new LspServerLookupError(formatServerLookupError(serverResult));
+		throw new LspServerLookupError(formatServerLookupError(serverResult), serverResult);
 	}
 
 	const server = serverResult.server;

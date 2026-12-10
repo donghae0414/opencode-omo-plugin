@@ -94,7 +94,7 @@ export async function withLspClient<T>(
 	const ext = extname(absPath);
 	const result = findServerForExtension(ext, options.servers, options.directory);
 	if (result.status !== "found") {
-		throw new LspServerLookupError(formatServerLookupError(result));
+		throw new LspServerLookupError(formatServerLookupError(result), result);
 	}
 
 	const server = result.server;
