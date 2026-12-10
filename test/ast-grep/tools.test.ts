@@ -19,10 +19,37 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true })
 })
 
-async function run(name: Parameters<typeof runAstGrepTool>[0], args: Record<string, unknown>) {
-  const result = await runAstGrepTool(name, args, { directory })
+async function run(
+  name: Parameters<typeof runAstGrepTool>[0],
+  args: Record<string, unknown>,
+  hooks?: Parameters<typeof runAstGrepTool>[2]["hooks"],
+) {
+  const result = await runAstGrepTool(name, args, { directory, hooks })
   return { ...result, payload: JSON.parse(result.content) }
 }
+
+/** 등록한 도구를 opencode처럼 실행한다. assert 호출을 기록하고, deny에 있는 action이면 거부한다. */
+async function runRegistered(name: string, args: Record<string, unknown>, deny: readonly string[] = []) {
+  const host = createFakeServerContext()
+  const asked: { action: string; resources: readonly string[] }[] = []
+  const permission = {
+    assert: async ({ action, resources }: { action: string; resources: readonly string[] }) => {
+      asked.push({ action, resources })
+      if (deny.includes(action)) throw new Error(`denied by rule: ${action} *`)
+    },
+  }
+  await registerAstGrepTools(host.context.tool, permission, directory, AST_GREP_TOOLS)
+  const tool = host.tools().find((candidate) => candidate.name === name)!
+  const call = tool.execute(args, {
+    sessionID: "s", agent: "build", messageID: "m", id: "c", signal: new AbortController().signal,
+  } as Parameters<typeof tool.execute>[1])
+  return { call, asked }
+}
+
+const LATE_SOURCE = 'export const late = (n: string) => console.log("hi", n)\n'
+
+/** 권한 검사 중에 일치하는 새 파일을 만든다. 예: `ask` 응답을 기다리는 동안 다른 프로세스가 파일을 쓴다. */
+const createLateFile = { onPreviewComplete: () => writeFile(join(directory, "late.ts"), LATE_SOURCE) }
 
 describe("ast-grep binary", () => {
   test("resolves the native binary of the @ast-grep/cli dependency by absolute path, never sg", () => {
@@ -96,27 +123,59 @@ describe("ast_grep_rewrite", () => {
   })
 
   test("under an edit deny rule, apply is rejected and the file is unchanged", async () => {
-    // given
-    const host = createFakeServerContext()
-    const asked: { action: string; resources: readonly string[] }[] = []
-    const permission = {
-      assert: async ({ action, resources }: { action: string; resources: readonly string[] }) => {
-        asked.push({ action, resources })
-        if (action === "edit") throw new Error("denied by rule: edit *")
-      },
-    }
-    await registerAstGrepTools(host.context.tool, permission, directory, AST_GREP_TOOLS)
-    const rewrite = host.tools().find((tool) => tool.name === "ast_grep_rewrite")!
-
     // when
-    const call = rewrite.execute({ ...rename, apply: true }, {
-      sessionID: "s", agent: "build", messageID: "m", id: "c", signal: new AbortController().signal,
-    } as Parameters<typeof rewrite.execute>[1])
+    const { call, asked } = await runRegistered("ast_grep_rewrite", { ...rename, apply: true }, ["edit"])
 
     // then
     await expect(call).rejects.toThrow("denied by rule: edit *")
     expect(asked).toEqual([{ action: "edit", resources: ["greet.ts"] }])
     expect(await readFile(join(directory, "greet.ts"), "utf8")).toBe(SOURCE)
+  })
+
+  test("a file outside the location directory asks external_directory for its directory before edit", async () => {
+    // given
+    const outside = await mkdtemp(join(tmpdir(), "omo-ast-grep-outside-"))
+    const outsideFile = join(outside, "far.ts")
+    await writeFile(outsideFile, SOURCE)
+
+    try {
+      // when
+      const { call, asked } = await runRegistered("ast_grep_rewrite", {
+        ...rename, paths: ["greet.ts", outsideFile], apply: true,
+      })
+
+      // then
+      expect(JSON.parse(String((await call).content))).toMatchObject({ ok: true, applied: true })
+      expect(asked).toEqual([
+        { action: "external_directory", resources: [join(outside, "*")] },
+        { action: "edit", resources: [outsideFile, "greet.ts"] },
+      ])
+      expect(await readFile(outsideFile, "utf8")).toBe(SOURCE.replace("console.log", "logger.info"))
+    } finally {
+      await rm(outside, { recursive: true, force: true })
+    }
+  })
+
+  test("apply writes only the previewed files, not a matching file created during the permission check", async () => {
+    // when
+    const { payload } = await run("ast_grep_rewrite", { ...rename, paths: ["."], apply: true }, createLateFile)
+
+    // then
+    expect(payload).toMatchObject({ ok: true, applied: true, counts: { plannedFiles: 1 } })
+    expect(await readFile(join(directory, "greet.ts"), "utf8")).toBe(SOURCE.replace("console.log", "logger.info"))
+    expect(await readFile(join(directory, "late.ts"), "utf8")).toBe(LATE_SOURCE)
+  })
+
+  test("time spent waiting in the permission check does not count against timeoutMs", async () => {
+    // given: the hook waits longer than the whole timeoutMs, as a slow `ask` answer does
+    const slowAnswer = { onPreviewComplete: () => Bun.sleep(1_500) }
+
+    // when
+    const { payload } = await run("ast_grep_rewrite", { ...rename, apply: true, timeoutMs: 1_000 }, slowAnswer)
+
+    // then
+    expect(payload).toMatchObject({ ok: true, applied: true })
+    expect(await readFile(join(directory, "greet.ts"), "utf8")).toBe(SOURCE.replace("console.log", "logger.info"))
   })
 
   test("a rewrite that names a metavariable the pattern did not capture is refused before ast-grep runs", async () => {
@@ -152,6 +211,37 @@ describe("ast_grep_scan", () => {
     // then
     expect(payload).toMatchObject({ ok: true, applied: true })
     expect(await readFile(join(directory, "greet.ts"), "utf8")).toBe(SOURCE.replace("console.log", "logger.info"))
+  })
+
+  test("under an edit deny rule, scan apply is rejected and the file is unchanged", async () => {
+    // when
+    const { call, asked } = await runRegistered("ast_grep_scan", { inlineRules: rule, paths: ["."], apply: true }, ["edit"])
+
+    // then
+    await expect(call).rejects.toThrow("denied by rule: edit *")
+    expect(asked).toEqual([{ action: "edit", resources: ["greet.ts"] }])
+    expect(await readFile(join(directory, "greet.ts"), "utf8")).toBe(SOURCE)
+  })
+
+  test("scan apply writes only the previewed files, not a matching file created during the permission check", async () => {
+    // when
+    const { payload } = await run("ast_grep_scan", { inlineRules: rule, paths: ["."], apply: true }, createLateFile)
+
+    // then
+    expect(payload).toMatchObject({ ok: true, applied: true, counts: { plannedFiles: 1 } })
+    expect(await readFile(join(directory, "greet.ts"), "utf8")).toBe(SOURCE.replace("console.log", "logger.info"))
+    expect(await readFile(join(directory, "late.ts"), "utf8")).toBe(LATE_SOURCE)
+  })
+
+  test("time spent waiting in the permission check does not count against the scan timeoutMs", async () => {
+    // given
+    const slowAnswer = { onPreviewComplete: () => Bun.sleep(1_500) }
+
+    // when
+    const { payload } = await run("ast_grep_scan", { inlineRules: rule, paths: ["."], apply: true, timeoutMs: 1_000 }, slowAnswer)
+
+    // then
+    expect(payload).toMatchObject({ ok: true, applied: true })
   })
 
   test.each([

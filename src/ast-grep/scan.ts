@@ -4,8 +4,10 @@
 // 출처: code-yeongyu/oh-my-openagent packages/ast-grep-mcp/src/tools/scan.ts (커밋 3979885dd1).
 // 수정: import 경로를 평탄화했다. 도구 이름은 ast_grep_scan이다. 사용하지 않는 입력 스키마 export를 뺐다.
 // 기본 작업 디렉터리는 호출자가 정한다(OMO_AST_GREP_PROJECT_CWD는 사용하지 않는다). rewrite.ts와 같은
-// 미리보기 훅 지점을 추가했다. 호출자는 이 훅에서 권한을 검사한다. 주석을 한국어로 옮겼다.
+// 미리보기 훅 지점을 추가했다. 호출자는 이 훅에서 권한을 검사한다. apply 단계는 미리보기 파일만 쓴다.
+// 훅에서 기다린 시간은 기한에 넣지 않는다. 주석을 한국어로 옮겼다.
 
+import { resolve } from "node:path"
 import type { RewriteHooks } from "./rewrite.ts"
 
 import { normalizeRecords, type NormalizedMatch } from "./normalize.ts"
@@ -395,9 +397,12 @@ export async function executeScan(
     )
   }
   if (matches.length === 0) return dryRun(["Nothing to apply: the preview found no matches."])
+  const hookStartedAt = performance.now()
   await hooks?.onPreviewComplete?.({ workdir, matches })
+  const hookMs = performance.now() - hookStartedAt
 
-  const remainingBudgetMs = input.timeoutMs - elapsed()
+  // 훅은 사용자의 권한 응답을 기다릴 수 있다. 그 시간은 ast-grep의 작업 시간이 아니므로 기한에서 뺀다.
+  const remainingBudgetMs = Math.round(input.timeoutMs - elapsed() + hookMs)
   if (remainingBudgetMs <= 0) {
     return failure(
       "TIMEOUT",
@@ -408,11 +413,14 @@ export async function executeScan(
     )
   }
 
+  // 경로는 input.paths가 아니라 미리보기 파일 목록이다. 훅은 이 목록으로 권한을 검사한다. 두 단계 사이에
+  // 일치하는 파일이 새로 생겨도 그 파일은 쓰지 않는다. scan에는 오래된 미리보기 검사가 없으므로 이 제한이 그 파일을 막는다.
+  const previewFiles = [...new Set(matches.map((match) => resolve(workdir, match.path)))]
   let applied: Awaited<ReturnType<typeof spawnSgRunner>>
   try {
     applied = await spawnSgRunner({
       sgPath,
-      args: buildScanApplyArgs(input),
+      args: buildScanApplyArgs({ ...input, paths: previewFiles }),
       workdir,
       maxMatches: input.maxMatches,
       timeoutMs: remainingBudgetMs,
