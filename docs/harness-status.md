@@ -101,7 +101,7 @@
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
 | 서브에이전트 | `librarian` (설명, 시스템 프롬프트) | `omoa:packages/senpi-task/src/agents/builtin/librarian.ts` | 완료 | #4 | `src/librarian/agent.ts`, `src/librarian/prompt.ts` | 외부 라이브러리·문서 조사; 모델 없음(호출한 에이전트의 모델); 프롬프트는 SUL-1.0 |
-| 서브에이전트 | `librarian` 읽기 전용 권한(`lsp_*` 허용 포함) | `omoa:packages/senpi-task/src/agents/builtin/librarian.ts` | 완료 | #4 | `src/librarian/agent.ts` | `read`·`glob`·`grep`, 등록된 `lsp_*`, `remote_research`만 허용; 셸·편집·서브에이전트 거부 |
+| 서브에이전트 | `librarian` 읽기 전용 권한(`lsp_*` 허용 포함) | `omoa:packages/senpi-task/src/agents/builtin/librarian.ts` | 완료 | #4 | `src/librarian/agent.ts` | `read`·`glob`·`grep`, 등록된 `lsp_*`, `remote_research`만 허용; 셸·편집·서브에이전트 거부; 전역 `allow` 설정에서도 `permission.evaluate` 훅으로 거부 |
 | 도구 | `remote_research` (librarian 읽기 전용 `gh`/`curl` 브로커) | `omoa:packages/senpi-task/src/runners/in-process/curated-readonly-bash.ts` | 완료 | #4 | `src/librarian/broker.ts`, `src/librarian/agent.ts`, `src/server.ts` | 셸 없이 `execFile`로 실행; librarian 외 에이전트는 거부 |
 | 옵션 | `disabled_tools`의 `remote_research` | — | 완료 | #4 | `src/server.ts` | 도구, 허용 규칙, 프롬프트 줄을 뺀다 |
 
