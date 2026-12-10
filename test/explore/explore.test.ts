@@ -77,6 +77,56 @@ describe("explore agent", () => {
   })
 })
 
+// opencode 2.5.1's Wildcard.match (packages/core/src/util/wildcard.ts, MIT) and its last-match-wins rule lookup.
+function wildcard(input: string, pattern: string) {
+  let escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")
+  if (escaped.endsWith(" .*")) escaped = escaped.slice(0, -3) + "( .*)?"
+  return new RegExp("^" + escaped + "$", "s").test(input)
+}
+
+function shellEffect(rules: readonly { action: string; resource: string; effect: string }[], command: string) {
+  return rules.findLast((rule) => wildcard("shell", rule.action) && wildcard(command, rule.resource))?.effect ?? "ask"
+}
+
+describe("explore shell", () => {
+  test("allows read-only commands", async () => {
+    // given
+    const { explore } = await plugin()
+
+    // when
+    const commands = ["git log --oneline -3", "git status", "git diff HEAD~1", "git branch", "ls", "ls -la src",
+      "cat README.md", "rg -n foo src", "find . -name '*.ts'", "gh pr view 2", "wc -l src/server.ts"]
+
+    // then
+    expect(commands.map((command) => [command, shellEffect(explore.permissions, command)]))
+      .toEqual(commands.map((command) => [command, "allow"]))
+  })
+
+  test("denies commands that write, delete or run other programs", async () => {
+    // given
+    const { explore } = await plugin()
+
+    // when
+    const commands = ["touch x", "rm -rf src", "mkdir out", "git commit -m x", "git branch -D main", "git push",
+      "ls > out.txt", "cat a >> b", "find . -name x -delete", "find . -exec rm {} \\;", "rg --pre sh foo",
+      "git diff --output=patch.txt", "sort -o out.txt in.txt", "bash -c 'ls'", "sed -i s/a/b/ f", "gh pr merge 2"]
+
+    // then
+    expect(commands.map((command) => [command, shellEffect(explore.permissions, command)]))
+      .toEqual(commands.map((command) => [command, "deny"]))
+  })
+
+  test("replaces the built-in allow-all shell rule and keeps a later user rule winning", async () => {
+    // given
+    const { explore } = await plugin()
+    const user = [...explore.permissions, { action: "shell", resource: "touch *", effect: "allow" }]
+
+    // then
+    expect(explore.permissions).not.toContainEqual({ action: "shell", resource: "*", effect: "allow" })
+    expect(shellEffect(user, "touch x")).toBe("allow")
+  })
+})
+
 describe("plugin options", () => {
   test("lsp.enabled false registers no LSP tool and leaves LSP out of the explore prompt and permissions", async () => {
     // when
