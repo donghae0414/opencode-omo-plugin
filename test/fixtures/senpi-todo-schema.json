@@ -1,0 +1,80 @@
+{
+  "type": "object",
+  "properties": {
+    "op": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "init"
+        },
+        {
+          "type": "string",
+          "const": "start"
+        },
+        {
+          "type": "string",
+          "const": "done"
+        },
+        {
+          "type": "string",
+          "const": "rm"
+        },
+        {
+          "type": "string",
+          "const": "drop"
+        },
+        {
+          "type": "string",
+          "const": "append"
+        },
+        {
+          "type": "string",
+          "const": "view"
+        }
+      ],
+      "description": "Operation to perform. Required: always pass it explicitly."
+    },
+    "list": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "phase",
+          "items"
+        ],
+        "properties": {
+          "phase": {
+            "type": "string",
+            "description": "Phase name, in the language the user writes in"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "Task content, in the language the user writes in"
+            },
+            "description": "Tasks for this phase",
+            "minItems": 1
+          }
+        }
+      },
+      "description": "Phased task list for init"
+    },
+    "task": {
+      "type": "string",
+      "description": "Exact task text copied from the previous todo result"
+    },
+    "phase": {
+      "type": "string",
+      "description": "Exact phase name copied from the previous todo result"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "description": "Task content, in the language the user writes in"
+      },
+      "description": "Task texts to append"
+    }
+  }
+}

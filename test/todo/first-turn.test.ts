@@ -1,0 +1,71 @@
+import { expect, test } from "bun:test"
+import { setupTodo } from "../../src/server.ts"
+import { FIRST_TURN_REMINDER } from "../../src/todo/first-turn.ts"
+import { createFakeServerContext } from "../helpers/fake-context.ts"
+import type { SessionHookInput, SessionMessages } from "../helpers/fake-context.ts"
+
+const sessionID = "s"
+const stored = (...messages: object[]) => messages as unknown as SessionMessages
+const user = (id: string, text: string) => ({ type: "user", id, text, time: { created: 0 } })
+const synthetic = (id: string, text: string) => ({ type: "synthetic", id, text, time: { created: 0 } })
+const answered = { type: "assistant", id: "a0", time: { created: 0, completed: 1 }, content: [] }
+const request = (text: string, extra: SessionHookInput<"context">["messages"] = []) => ({
+  sessionID, tools: { todo: { description: "", input: {} } }, system: [],
+  messages: [{ role: "user", content: [{ type: "text", text }] }, ...extra],
+}) as unknown as SessionHookInput<"context">
+const texts = (event: SessionHookInput<"context">) =>
+  event.messages.map((message) => message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(""))
+
+async function host(messages: SessionMessages) {
+  const fake = createFakeServerContext()
+  fake.setMessages(sessionID, messages)
+  await setupTodo(fake.context)
+  return fake
+}
+
+test("a first work request gets the reminder right after it, and it stays there on later steps without repeating", async () => {
+  // given
+  const fake = await host(stored(user("u1", "Refactor the parser")))
+  const first = request("Refactor the parser")
+  const later = request("Refactor the parser", [{ role: "assistant", content: [{ type: "text", text: "working" }] }] as never)
+
+  // when
+  await fake.fire("context", first)
+  fake.setMessages(sessionID, stored(user("u1", "Refactor the parser"), answered))
+  await fake.fire("context", later)
+  await fake.fire("context", later)
+
+  // then
+  expect(texts(first)).toEqual(["Refactor the parser", FIRST_TURN_REMINDER])
+  expect(texts(later)).toEqual(["Refactor the parser", FIRST_TURN_REMINDER, "working"])
+})
+
+test.each([
+  ["a question", stored(user("u1", "What does this function do?"))],
+  ["an exclamation inside quotes", stored(user("u1", 'Say "hello!"'))],
+  ["a session opened by synthetic input", stored(synthetic("y1", "Continue the goal"))],
+  ["a session whose first turn already finished", stored(user("u1", "Refactor the parser"), answered)],
+  ["a second request", stored(user("u1", "Refactor the parser"), user("u2", "Refactor the parser"))],
+])("%s never arms the reminder", async (_, messages) => {
+  // given
+  const fake = await host(messages)
+  const event = request(messages[0]?.type === "user" ? messages[0].text : "Continue the goal")
+
+  // when
+  await fake.fire("context", event)
+
+  // then
+  expect(texts(event)).not.toContain(FIRST_TURN_REMINDER)
+})
+
+test("no reminder when the todo tool is not available", async () => {
+  // given
+  const fake = await host(stored(user("u1", "Refactor the parser")))
+  const event = { ...request("Refactor the parser"), tools: {} } as SessionHookInput<"context">
+
+  // when
+  await fake.fire("context", event)
+
+  // then
+  expect(texts(event)).toEqual(["Refactor the parser"])
+})
