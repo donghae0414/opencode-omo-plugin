@@ -18,9 +18,11 @@ import { e12 } from "./scenarios/e12.ts"
 import { USER_EXPLORE_SYSTEM, e13 } from "./scenarios/e13.ts"
 import { e14 } from "./scenarios/e14.ts"
 import { E15_EXPLORE_SYSTEM, e15 } from "./scenarios/e15.ts"
+import { e17 } from "./scenarios/e17.ts"
+import { e18 } from "./scenarios/e18.ts"
 
 const scenarios = {
-  E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15,
+  E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E17: e17, E18: e18,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12 runs a subset; the default is every scenario.
@@ -82,6 +84,10 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
         build: { permissions: [{ action: "*", resource: "*", effect: "allow" }] },
         explore: { system: E15_EXPLORE_SYSTEM },
       } } } :
+      // librarian도 같은 방식으로 나눈다. 읽기 전용 규칙 뒤에 전역 전체 허용 규칙을 추가하지 않는다.
+      // E18은 도구 프로브 플러그인도 로드한다. 그래서 서버에 셸과 automation 도구가 있는지 확인할 수 있다.
+      id === "E17" || id === "E18" ? { pluginSpec, ...(id === "E18" ? { plugins: ["-opencode.goal", pluginSpec, probe] } : {}),
+        config: { permission: {}, agents: { build: { permissions: [{ action: "*", resource: "*", effect: "allow" }] } } } } :
       { pluginSpec, ...(id === "E7" ? { plugins: [pluginSpec] } : {}) },
     )
     signal.throwIfAborted()

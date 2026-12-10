@@ -8,12 +8,13 @@ An [opencode](https://github.com/anomalyco/opencode) v2 plugin that brings omo-s
 
 ## Status
 
-Built for opencode 2.5.1. Four features so far, all following senpi:
+Built for opencode 2.5.1. Five features so far, all following senpi:
 
 - **todo**: a phased `todo` tool for the agent, plus a `/todo` command for you.
 - **goal**: a goal the agent keeps working on until it is really done, with `/goal`.
 - **explore**: opencode's built-in `explore` subagent gets senpi's explore prompt.
 - **LSP tools**: `lsp_diagnostics`, `lsp_goto_definition`, `lsp_find_references` and `lsp_symbols` as native tools.
+- **librarian**: a read-only `librarian` subagent for remote research. It has senpi's prompt and a `gh`/`curl` broker tool that uses no shell.
 
 The todo and goal code started from [opencode-todo-goal](https://github.com/donghae0414/opencode-todo-goal) v0.2.0 and was then brought up to senpi's latest behavior. [docs/senpi-parity.md](docs/senpi-parity.md) (Korean) lists, item by item, what matches senpi, what was adapted for opencode, and what was left out and why. [docs/harness-status.md](docs/harness-status.md) (Korean) tracks every hook, subagent, tool, command, option and TUI piece: done, in progress, planned or undecided.
 
@@ -154,6 +155,22 @@ opencode's built-in `explore` subagent keeps its name and its read-only permissi
 
 Your own config still wins. opencode applies `agents.explore` from `opencode.json` (or `.opencode/agents/explore.md`) after this plugin, so a `system`, `description` or `permissions` you set there replaces or extends what the plugin set. Fields you don't set keep the plugin's value.
 
+## Librarian agent
+
+The plugin adds a `librarian` subagent. It answers questions about other repositories, library internals and official docs. It has senpi's librarian prompt: classify the request, pin a commit SHA, and cite permalinks. It has no model of its own, so it runs on the model of the agent that calls it. It can read local files with `read`, `glob`, `grep` and the registered `lsp_*` tools. It has no shell, no `edit`, `write` or `patch`, no Code Mode `execute`, and no subagents.
+
+These limits are opencode permission rules only. The plugin gives the librarian a rule that denies everything, then one allow rule for each tool in its list. opencode removes every tool that a rule denies completely, both from the tool list and from Code Mode, so the librarian does not see the other tools. opencode puts your config rules after the plugin's rules, and the last matching rule wins. Thus a global `"permission": "allow"` or an allow for one tool in your config (global or in `agents.librarian`) overrides these limits. This is intentional: if you set such an allow, the librarian gets that tool too.
+
+Remote reads go through the `remote_research` tool. The tool takes `{ program: "gh" | "curl", args: [...] }` and runs that program directly, without a shell. Only these read-only forms pass:
+
+- `gh repo view`, `gh search code|commits|issues|prs|repos`, `gh issue|pr view` and `gh release view|list`.
+- `gh api` with GET only: no `--method`, no fields, no `--input` and no `graphql`.
+- `curl` of one `https://` URL with harmless flags. The broker adds `--disable`, so curl ignores `~/.curlrc`.
+
+The broker refuses all other requests before they run. Examples are shell syntax, clones, redirects, output files, uploads and request bodies. A call can take up to 120 seconds (default 30). The tool keeps only the first 50 KB or 2,000 lines of output. `gh` uses your existing login or `GH_TOKEN`.
+
+Only the librarian gets `remote_research`. Every other agent gets a deny rule that hides the tool. The tool also refuses calls from other agents. Thus opencode's shell permissions and later allow rules cannot give the tool to another agent. To remove the tool, put `remote_research` in `disabled_tools`. The librarian's prompt then says that remote retrieval is not available. As with explore, opencode applies your `agents.librarian` config after the plugin, so your config wins.
+
 ## LSP tools
 
 | Tool | Use |
@@ -205,4 +222,4 @@ bun run qa:tui       # TUI screenshots
 
 ## License
 
-MIT, except one file: `src/explore/prompt.ts` is derived from senpi's explore prompt and is under the Sustainable Use License 1.0 ([LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md)), which allows free non-commercial and internal use. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.
+MIT, except two files: `src/explore/prompt.ts` and `src/librarian/prompt.ts` are derived from senpi's explore and librarian prompts and are under the Sustainable Use License 1.0 ([LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md)), which allows free non-commercial and internal use. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.
