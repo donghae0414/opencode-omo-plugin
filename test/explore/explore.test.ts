@@ -61,7 +61,10 @@ describe("explore agent", () => {
       { action: "*", resource: "*", effect: "deny" },
       ...ALL_LSP.map((action) => ({ action, resource: "*", effect: "allow" as const })),
     ])
-    expect(explore.permissions.at(-1)).toEqual({ action: "subagent", resource: "*", effect: "deny" })
+    expect(explore.permissions.slice(-2)).toEqual([
+      { action: "subagent", resource: "*", effect: "deny" },
+      { action: "remote_research", resource: "*", effect: "deny" },
+    ])
   })
 
   test("is not recreated when another plugin removed it", async () => {

@@ -9,6 +9,8 @@ import { createNotifier, goalSnapshot, publishGoalWrites } from "./goal/notice.t
 import { createGoalStore, currentBoot } from "./goal/store.ts"
 import { registerGoalTools } from "./goal/tools.ts"
 import { safeHook } from "./hooks.ts"
+import { registerLibrarianAgent } from "./librarian/agent.ts"
+import { REMOTE_RESEARCH, registerRemoteResearchTool } from "./librarian/broker.ts"
 import type { Warn } from "./hooks.ts"
 import { enabledLspTools, postEditDiagnosticsEnabled, registerLspTools, removeDisabledTools } from "./lsp/register.ts"
 import { readSettings } from "./options.ts"
@@ -96,7 +98,11 @@ export async function setupPlugin(ctx: PluginContext, options: Options = { boot:
   const stopLsp = await registerLspTools(ctx, ctx.location.directory, lspTools, {
     postEdit: postEditDiagnosticsEnabled(settings), warn: options.warn,
   })
-  await registerExploreAgent(ctx.agent, lspTools.map((tool) => tool.name))
+  const lspNames = lspTools.map((tool) => tool.name)
+  await registerExploreAgent(ctx.agent, lspNames)
+  const research = !settings.disabledTools.has(REMOTE_RESEARCH)
+  if (research) await registerRemoteResearchTool(ctx.tool, ctx.location.directory)
+  await registerLibrarianAgent(ctx.agent, lspNames, research)
   await removeDisabledTools(ctx.tool, settings.disabledTools)
   return { ...todo, store, stopLsp }
 }
