@@ -42,11 +42,8 @@ export type FakeServerContext = {
   readonly command: Pick<ServerContext["command"], "transform" | "reload">
   readonly plugin: ServerContext["plugin"]
   readonly agent: Pick<ServerContext["agent"], "transform">
-  readonly permission: Pick<ServerContext["permission"], "hook">
   readonly location: { readonly directory: string }
 }
-
-export type PermissionEvaluation = Parameters<Parameters<ServerContext["permission"]["hook"]>[1]>[0]
 
 /** Operations a test may make fail. */
 export type FailableOperation =
@@ -89,8 +86,6 @@ export interface FakeServerHarness {
   /** Runs every callback registered for the hook; the input object is shared so tests can read mutations. */
   fire<Name extends SessionHookName>(name: Name, input: SessionHookInput<Name>): Promise<void>
   fireTool<Name extends keyof ToolHooks>(name: Name, input: ToolHooks[Name]): Promise<void>
-  /** Runs every `permission.hook("evaluate")` callback on the shared event, as opencode does after its rules. */
-  evaluatePermission(event: PermissionEvaluation): Promise<void>
   /** Storage content, for assertions. */
   readonly store: Map<string, StorageValue>
   setSession(sessionID: string, session: SessionInfo): void
@@ -193,7 +188,6 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
   const commands: CommandDefinition[] = []
   const hooks = new Map<string, Array<(input: never) => Promise<void> | void>>()
   const toolHooks = new Map<keyof ToolHooks, Array<(input: never) => Promise<void> | void>>()
-  const permissionHooks: Array<(input: PermissionEvaluation) => Promise<void> | void> = []
   const rpcDefinitions: Rpc.PortableDefinition[] = []
   const rpcEmits: RecordedRpcEmit[] = []
   const rpcHandlers = new Map<string, RpcHandler>()
@@ -373,12 +367,6 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
         return registration
       },
     },
-    permission: {
-      hook: async (_name, callback) => {
-        permissionHooks.push(callback as (input: PermissionEvaluation) => Promise<void> | void)
-        return registration
-      },
-    },
     location: { directory: options.directory ?? "/test" },
   }
 
@@ -400,9 +388,6 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
     },
     async fireTool(name, input) {
       for (const callback of toolHooks.get(name) ?? []) await callback(input as never)
-    },
-    async evaluatePermission(event) {
-      for (const callback of permissionHooks) await callback(event)
     },
     setSession: (sessionID, session) => void sessions.set(sessionID, session),
     setSessionTokens: (sessionID, tokens) =>

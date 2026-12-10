@@ -8,7 +8,6 @@ import { LIBRARIAN_DESCRIPTION, buildLibrarianPrompt } from "../../src/librarian
 import { currentBoot } from "../../src/goal/store"
 import { setupPlugin } from "../../src/server"
 import { createFakeServerContext } from "../helpers/fake-context"
-import type { PermissionEvaluation } from "../helpers/fake-context"
 
 const ALL_LSP = ["lsp_diagnostics", "lsp_goto_definition", "lsp_find_references", "lsp_symbols"]
 
@@ -18,13 +17,7 @@ async function plugin(pluginOptions?: Record<string, unknown>) {
     boot: currentBoot(), warn: () => {}, clock: host.clock,
   })
   await setup.stopLsp?.()
-  // opencode의 규칙 판정 결과를 받아 evaluate 훅을 실행하고, 훅이 정한 결과를 돌려준다.
-  const evaluate = async (agent: string, action: string, effect: PermissionEvaluation["effect"]) => {
-    const event = { sessionID: "ses_1", agent, action, resources: ["*"], effect } as unknown as PermissionEvaluation
-    await host.evaluatePermission(event)
-    return event.effect
-  }
-  return { tools: host.tools().map((tool) => tool.name), agents: host.agents(), evaluate }
+  return { tools: host.tools().map((tool) => tool.name), agents: host.agents() }
 }
 
 async function broker(output: string | Error = "ok") {
@@ -79,26 +72,12 @@ describe("librarian agent", () => {
     expect(librarian.description).toBe(LIBRARIAN_DESCRIPTION)
     expect(librarian.system).toBe(buildLibrarianPrompt(new Set(ALL_LSP), REMOTE_RESEARCH))
     expect(librarian.permissions).toEqual(librarianPermissions(ALL_LSP, true))
+    expect(librarian.permissions[0]).toEqual({ action: "*", resource: "*", effect: "deny" })
     expect(librarian.permissions.filter((rule) => rule.effect === "allow").map((rule) => rule.action))
-      .toEqual(["grep", "glob", "read", "read", ...ALL_LSP, REMOTE_RESEARCH, "external_directory"])
+      .toEqual(["grep", "glob", "read", ...ALL_LSP, REMOTE_RESEARCH, "read", "external_directory"])
+    expect(librarian.permissions.filter((rule) => rule.effect !== "allow").map((rule) => [rule.action, rule.resource]))
+      .toEqual([["*", "*"], ["read", "*.env"], ["read", "*.env.*"], ["subagent", "*"]])
     expect(agents.get("explore")!.permissions.at(-1)).toEqual({ action: REMOTE_RESEARCH, resource: "*", effect: "deny" })
-  })
-
-  test("denies librarian actions outside its allowlist after a global allow, and leaves other decisions alone", async () => {
-    // given
-    const { evaluate } = await plugin()
-    const { evaluate: withoutBroker } = await plugin({ disabled_tools: [REMOTE_RESEARCH] })
-
-    // then
-    expect(await evaluate("librarian", "shell", "allow")).toBe("deny")
-    expect(await evaluate("librarian", "edit", "allow")).toBe("deny")
-    expect(await evaluate("librarian", "subagent", "allow")).toBe("deny")
-    expect(await evaluate("librarian", "read", "ask")).toBe("ask")
-    expect(await evaluate("librarian", "lsp_symbols", "allow")).toBe("allow")
-    expect(await evaluate("librarian", REMOTE_RESEARCH, "allow")).toBe("allow")
-    expect(await evaluate("librarian", "external_directory", "ask")).toBe("ask")
-    expect(await evaluate("build", "shell", "allow")).toBe("allow")
-    expect(await withoutBroker("librarian", REMOTE_RESEARCH, "allow")).toBe("deny")
   })
 
   test("disabled_tools removes the broker, its allow rule and its prompt lines", async () => {
