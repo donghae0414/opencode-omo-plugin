@@ -157,7 +157,9 @@ Your own config still wins. opencode applies `agents.explore` from `opencode.jso
 
 ## Librarian agent
 
-The plugin adds a `librarian` subagent. It answers questions about other repositories, library internals and official docs. It has senpi's librarian prompt: classify the request, pin a commit SHA, and cite permalinks. It has no model of its own, so it runs on the model of the agent that calls it. It can read local files with `read`, `glob`, `grep` and the registered `lsp_*` tools. It has no shell, no `edit`, `write` or `patch`, and no subagents. A permission hook keeps these denials when your global `permission` config allows everything.
+The plugin adds a `librarian` subagent. It answers questions about other repositories, library internals and official docs. It has senpi's librarian prompt: classify the request, pin a commit SHA, and cite permalinks. It has no model of its own, so it runs on the model of the agent that calls it. It can read local files with `read`, `glob`, `grep` and the registered `lsp_*` tools. It has no shell, no `edit`, `write` or `patch`, no Code Mode `execute`, and no subagents.
+
+These limits are opencode permission rules only. The plugin gives the librarian a rule that denies everything, then one allow rule for each tool in its list. opencode removes every tool that a rule denies completely, both from the tool list and from Code Mode, so the librarian does not see the other tools. opencode puts your config rules after the plugin's rules, and the last matching rule wins. Thus a global `"permission": "allow"` or an allow for one tool in your config (global or in `agents.librarian`) overrides these limits. This is intentional: if you set such an allow, the librarian gets that tool too.
 
 Remote reads go through the `remote_research` tool. The tool takes `{ program: "gh" | "curl", args: [...] }` and runs that program directly, without a shell. Only these read-only forms pass:
 
