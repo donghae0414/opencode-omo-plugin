@@ -59,7 +59,7 @@ export function createBackstop(ctx: { readonly storage: Plugin.Context["storage"
         await ctx.storage.set(key(id), { ...chain, notified: true })
         const tasks = open.length === 1 ? "1 open todo task" : `${open.length} open todo tasks`
         await notify(id, { variant: "warning", title: "Open todos",
-          message: `Agent stopped with ${tasks} (Now: ${now}): ${chain.count} automatic continuations in a row ended without closing a task. Reply to resume it, or ask the agent to mark the tasks done or dropped.` })
+          message: `Agent stopped with ${tasks} (Now: ${now}): ${chain.count} automatic continuations in a row ended without closing a task. Reply to resume it, or close the work with /todo done or /todo drop.` })
         return
       }
       const captured = await ctx.storage.get(askKey(id))

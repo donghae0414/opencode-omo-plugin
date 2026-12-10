@@ -20,6 +20,7 @@ export function registerGoalCommand(command: Pick<Plugin.Context["command"], "tr
     const info = await session.get({ sessionID })
     if (info.parentID !== undefined) throw new Error("goals can only be set in a top-level session")
     if (info.revert) throw new Error("Finish or clear the pending revert before setting or resuming a goal.")
+    return info.model?.id
   }
   const continueGoal = (goal: Goal, text: string, extra: Omit<Parameters<Deps["session"]["synthetic"]>[0], "sessionID" | "text">) =>
     session.synthetic({ sessionID: goal.sessionID, text, ...extra, metadata: { source: SOURCE, goalID: goal.id } })
@@ -40,10 +41,10 @@ export function registerGoalCommand(command: Pick<Plugin.Context["command"], "tr
       }
       if (control === "resume") {
         if (goal?.status !== "paused" && goal?.status !== "blocked") throw new Error("No paused goal to resume.")
-        await assertStartable(sessionID)
+        const modelID = await assertStartable(sessionID)
         // Entering active re-arms the goal for this server boot and resets its continuation counters.
         const resumed = await store.update(sessionID, { status: "active", source: "user" })
-        await continueGoal(resumed, `The user resumed the goal.\n\n${continuationPrompt(resumed)}`, {})
+        await continueGoal(resumed, `The user resumed the goal.\n\n${continuationPrompt(resumed, modelID)}`, {})
         return
       }
       if (control === "clear") {
@@ -54,11 +55,11 @@ export function registerGoalCommand(command: Pick<Plugin.Context["command"], "tr
 
       if (text.length > MAX_OBJECTIVE)
         throw new Error(`A goal objective is limited to ${MAX_OBJECTIVE} characters (got ${text.length}).`)
-      await assertStartable(sessionID)
+      const modelID = await assertStartable(sessionID)
       // The user's objective replaces any goal, finished or not.
       if (goal) await store.delete(sessionID)
       const { goal: created } = await store.create(sessionID, text)
-      await continueGoal(created, continuationPrompt(created), { description: `Goal: ${truncate(text, 120)}`, delivery })
+      await continueGoal(created, continuationPrompt(created, modelID), { description: `Goal: ${truncate(text, 120)}`, delivery })
     },
   }))
 }

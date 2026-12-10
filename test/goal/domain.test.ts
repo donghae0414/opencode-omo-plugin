@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test"
 import { createGoalStore, currentBoot, type GoalStore } from "../../src/goal/store"
 import { transitionGoalStatus } from "../../src/goal/transitions"
 import type { Goal, GoalStatus, GoalUpdateSource } from "../../src/goal/types"
-import { MAX_OBJECTIVE_LENGTH, validateObjective } from "../../src/goal/validation"
+import { MAX_OBJECTIVE_LENGTH, OBJECTIVE_TRUNCATION_MARKER, validateObjective } from "../../src/goal/validation"
+import { continuationPrompt } from "../../src/goal/prompt.ts"
 import { createFakeServerContext, type FakeServerHarness, type SessionInfo } from "../helpers/fake-context"
 
 const SESSION = "ses_1"
@@ -138,7 +139,35 @@ describe("validateObjective", () => {
     // then
     expect(result.truncated).toBe(true)
     expect([...result.objective]).toHaveLength(MAX_OBJECTIVE_LENGTH)
-    expect(result.objective.endsWith("\n[objective truncated]")).toBe(true)
+    expect(result.objective).toEndWith(OBJECTIVE_TRUNCATION_MARKER)
+  })
+
+  test("the cut moves back to the nearest whitespace so a word is not split", () => {
+    // given
+    const objective = `${"a".repeat(3_900)} ${"b".repeat(200)}`
+
+    // when
+    const result = validateObjective(objective)
+
+    // then
+    expect(result.objective).toBe(`${"a".repeat(3_900)}${OBJECTIVE_TRUNCATION_MARKER}`)
+  })
+})
+
+describe("continuationPrompt", () => {
+  test.each([
+    ["openai/gpt-6-astra", true], ["gpt-6.2-astra-ultrafast", true], ["gpt-6-astra:high", true],
+    ["gpt-6-luna", false], ["openai/gpt-6.1-sol", false], [undefined, false],
+  ] as const)("model %p gets the short Astra prompt: %p", (modelID, astra) => {
+    // given
+    const goal = { objective: "Ship it", timeUsedSeconds: 1, tokensUsed: 2 } as Parameters<typeof continuationPrompt>[0]
+
+    // when
+    const prompt = continuationPrompt(goal, modelID)
+
+    // then
+    expect(prompt.includes("Completion audit - run this before deciding the goal is achieved:")).toBe(!astra)
+    expect(prompt).toContain("<untrusted_objective>\nShip it\n</untrusted_objective>")
   })
 })
 

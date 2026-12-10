@@ -3,7 +3,7 @@ import { isTodoPhaseArray } from "../todo/state.ts"
 import type { TodoPhase } from "../todo/state.ts"
 import type { Goal } from "./types.ts"
 
-// Port of senpi goal/todo-gate.ts (e9ae3e0); a new goal replaces a complete one instead of archiving it.
+// Port of senpi goal/todo-gate.ts (fd94da8ccd); a new goal replaces a complete one instead of archiving it.
 const MAX_LISTED_TASKS = 5
 
 function isRecord(value: unknown): value is Record<string, unknown> {

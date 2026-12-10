@@ -12,7 +12,7 @@ type Deps = {
 }
 type UpdateInput = { readonly status: ModelSettableGoalStatus; readonly reason?: string }
 
-// Descriptions are senpi's tool-registration.ts (e9ae3e0); create_goal drops the side file and the archive.
+// Descriptions are senpi's tool-registration.ts (fd94da8ccd); create_goal drops the side file and the archive.
 const CREATE_GOAL_DESCRIPTION =
   "Register a goal for work that outlives this turn: it waits on external state, or the user's requested outcome needs more than one verify-and-fix round before it is true. A single answer, lookup, or one-shot edit needs no goal.\nObjectives over 4,000 characters are cut to at most 4,000 including a truncation marker (the full text is not kept). For longer instructions, put the full objective in a file and refer to that file.\nReplaces the current goal when it is complete; fails if an unfinished goal exists."
 const OBJECTIVE_DESCRIPTION =

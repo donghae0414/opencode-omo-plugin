@@ -117,7 +117,8 @@ export async function registerContinuation(ctx: Context, { store, reader, warn, 
     try {
       expected = await store.get(sessionID, unchanged => { expected = unchanged })
       if (expected?.status !== "active" && (ctx.options?.backstop === false || (expected && expected.status !== "complete"))) return
-      if ((await ctx.session.get({ sessionID })).parentID !== undefined) return
+      const info = await ctx.session.get({ sessionID })
+      if (info.parentID !== undefined) return
       if (expected?.status === "active" && expected.boot !== currentBoot()) return await stop(sessionID, expected, { status: "paused", reason: RESTART })
       if (background.some(b => b.sessionID === sessionID && b.kind !== "shell")) return
       const messages = await ctx.session.context({ sessionID })
@@ -141,7 +142,7 @@ export async function registerContinuation(ctx: Context, { store, reader, warn, 
         await write(updated)
         expected = updated // A failed delivery pauses this revision, never a newly armed goal.
         const prefix = updated.toollessStreak >= 3 ? `${stallNotice(updated.toollessStreak)}\n\n` : ""
-        await ctx.session.synthetic({ sessionID, text: prefix + continuationPrompt(updated),
+        await ctx.session.synthetic({ sessionID, text: prefix + continuationPrompt(updated, info.model?.id),
           metadata: { source: "opencode-omo-plugin", goalID: goal.id } })
       })
     } catch (error) {

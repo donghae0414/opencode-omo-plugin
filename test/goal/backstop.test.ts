@@ -47,7 +47,7 @@ test("two reminders then one warning and silence with sanitized Ask, Now and Nex
     [reminder(ask, "A (Tasks)", "B (Later)", true), "todo-owed"],
   ])
   expect(h.notices().map(n => n.args[1])).toEqual([expect.objectContaining({ variant: "warning",
-    message: "Agent stopped with 2 open todo tasks (Now: A (Tasks)): 2 automatic continuations in a row ended without closing a task. Reply to resume it, or ask the agent to mark the tasks done or dropped." })])
+    message: "Agent stopped with 2 open todo tasks (Now: A (Tasks)): 2 automatic continuations in a row ended without closing a task. Reply to resume it, or close the work with /todo done or /todo drop." })])
 })
 
 for (const reset of ["prompt", "previously open task closes", "added task closes"]) test(`reminder chain: ${reset}`, async () => {
