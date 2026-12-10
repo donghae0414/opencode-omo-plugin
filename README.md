@@ -63,7 +63,8 @@ Two more settings are recommended:
 | Option | Default | Effect |
 |--------|---------|--------|
 | `backstop` | `true` | `false` turns off the no-goal reminders (see below). |
-| `lsp.enabled` | `true` | `false` registers no `lsp_*` tool. |
+| `lsp.enabled` | `true` | `false` registers no `lsp_*` tool and turns off post-edit diagnostics. |
+| `lsp.diagnostics` | `true` | `false` turns off post-edit diagnostics (see LSP tools below). |
 | `disabled_tools` | `[]` | Tool names to remove, such as `lsp_symbols` or `todo`. Built-in opencode tools can be named too. |
 
 The explore prompt only names the LSP tools that are registered, so with `lsp.enabled: false` or an `lsp_*` name in `disabled_tools` it never tells the model to call a missing tool. A malformed option is reported in the server log and its default is used.
@@ -180,6 +181,8 @@ An entry with a built-in id replaces its command or extensions, `disabled: true`
 
 Only the global config may set `command` and `env`, so a cloned repository can't make the tools run a program of its choice. A project entry can tune a built-in server (`extensions`, `priority`, `initialization`, `disabled`); its `command` and `env` are ignored, an entry for a server that isn't built in is skipped, and the server log gets one warning per ignored entry.
 
+After opencode's `write`, `edit` or `patch` tool succeeds, the plugin also checks each edited file with `lsp_diagnostics` (errors only) and appends any errors to the tool result as `LSP errors detected in <file>, please fix:`, so the model sees a type error right after the edit that caused it. A file type with no server is skipped for the rest of the session, and a server that is not installed is mentioned once. `lsp.diagnostics: false`, `lsp.enabled: false` or `lsp_diagnostics` in `disabled_tools` turns this off.
+
 ## Limitations
 
 - A server stop between a revert being staged and the plugin handling its outcome may leave the list as it was before the revert.
@@ -188,7 +191,7 @@ Only the global config may set `command` and `env`, so a cloned repository can't
 - There's no desktop or web GUI panel; desktop, web and headless users still get continuations and reminders, but no toasts (including `/todo` output).
 - Subagents get the `todo` tool and its prompt section too.
 - `disabled_tools` removes tools registered before this plugin's own transform runs: opencode's built-in tools and this plugin's. Tools added later (such as MCP tools) are not removed, and the explore prompt is only rewritten for `lsp_*` names.
-- There are no post-edit diagnostics yet: edits don't trigger an LSP check on their own.
+- Post-edit diagnostics only follow opencode's `write`, `edit` and `patch` tools; files changed by a shell command are not checked.
 
 ## Development
 

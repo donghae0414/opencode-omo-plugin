@@ -16,9 +16,10 @@ import { e10 } from "./scenarios/e10.ts"
 import { e11 } from "./scenarios/e11.ts"
 import { e12 } from "./scenarios/e12.ts"
 import { USER_EXPLORE_SYSTEM, e13 } from "./scenarios/e13.ts"
+import { e14 } from "./scenarios/e14.ts"
 
 const scenarios = {
-  E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13,
+  E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12 runs a subset; the default is every scenario.
