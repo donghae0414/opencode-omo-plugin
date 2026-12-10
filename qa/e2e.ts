@@ -85,10 +85,9 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
         explore: { system: E15_EXPLORE_SYSTEM },
       } } } :
       // librarian도 같은 방식으로 나눈다. 읽기 전용 규칙 뒤에 전역 전체 허용 규칙을 추가하지 않는다.
-      // E18은 기본 설정(전역 전체 허용)으로 같은 확인을 한다.
-      id === "E17" ? { pluginSpec, config: { permission: {}, agents: {
-        build: { permissions: [{ action: "*", resource: "*", effect: "allow" }] },
-      } } } :
+      // E18은 도구 프로브 플러그인도 로드한다. 그래서 서버에 셸과 automation 도구가 있는지 확인할 수 있다.
+      id === "E17" || id === "E18" ? { pluginSpec, ...(id === "E18" ? { plugins: ["-opencode.goal", pluginSpec, probe] } : {}),
+        config: { permission: {}, agents: { build: { permissions: [{ action: "*", resource: "*", effect: "allow" }] } } } } :
       { pluginSpec, ...(id === "E7" ? { plugins: [pluginSpec] } : {}) },
     )
     signal.throwIfAborted()
