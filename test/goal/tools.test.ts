@@ -69,7 +69,7 @@ async function fixture({ plugins = [] as object[], failCompat = false } = {}) {
 
 const tasks = (result: { readonly metadata?: unknown }) => (result.metadata as { readonly phases: TodoPhase[] }).phases
 
-test("registers the todo and three goal tools on the native tool list", async () => {
+test("registers the todo, three goal and four lsp tools on the native tool list", async () => {
   // given / when
   const host = await fixture()
 
@@ -77,6 +77,8 @@ test("registers the todo and three goal tools on the native tool list", async ()
   expect(host.tools().map(({ name, options }) => [name, options])).toEqual([
     ["todo", { codemode: false }], ["create_goal", { codemode: false }],
     ["update_goal", { codemode: false }], ["get_goal", { codemode: false }],
+    ["lsp_diagnostics", undefined], ["lsp_goto_definition", undefined],
+    ["lsp_find_references", undefined], ["lsp_symbols", undefined],
   ])
 })
 
@@ -347,7 +349,7 @@ test("QA: a refused compat RPC registration still sets up the tools and the comm
   const host = await fixture({ failCompat: true })
 
   // then
-  expect(host.tools().map(({ name }) => name)).toEqual(["todo", "create_goal", "update_goal", "get_goal"])
+  expect(host.tools().map(({ name }) => name).slice(0, 4)).toEqual(["todo", "create_goal", "update_goal", "get_goal"])
   expect(host.commands().map(({ name }) => name)).toEqual(["todo", "goal"])
   expect(host.warnings.map((error) => error instanceof Error && error.message)).toEqual(["rpc id already registered"])
 })

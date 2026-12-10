@@ -2,7 +2,7 @@
   "name": "opencode-omo-plugin",
   "version": "0.1.0",
   "type": "module",
-  "license": "MIT",
+  "license": "MIT AND LicenseRef-SUL-1.0",
   "exports": {
     ".": "./src/server.ts",
     "./server": "./src/server.ts",
@@ -11,6 +11,7 @@
   "files": [
     "src",
     "LICENSE",
+    "LICENSES",
     "NOTICE.md",
     "README.md"
   ],
@@ -21,6 +22,7 @@
     "qa:tui": "bun run qa/tui-visual.ts"
   },
   "dependencies": {
+    "jsonc-parser": "^3",
     "strip-ansi": "^7.2.0"
   },
   "peerDependencies": {

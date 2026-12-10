@@ -134,9 +134,14 @@ async function serverURL(stdout: ReadableStream<Uint8Array>, publish: (url: stri
 }
 
 type PluginEntry = string | { readonly package: string; readonly options?: Readonly<Record<string, unknown>> }
-type QaConfig = { readonly pluginSpec: PluginEntry; readonly plugins?: readonly PluginEntry[] }
+type QaConfig = {
+  readonly pluginSpec: PluginEntry
+  readonly plugins?: readonly PluginEntry[]
+  /** Extra top-level opencode.json keys, such as `agents`. */
+  readonly config?: Readonly<Record<string, unknown>>
+}
 
-export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", pluginSpec] }: QaConfig) {
+export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", pluginSpec], config: extra = {} }: QaConfig) {
   const root = await mkdtemp(join(tmpdir(), "opencode-omo-plugin-"))
   const work = join(root, "work")
   const runID = randomBytes(16).toString("hex")
@@ -227,7 +232,7 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
   try {
     await Promise.all([mkdir(config, { recursive: true }), mkdir(data, { recursive: true }), initGit(work)])
     await writeFile(join(config, "opencode.json"), JSON.stringify({
-      $schema: "https://opencode.ai/config.json", model, small_model: model, permission: "allow", plugins,
+      $schema: "https://opencode.ai/config.json", model, small_model: model, permission: "allow", plugins, ...extra,
     }))
     const legacy = await optionalFile(join(homedir(), ".local", "share", "opencode", "auth.json"))
     if (legacy !== undefined) {

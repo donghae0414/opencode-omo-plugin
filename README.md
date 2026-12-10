@@ -8,10 +8,12 @@ An [opencode](https://github.com/anomalyco/opencode) v2 plugin that brings omo-s
 
 ## Status
 
-Built for opencode 2.5.1. Two features so far, both following senpi:
+Built for opencode 2.5.1. Four features so far, all following senpi:
 
 - **todo**: a phased `todo` tool for the agent, plus a `/todo` command for you.
 - **goal**: a goal the agent keeps working on until it is really done, with `/goal`.
+- **explore**: opencode's built-in `explore` subagent gets senpi's explore prompt.
+- **LSP tools**: `lsp_diagnostics`, `lsp_goto_definition`, `lsp_find_references` and `lsp_symbols` as native tools.
 
 The todo and goal code started from [opencode-todo-goal](https://github.com/donghae0414/opencode-todo-goal) v0.2.0 and was then brought up to senpi's latest behavior. [docs/senpi-parity.md](docs/senpi-parity.md) lists, item by item, what matches senpi, what was adapted for opencode, and what was left out and why.
 
@@ -44,16 +46,28 @@ Two more settings are recommended:
   opencode's built-in todo sidebar only shows the last built-in `todowrite` list and ignores `todo`.
 - Keep opencode's `todo` experimental flag off (`OPENCODE_FLAGS=todo` or `experimental.todo`). With it on, the built-in `todowrite` shows up beside `todo`.
 
-**Options.** To turn off the no-goal reminders, use the object form of the entry:
+**Options.** Use the object form of the entry to set options:
 
 ```json
 {
   "plugins": [
     "-opencode.goal",
-    { "package": "github:donghae0414/opencode-omo-plugin#main", "options": { "backstop": false } }
+    {
+      "package": "github:donghae0414/opencode-omo-plugin#main",
+      "options": { "backstop": false, "lsp": { "enabled": false }, "disabled_tools": ["lsp_diagnostics"] }
+    }
   ]
 }
 ```
+
+| Option | Default | Effect |
+|--------|---------|--------|
+| `backstop` | `true` | `false` turns off the no-goal reminders (see below). |
+| `lsp.enabled` | `true` | `false` registers no `lsp_*` tool and turns off post-edit diagnostics. |
+| `lsp.diagnostics` | `true` | `false` turns off post-edit diagnostics (see LSP tools below). |
+| `disabled_tools` | `[]` | Tool names to remove, such as `lsp_symbols` or `todo`. Built-in opencode tools can be named too. |
+
+The explore prompt only names the LSP tools that are registered, so with `lsp.enabled: false` or an `lsp_*` name in `disabled_tools` it never tells the model to call a missing tool. A malformed option is reported in the server log and its default is used.
 
 ## The `todo` tool
 
@@ -134,6 +148,41 @@ The goal pauses when you interrupt the turn (ESC), when the session fails, and a
 
 With no goal, or a complete one, a turn that ends with open todos and doesn't ask you a question gets a hidden reminder to finish them. That happens at most twice in a row; after that you get one warning toast instead. The count starts over when you send a message, or when a task that was open at the last reminder gets closed. Set the `backstop` option to `false` to turn reminders off.
 
+## Explore agent
+
+opencode's built-in `explore` subagent keeps its name and its read-only permissions, but gets senpi's description and system prompt: state the intent first, launch several searches at once, and end with a `<results>` block of absolute paths, the answer and next steps. The tool names in the prompt are opencode's (`glob`, `grep`, the read-only shell, `webfetch`, `websearch`, and the LSP tools), and explore is allowed to call the registered `lsp_*` tools.
+
+Your own config still wins. opencode applies `agents.explore` from `opencode.json` (or `.opencode/agents/explore.md`) after this plugin, so a `system`, `description` or `permissions` you set there replaces or extends what the plugin set. Fields you don't set keep the plugin's value.
+
+## LSP tools
+
+| Tool | Use |
+|------|-----|
+| `lsp_diagnostics` | Errors, warnings and hints for a file, or for a directory (up to 50 files of one language) |
+| `lsp_goto_definition` | Where the symbol at a position is defined |
+| `lsp_find_references` | Every reference to the symbol at a position |
+| `lsp_symbols` | A file's outline, or a workspace symbol search with `query` |
+
+Positions use a 1-based `line` and a 0-based `character`. Relative paths start at the session's directory.
+
+The tools start the language server on first use and reuse it per project root; idle servers stop after five minutes, and all of them stop when the plugin unloads. They come with built-in definitions for common servers (`typescript-language-server`, `pyright`, `gopls`, `rust-analyzer` and more); a server must be installed and on `PATH` (or in the project's `node_modules/.bin`). They also read the `lsp` key of your opencode config, which opencode 2.5.1 accepts but doesn't use yet:
+
+```json
+{
+  "lsp": {
+    "typescript": { "command": ["typescript-language-server", "--stdio"] },
+    "my-lang": { "command": ["my-lang-ls", "--stdio"], "extensions": [".mylang"] },
+    "pyright": { "disabled": true }
+  }
+}
+```
+
+An entry with a built-in id replaces its command or extensions, `disabled: true` turns a server off, and `"lsp": false` turns them all off. The global config (`~/.config/opencode/opencode.json`, `OPENCODE_CONFIG`, `OPENCODE_CONFIG_CONTENT`) and the project's `opencode.json` / `.opencode/opencode.json` are read, nearer ones first; `{env:...}` and `{file:...}` substitutions are not applied.
+
+Only the global config may set `command` and `env`, so a cloned repository can't make the tools run a program of its choice. A project entry can tune a built-in server (`extensions`, `priority`, `initialization`, `disabled`); its `command` and `env` are ignored, an entry for a server that isn't built in is skipped, and the server log gets one warning per ignored entry.
+
+After opencode's `write`, `edit` or `patch` tool succeeds, the plugin also checks each edited file with `lsp_diagnostics` (errors only) and appends any errors to the tool result as `LSP errors detected in <file>, please fix:`, so the model sees a type error right after the edit that caused it. A file type with no server is skipped for the rest of the session, and a server that is not installed is mentioned once. `lsp.diagnostics: false`, `lsp.enabled: false` or `lsp_diagnostics` in `disabled_tools` turns this off.
+
 ## Limitations
 
 - A server stop between a revert being staged and the plugin handling its outcome may leave the list as it was before the revert.
@@ -141,6 +190,8 @@ With no goal, or a complete one, a turn that ends with open todos and doesn't as
 - Only normal use is supported: the plugin installed as shown above and loaded for the whole session.
 - There's no desktop or web GUI panel; desktop, web and headless users still get continuations and reminders, but no toasts (including `/todo` output).
 - Subagents get the `todo` tool and its prompt section too.
+- `disabled_tools` removes tools registered before this plugin's own transform runs: opencode's built-in tools and this plugin's. Tools added later (such as MCP tools) are not removed, and the explore prompt is only rewritten for `lsp_*` names.
+- Post-edit diagnostics only follow opencode's `write`, `edit` and `patch` tools; files changed by a shell command are not checked.
 
 ## Development
 
@@ -154,4 +205,4 @@ bun run qa:tui       # TUI screenshots
 
 ## License
 
-MIT. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.
+MIT, except one file: `src/explore/prompt.ts` is derived from senpi's explore prompt and is under the Sustainable Use License 1.0 ([LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md)), which allows free non-commercial and internal use. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.

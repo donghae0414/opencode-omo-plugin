@@ -10,6 +10,8 @@ type ToolEditor = Parameters<Parameters<ServerContext["tool"]["transform"]>[0]>[
 type ToolInfo = ReturnType<ToolEditor["list"]>[number]
 type CommandEditor = Parameters<Parameters<ServerContext["command"]["transform"]>[0]>[0]
 type CommandDefinition = Parameters<CommandEditor["add"]>[0]
+type AgentEditor = Parameters<Parameters<ServerContext["agent"]["transform"]>[0]>[0]
+export type AgentInfo = NonNullable<ReturnType<AgentEditor["get"]>>
 
 declare const sessionHook: ServerContext["session"]["hook"]
 export type SessionHookName = Parameters<typeof sessionHook>[0]
@@ -39,6 +41,8 @@ export type FakeServerContext = {
   readonly rpc: Pick<ServerContext["rpc"], "register">
   readonly command: Pick<ServerContext["command"], "transform" | "reload">
   readonly plugin: ServerContext["plugin"]
+  readonly agent: Pick<ServerContext["agent"], "transform">
+  readonly location: { readonly directory: string }
 }
 
 /** Operations a test may make fail. */
@@ -76,6 +80,8 @@ export interface FakeServerHarness {
   /** Tools added through `tool.transform`, in registration order. */
   tools(): readonly ToolInfo[]
   commands(): readonly CommandDefinition[]
+  /** Agents after every `agent.transform`; starts with opencode 2.5.1's built-in explore agent. */
+  agents(): ReadonlyMap<string, AgentInfo>
   hooks(name: SessionHookName): number
   /** Runs every callback registered for the hook; the input object is shared so tests can read mutations. */
   fire<Name extends SessionHookName>(name: Name, input: SessionHookInput<Name>): Promise<void>
@@ -107,6 +113,26 @@ export interface FakeServerHarness {
 export interface FakeServerOptions {
   readonly startTime?: number
   readonly plugins?: Awaited<ReturnType<ServerContext["plugin"]["list"]>>
+  readonly directory?: string
+}
+
+/** opencode 2.5.1's explore agent as `opencode.agent` leaves it (core/src/plugin/agent.ts). */
+export function builtinExplore(): AgentInfo {
+  return {
+    id: "explore",
+    name: "Explore",
+    description: "Fast agent specialized for exploring codebases.",
+    system: "You are a file search specialist.",
+    mode: "subagent",
+    permissions: [
+      { action: "*", resource: "*", effect: "deny" },
+      { action: "shell", resource: "*", effect: "allow" },
+      { action: "grep", resource: "*", effect: "allow" },
+      { action: "glob", resource: "*", effect: "allow" },
+      { action: "read", resource: "*", effect: "allow" },
+      { action: "subagent", resource: "*", effect: "deny" },
+    ],
+  } as unknown as AgentInfo
 }
 
 interface Timer {
@@ -195,6 +221,18 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
     remove: (id) => void tools.delete(id),
   }
   const commandEditor: CommandEditor = { add: (definition) => void commands.push(definition) }
+  const agents = new Map<string, AgentInfo>([["explore", builtinExplore()]])
+  const agentEditor: AgentEditor = {
+    list: () => [...agents.values()],
+    get: (id) => agents.get(id),
+    default: () => {},
+    update: (id, update) => {
+      const agent = agents.get(id) ?? ({ id, permissions: [] } as unknown as AgentInfo)
+      agents.set(id, agent)
+      update(agent)
+    },
+    remove: (id) => void agents.delete(id),
+  }
 
   const registration = { dispose: async () => {} }
 
@@ -323,6 +361,13 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
       },
     } as FakeServerContext["rpc"],
     plugin: { list: async () => options.plugins ?? { location: { directory: "/test" }, data: [] } },
+    agent: {
+      transform: async (callback) => {
+        callback(agentEditor)
+        return registration
+      },
+    },
+    location: { directory: options.directory ?? "/test" },
   }
 
   return {
@@ -335,6 +380,7 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
     rpcDefinitions,
     rpcEmits,
     tools: () => [...tools.values()],
+    agents: () => agents,
     commands: () => commands,
     hooks: (name) => hooks.get(name)?.length ?? 0,
     async fire(name, input) {

@@ -13,7 +13,8 @@ describe("package entries", () => {
 
     // then
     expect(server.id).toBe("opencode-omo-plugin")
-    expect(cleanup).toBeUndefined()
+    expect(typeof cleanup).toBe("function")
+    await cleanup?.()
   })
 
   test("tui entry default-exports a plugin with the tui id", () => {
