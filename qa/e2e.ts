@@ -32,10 +32,13 @@ import { e26 } from "./scenarios/e26.ts"
 import { e27, pluginWithoutChecker } from "./scenarios/e27.ts"
 import { e28 } from "./scenarios/e28.ts"
 import { e29 } from "./scenarios/e29.ts"
+import { e30 } from "./scenarios/e30.ts"
+import { e31 } from "./scenarios/e31.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
   E20: e20, E21: e21, E22: e22, E23: e23, E24: e24, E25: e25, E26: e26, E27: e27, E28: e28, E29: e29,
+  E30: e30, E31: e31,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12 runs a subset; the default is every scenario.
