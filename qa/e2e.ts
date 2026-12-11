@@ -22,9 +22,13 @@ import { e16 } from "./scenarios/e16.ts"
 import { e17 } from "./scenarios/e17.ts"
 import { e18 } from "./scenarios/e18.ts"
 import { E19_BUILD_PERMISSIONS, e19 } from "./scenarios/e19.ts"
+import { e20 } from "./scenarios/e20.ts"
+import { e21 } from "./scenarios/e21.ts"
+import { e22 } from "./scenarios/e22.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
+  E20: e20, E21: e21, E22: e22,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12 runs a subset; the default is every scenario.
@@ -85,6 +89,8 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       id === "E17" || id === "E18" ? { pluginSpec, ...(id === "E18" ? { plugins: ["-opencode.goal", pluginSpec, probe] } : {}),
         config: { permission: {}, agents: { build: { permissions: [{ action: "*", resource: "*", effect: "allow" }] } } } } :
       id === "E19" ? { pluginSpec, config: { permission: {}, agents: { build: { permissions: E19_BUILD_PERMISSIONS } } } } :
+      // E20과 E21은 프로브 플러그인으로 모델 요청의 메시지를 본다. 프로브는 이 플러그인 뒤에 로드한다.
+      id === "E20" || id === "E21" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe] } :
       { pluginSpec, ...(id === "E7" ? { plugins: [pluginSpec] } : {}) },
     )
     signal.throwIfAborted()

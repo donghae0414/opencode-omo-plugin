@@ -181,6 +181,18 @@ export class QaHost {
     return names
   }
 
+  /** Primary requests of a session as the QA probe plugin (qa/probe) saw them after every plugin's context hook. */
+  async contexts({ sessionID }: Pick<Session, "sessionID">, label: string, directory = this.env.work) {
+    const result = await this.client.rpc.call({
+      rpcID: "qa-tool-probe", method: "contexts", location: { directory }, input: { sessionID },
+    }, this.options)
+    const value: unknown = result.output
+    check(isRecord(value) && Array.isArray(value.requests), "invalid context probe response")
+    const requests = value.requests as ProbedRequest[]
+    this.observations[label] = requests
+    return requests
+  }
+
   async transcript({ sessionID }: Pick<Session, "sessionID">, label: string) {
     const messages = await this.client.session.context({ sessionID }, this.options)
     this.transcripts[label] = messages
@@ -203,3 +215,5 @@ export class QaHost {
 }
 
 export type Session = { readonly sessionID: string; readonly directory: string }
+export type ProbedMessage = { readonly role: string; readonly head: string; readonly length: number }
+export type ProbedRequest = { readonly model: string; readonly messages: readonly ProbedMessage[] }
