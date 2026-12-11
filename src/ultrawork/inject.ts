@@ -44,7 +44,8 @@ export function createUltraworkMarker(session: Session) {
 }
 
 /**
- * context 훅이다. 요청의 활성 기록에서 표시된 사용자 메시지마다 그 바로 뒤에 숨은 사용자 메시지를 넣는다.
+ * context 훅이다. 요청의 활성 기록에서 표시된 사용자 메시지마다 그 바로 앞에 숨은 사용자 메시지를 넣는다.
+ * senpi의 유휴 프롬프트 경로처럼 지시문은 사용자 메시지 앞에 온다.
  * 기록에서 처음 표시된 메시지는 전체 지시문을 받고, 그 뒤의 메시지는 짧은 리마인더만 받는다. 붙여 넣은
  * 지시문도 처음 표시로 센다. 전체 지시문 본문을 담은 메시지(skill 도구 결과, 사용자가 첨부한 스킬, 키워드 없이 붙여 넣은
  * 본문)도 처음 표시로 센다. 그 메시지 자체의 표시에는 아무것도 넣지 않는다. 압축은
@@ -63,7 +64,7 @@ export function injectUltrawork(event: SessionContext) {
     if (mark !== "trigger" && mark !== "pasted") continue
     if (mark === "trigger") {
       const text = armed ? ULTRAWORK_REMINDER : ULTRAWORK_DIRECTIVE
-      event.messages.splice(index + 1, 0, { role: "user", content: [{ type: "text", text }] })
+      event.messages.splice(index, 0, { role: "user", content: [{ type: "text", text }] })
       index++
     }
     armed = true

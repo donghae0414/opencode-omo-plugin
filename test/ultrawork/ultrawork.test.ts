@@ -121,7 +121,7 @@ describe("ultrawork prompt marking", () => {
 })
 
 describe("ultrawork injection", () => {
-  test("the first marked request gets the full directive right after it and a later one gets the reminder", async () => {
+  test("the first marked request gets the full directive right before it and a later one gets the reminder", async () => {
     // given
     const host = await plugin()
 
@@ -131,7 +131,7 @@ describe("ultrawork injection", () => {
     ])
 
     // then
-    expect(texts).toEqual(["ulw fix it", ULTRAWORK_DIRECTIVE, "done", "plain follow-up", "ulw again", ULTRAWORK_REMINDER])
+    expect(texts).toEqual([ULTRAWORK_DIRECTIVE, "ulw fix it", "done", "plain follow-up", ULTRAWORK_REMINDER, "ulw again"])
   })
 
   test("a loaded ultrawork skill counts as armed, so the next trigger gets only the reminder", async () => {
@@ -147,7 +147,7 @@ describe("ultrawork injection", () => {
     const texts = await context(host, "claude-opus", [user("load the skill"), skillCall, skillResult, user("ulw go", trigger)])
 
     // then
-    expect(texts.at(-1)).toBe(ULTRAWORK_REMINDER)
+    expect(texts.at(-2)).toBe(ULTRAWORK_REMINDER)
     expect(texts.filter((text) => text === ULTRAWORK_DIRECTIVE)).toEqual([])
   })
 
@@ -164,7 +164,7 @@ describe("ultrawork injection", () => {
     const texts = await context(host, "claude-opus", [attached, reply("done"), user("ulw again", trigger)])
 
     // then
-    expect(texts.slice(1)).toEqual(["done", "ulw again", ULTRAWORK_REMINDER])
+    expect(texts.slice(1)).toEqual(["done", ULTRAWORK_REMINDER, "ulw again"])
   })
 
   test("another skill's content does not count as armed", async () => {
@@ -175,7 +175,7 @@ describe("ultrawork injection", () => {
     const texts = await context(host, "claude-opus", [user('<skill_content name="ulw-loop">x</skill_content>'), user("ulw", trigger)])
 
     // then
-    expect(texts.at(-1)).toBe(ULTRAWORK_DIRECTIVE)
+    expect(texts.at(-2)).toBe(ULTRAWORK_DIRECTIVE)
   })
 
   test("a mention of the skill tag without the directive body does not count as armed", async () => {
@@ -188,8 +188,8 @@ describe("ultrawork injection", () => {
     const quoted = await context(host, "claude-opus", [user("explain the tag"), reply(`It is ${tag}.`), user("ulw go", trigger)])
 
     // then
-    expect(own.at(-1)).toBe(ULTRAWORK_DIRECTIVE)
-    expect(quoted.at(-1)).toBe(ULTRAWORK_DIRECTIVE)
+    expect(own.at(-2)).toBe(ULTRAWORK_DIRECTIVE)
+    expect(quoted.at(-2)).toBe(ULTRAWORK_DIRECTIVE)
   })
 
   test("a full directive pasted without the keyword counts as armed, so a later trigger gets only the reminder", async () => {
@@ -200,7 +200,7 @@ describe("ultrawork injection", () => {
     const texts = await context(host, "claude-opus", [user(`rules:\n${ULTRAWORK_DIRECTIVE}`), reply("ok"), user("ulw go", trigger)])
 
     // then
-    expect(texts.slice(1)).toEqual(["ok", "ulw go", ULTRAWORK_REMINDER])
+    expect(texts.slice(1)).toEqual(["ok", ULTRAWORK_REMINDER, "ulw go"])
   })
 
   test("a pasted directive counts as armed, so the next trigger gets only the reminder", async () => {
@@ -211,7 +211,7 @@ describe("ultrawork injection", () => {
     const texts = await context(host, "claude-opus", [user("pasted", { [ULTRAWORK_MARK]: "pasted" }), user("ulw", trigger)])
 
     // then
-    expect(texts).toEqual(["pasted", "ulw", ULTRAWORK_REMINDER])
+    expect(texts).toEqual(["pasted", ULTRAWORK_REMINDER, "ulw"])
   })
 
   test("after compaction drops the first marked request, the next one gets the full directive again", async () => {
@@ -222,7 +222,7 @@ describe("ultrawork injection", () => {
     const texts = await context(host, "claude-opus", [user("summary of earlier work"), user("ulw continue", trigger)])
 
     // then
-    expect(texts).toEqual(["summary of earlier work", "ulw continue", ULTRAWORK_DIRECTIVE])
+    expect(texts).toEqual(["summary of earlier work", ULTRAWORK_DIRECTIVE, "ulw continue"])
   })
 })
 

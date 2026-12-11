@@ -8,14 +8,14 @@ const NEGATED = "Harness check three: do not use ulw for this. Reply OK and call
 const AGAIN = "ulw harness check four: reply OK and call no tools."
 const AFTER_COMPACTION = "ulw harness check five: reply OK and call no tools."
 
-/** 세션의 마지막 요청에서 `text`로 시작하는 가장 늦은 사용자 메시지의 바로 다음 메시지이다. */
-async function following(host: QaHost, session: Session, text: string, label: string): Promise<ProbedMessage | undefined> {
+/** 세션의 마지막 요청에서 `text`로 시작하는 가장 늦은 사용자 메시지의 바로 앞 메시지이다. senpi처럼 지시문은 사용자 메시지 앞에 온다. */
+async function preceding(host: QaHost, session: Session, text: string, label: string): Promise<ProbedMessage | undefined> {
   const requests = await host.contexts(session, label)
   const last = requests.at(-1)
   check(last !== undefined, `no request was probed for ${label}`)
   const index = last.messages.findLastIndex((message) => message.role === "user" && message.head === text.slice(0, 80))
   check(index !== -1, `the probed request for ${label} has no user message "${text}"`)
-  return last.messages[index + 1]
+  return last.messages[index - 1]
 }
 
 const isDirective = (message: ProbedMessage | undefined, directive: string) =>
@@ -40,25 +40,25 @@ export async function e20(host: QaHost) {
   await host.events()
   const directive = ULTRAWORK_DIRECTIVE
 
-  // when / then: 첫 키워드 메시지 바로 뒤에 전체 지시문이 있고, 응답은 필수 첫 줄로 시작한다
+  // when / then: 첫 키워드 메시지 바로 앞에 전체 지시문이 있고, 응답은 필수 첫 줄로 시작한다
   await host.prompt(session, FIRST)
-  check(isDirective(await following(host, session, FIRST, "first"), directive), "the first ulw prompt was not followed by the directive")
+  check(isDirective(await preceding(host, session, FIRST, "first"), directive), "the first ulw prompt was not preceded by the directive")
   const reply = await firstReplyText(host, session, "firstReply")
   host.observations.firstReply = reply
   // gpt-6-luna는 이 지시문에서 표시 뒤에 같은 줄로 답을 잇기도 한다. 지시문을 받았는지는 응답이 표시로 시작하는지로 본다.
   check(reply.trimStart().startsWith("ULTRAWORK MODE ENABLED!"), "the reply to the first ulw prompt does not open with ULTRAWORK MODE ENABLED!")
 
-  // when / then: 따옴표 안의 언급과 부정된 언급 뒤에는 아무것도 넣지 않는다
+  // when / then: 따옴표 안의 언급과 부정된 언급 앞에는 아무것도 넣지 않는다
   await host.prompt(session, QUOTED)
-  const quoted = await following(host, session, QUOTED, "quoted")
+  const quoted = await preceding(host, session, QUOTED, "quoted")
   check(!isDirective(quoted, directive) && !isReminder(quoted), "a quoted mention got the directive or the reminder")
   await host.prompt(session, NEGATED)
-  const negated = await following(host, session, NEGATED, "negated")
+  const negated = await preceding(host, session, NEGATED, "negated")
   check(!isDirective(negated, directive) && !isReminder(negated), "a negated mention got the directive or the reminder")
 
   // when / then: 같은 세션의 두 번째 키워드는 리마인더만 받는다
   await host.prompt(session, AGAIN)
-  check(isReminder(await following(host, session, AGAIN, "again")), "the second ulw prompt was not followed by the reminder")
+  check(isReminder(await preceding(host, session, AGAIN, "again")), "the second ulw prompt was not preceded by the reminder")
 
   // when / then: 압축 뒤의 다음 키워드는 전체 지시문을 다시 받는다
   await host.client.session.compact({ sessionID: session.sessionID }, host.options)
@@ -67,6 +67,6 @@ export async function e20(host: QaHost) {
   const requests = await host.contexts(session, "afterCompaction")
   const last = requests.at(-1)!
   check(!last.messages.some((message) => message.head === FIRST.slice(0, 80)), "compaction kept the first ulw prompt, so the check proves nothing")
-  check(isDirective(await following(host, session, AFTER_COMPACTION, "afterCompactionTrigger"), directive),
-    "the first ulw prompt after compaction was not followed by the full directive")
+  check(isDirective(await preceding(host, session, AFTER_COMPACTION, "afterCompactionTrigger"), directive),
+    "the first ulw prompt after compaction was not preceded by the full directive")
 }

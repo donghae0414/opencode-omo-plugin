@@ -41,7 +41,7 @@ export async function e23(host: QaHost) {
   const triggered = lastRequest(await host.contexts(session, "triggerRequests"), "trigger")
   const index = triggered.messages.findLastIndex((message) => message.role === "user" && message.head === TRIGGER.slice(0, 80))
   check(index !== -1, `the probed request has no user message "${TRIGGER}"`)
-  check(isReminder(triggered.messages[index + 1]), "the ulw prompt after the skill load was not followed by the reminder")
+  check(isReminder(triggered.messages[index - 1]), "the ulw prompt after the skill load was not preceded by the reminder")
   check(!triggered.messages.some(isDirective), "the ulw prompt after the skill load got the full directive again")
 
   // when / then: 사용자가 같은 메시지에 ultrawork 스킬을 첨부하면 그 메시지에는 아무것도 넣지 않는다
