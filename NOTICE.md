@@ -34,10 +34,11 @@ Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, n
 
 - `packages/omo-senpi/skills/ultrawork/SKILL.md`: the `ultrawork` skill in `skills/ultrawork/SKILL.md`, whose body is the directive text. The file has no license header, because the plugin sends its text to the model unchanged. Modified: senpi tool names are replaced with opencode tools, and some lines are removed. `docs/senpi-parity.md` lists each change with the original text.
 - `packages/omo-senpi/src/components/ultrawork/classify-input.ts`, `packages/omo-senpi/src/components/ultrawork/index.ts`, `packages/omo-senpi/src/components/skill-pointers/strip-quoted-regions.ts` and `packages/omo-senpi/plugin/scripts/embed-directive.mjs`: the keyword rules in `src/ultrawork/classify.ts`, and the directive loading and the reminder in `src/ultrawork/directive.ts`.
+- `packages/omo-senpi/src/components/todo-fanout-reminder/reminder.ts`: the todo fan-out reminder text in `src/ultrawork/directive.ts`. Modified: one line names opencode's `subagent` instead of categories.
 - `packages/senpi-task/src/agents/builtin/gate-reviewer.ts`: the description and prompt in `src/gate-reviewer/prompt.ts`. Modified: the command line and the report path line.
 - `packages/omo-senpi/skills/ulw-loop/SKILL.md` and `packages/shared-skills/skills/ulw-execute/SKILL.md`: the names and descriptions in `skills/ulw-loop/SKILL.md` and `skills/ulw-execute/SKILL.md`. The bodies are short drafts written for opencode.
 
-`src/ultrawork/inject.ts` (the prompt and context hooks) is this package's own MIT code.
+`src/ultrawork/inject.ts` (the prompt and context hooks) and `src/todo/fanout-reminder.ts` (the fan-out reminder hook) are this package's own MIT code.
 
 ## ast-grep skill
 

@@ -185,6 +185,33 @@ oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/omo-senpi/skills/ultrawor
 | `omo-senpi-ultrawork-disabled` 플래그, omo.jsonc `keyword_detector` | `src/options.ts`, `src/server.ts` | adapted | 플러그인 옵션 `keyword_detector`가 같은 키(`disabled_keywords`, `enabled_expansions`)를 읽는다. 꺼져 있으면 훅을 등록하지 않는다. |
 | 실제 실행 | `qa/scenarios/e20.ts`, `qa/scenarios/e21.ts`, `qa/scenarios/e23.ts`, `qa/probe/index.ts` | adapted | E20: 첫 키워드 바로 앞의 지시문(gpt 모델도 같은 지시문), `ULTRAWORK MODE ENABLED!`로 시작하는 응답, 따옴표·부정 언급 무시, 두 번째 키워드의 리마인더, 압축 뒤 전체 지시문. E21: 자식 세션 무시. E23: skill 도구로 ultrawork 스킬을 불러온 뒤의 키워드는 리마인더만 받고, 스킬을 첨부한 키워드 메시지는 아무것도 받지 않음. 프로브 플러그인이 모든 플러그인 뒤의 요청 메시지를 기록한다. |
 
+## Todo fan-out 리마인더
+
+oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/omo-senpi/src/components/todo-fanout-reminder/`(`index.ts`, `reminder.ts`)와 비교한다.
+
+### 리마인더 줄
+
+텍스트는 `src/ultrawork/directive.ts`의 `TODO_FANOUT_REMINDER`이다. 아래 줄을 빼고 원문 그대로이다.
+
+| 줄 | 원문 | 이 플러그인 | 상태 | 이유 |
+|---|---|---|---|---|
+| 3번 항목 | `3. TELL the user the decision either way: which parts route to which categories and why fan-out pays off, or why you are working directly.` | `3. TELL the user the decision either way: which parts route to which `subagent` agents and why fan-out pays off, or why you are working directly.` | adapted | category 라우팅이 없다. Ultrawork 절의 task -> `subagent` 대응을 따른다. 두 번째 문장은 원문 그대로이다. category 라우팅을 정하면 원문을 되돌린다. |
+
+### 동작
+
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| `tool_result` 훅이 todo 결과의 content 끝에 리마인더를 붙임 | `src/todo/fanout-reminder.ts`, `src/server.ts` | adapted | `session.context` 훅이 요청마다 활성 기록의 그 todo `tool-result` 파트 끝에 리마인더를 붙인다. 모델이 보는 결과는 senpi와 같다. 세션에 저장한 도구 출력과 TUI에는 리마인더가 없다. |
+| `TASK_ADDING_OPS`(`init`, `append`) | `src/todo/fanout-reminder.ts` | match | `prepareTodoArguments`로 고친 입력의 `op`를 본다. senpi도 `prepareArguments` 뒤의 입력을 본다. |
+| `isError`인 결과는 제외 | `src/todo/fanout-reminder.ts` | match | 결과 형식이 `error`인 todo 결과는 세지 않는다. |
+| `sharedSessionArming().isArmed(sessionId)` | `src/ultrawork/inject.ts`, `src/todo/fanout-reminder.ts` | adapted | 지시문 주입과 같은 함수 `ultraworkArming`으로 기록에서 처음 무장한 메시지를 찾는다. 그 메시지보다 뒤의 todo 결과만 센다. senpi에서도 무장 전의 todo 결과는 리마인더를 받지 않는다. |
+| `remindedSessionIds`(세션마다 한 번) | `src/todo/fanout-reminder.ts` | adapted | 메모리에 기록하지 않는다. 요청마다 무장한 메시지 뒤의 첫 성공 `init`·`append` 결과를 다시 찾는다. 그래서 리마인더는 그 결과 하나에만 있다. 서버를 다시 시작해도 결과가 같다. E2E E24로 확인한다. |
+| `session_compact`에서 기록 초기화 | `src/todo/fanout-reminder.ts` | adapted | 압축이 리마인더를 받은 결과를 요약으로 바꾸면, 무장한 메시지 뒤의 다음 `init`·`append` 결과가 리마인더를 받는다. 압축이 무장한 메시지도 없애면, 다음 키워드까지 세션은 무장하지 않은 것으로 본다(지시문 주입과 같다). |
+| `session_shutdown`에서 기록 초기화 | 없음 | skipped | 메모리에 기록이 없다. 그래서 지울 것이 없다. |
+| `omo-senpi-todo-fanout-reminder-disabled` 플래그 | `src/server.ts` | adapted | 따로운 플래그가 없다. `keyword_detector`로 ultrawork를 끄면 이 훅도 등록하지 않는다. |
+| `ctx.logger.info` 주입 기록 | 없음 | skipped | 이 플러그인은 경고만 기록한다. 리마인더는 요청마다 들어가므로 기록하면 같은 줄이 계속 나온다. |
+| 실제 실행 | `qa/scenarios/e24.ts`, `qa/scenarios/e25.ts`, `qa/probe/index.ts` | adapted | E24: ulw 세션에서 todo `init` 뒤 `append`를 부르면 마지막 요청에서 첫 todo 결과 하나만 리마인더를 가진다. E25: ulw가 아닌 세션의 todo 결과는 리마인더를 가지지 않는다. 프로브는 도구 결과마다 도구 이름과 끝부분을 기록한다. |
+
 ## Gate reviewer
 
 oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/senpi-task/src/agents/builtin/gate-reviewer.ts`와 비교한다.
