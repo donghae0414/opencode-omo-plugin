@@ -11,9 +11,9 @@ export async function e25(host: QaHost) {
   await host.events()
 
   // when
-  const reminded = await todoTurn(host, session, `Harness check: ${TODO_STEPS}`, "plain")
+  const { stored, requested } = await todoTurn(host, session, `Harness check: ${TODO_STEPS}`, "plain")
 
   // then
-  host.observations.reminded = reminded
-  check(!reminded.includes(true), "a todo result in a session without ultrawork got the fan-out reminder")
+  host.observations.reminded = { stored, requested }
+  check(![...stored, ...requested].includes(true), "a todo result in a session without ultrawork got the fan-out reminder")
 }
