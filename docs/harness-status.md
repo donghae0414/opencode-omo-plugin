@@ -1,6 +1,6 @@
 # 하네스 진행 현황
 
-이 문서는 이 플러그인이 senpi 하네스에서 가져온 항목을 정리한다. 한 행은 항목 하나(훅, 서브에이전트, 도구, 명령, 옵션, TUI 조각 중 하나)이다. 다음 작업을 고를 때는 상태가 `예정` 또는 `미정`인 행을 본다. senpi와 텍스트·규칙이 같은지, 무엇을 바꾸었는지는 [senpi-parity.md](senpi-parity.md)에 항목별로 있다. 이 문서는 그 내용을 반복하지 않는다.
+이 문서는 이 플러그인이 senpi 하네스에서 가져온 항목을 정리한다. 한 행은 항목 하나(훅, 서브에이전트, 도구, 명령, 옵션, TUI 조각, 스킬 중 하나)이다. 다음 작업을 고를 때는 상태가 `예정` 또는 `미정`인 행을 본다. senpi와 텍스트·규칙이 같은지, 무엇을 바꾸었는지는 [senpi-parity.md](senpi-parity.md)에 항목별로 있다. 이 문서는 그 내용을 반복하지 않는다.
 
 **PR마다 그 PR이 다루는 행을 이 문서에서 갱신한다** (상태, PR 번호, 구현 파일).
 
@@ -8,11 +8,13 @@
 
 | 열 | 뜻 |
 |---|---|
-| 종류 | `훅`(opencode 훅 또는 이벤트 구독), `서브에이전트`, `도구`(모델이 호출하는 tool), `명령`(사용자 슬래시 명령), `옵션`(플러그인 옵션과 설정), `TUI`(터미널 UI 조각) |
+| 종류 | `훅`(opencode 훅 또는 이벤트 구독), `서브에이전트`, `도구`(모델이 호출하는 tool), `명령`(사용자 슬래시 명령), `옵션`(플러그인 옵션과 설정), `TUI`(터미널 UI 조각), `스킬`(SKILL.md 지침 문서) |
 | senpi 원본 위치 | 가져온 senpi 파일. `senpi:`는 senpi 저장소 `fd94da8ccd`이다. `builtin/`은 그 저장소의 `packages/coding-agent/src/core/extensions/builtin/`이다. `omoa:`는 oh-my-openagent 저장소 `3979885dd1`이다. `—`는 senpi에 대응 항목이 없는 opencode 전용 항목이다. |
 | 상태 | `완료`: main에 머지됨 / `진행 중`: 작업 브랜치에서 개발 중 / `예정`: 하기로 결정함, 시작하지 않음 / `미정`: 할지 결정하지 않음 / `제외`: [senpi-parity.md](senpi-parity.md)에서 가져오지 않기로 결정함(이유는 그 문서에 있음) |
 | PR | 이 저장소의 PR 번호. 진행 중이고 PR이 없으면 `작업 중` |
 | 구현 파일 | 이 저장소에서 그 항목을 구현한 파일(`src/` 기준) |
+| opencode 대체 | ulw 세션 표에만 있다. opencode 2.5.1 기본 기능이 이 항목을 대신하는지 나타낸다. `대체됨`: 같은 일을 함 / `일부만`: 일부만 함 / `없음`: 하지 않음. `opencode:`는 opencode 저장소 `ac163f8a07`(`packages/core` 2.5.1)이다. |
+| 추천 | ulw 세션 표에만 있다. `이식` / `보류` / `제외` 중 하나와 이유 한 줄. 결정이 아니고 추천이다. 결정하면 상태 열을 바꾼다. |
 
 ## 요약
 
@@ -21,7 +23,7 @@
 | 완료 | 47 |
 | 진행 중 | 0 |
 | 예정 | 5 |
-| 미정 | 6 |
+| 미정 | 59 |
 | 제외 | 8 |
 
 ## todo
@@ -134,3 +136,77 @@
 | 도구 | team (`team_create` 등) | `omoa:packages/senpi-task/src/tools/team/` | 미정 | — | — | |
 | 옵션 | category 라우팅 | `omoa:packages/senpi-task/src/tools/task/` | 미정 | — | — | 작업 종류별 모델 선택 |
 | 도구 | `eval` | `senpi:packages/senpi-codemode/src/` | 미정 | — | — | opencode에는 자체 Code Mode가 있음. README의 Install 절은 opencode 실험 플래그 `full_codemode`·`codemode_repl`을 켜도록 권장함 |
+
+## ulw 세션: omo 훅·도구
+
+omo ulw 개발 세션에서 동작하는 omo-senpi 컴포넌트 중 위 표에 행이 없는 항목이다. 컴포넌트 목록은 `omoa:packages/omo-senpi/src/extension/component-list.ts`에 있다. 아래 원본 위치의 `components/`는 `omoa:packages/omo-senpi/src/components/`이다.
+
+| 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | opencode 대체 | 추천 | 비고 |
+|---|---|---|---|---|---|---|---|---|
+| 훅 | todo fan-out 리마인더 | `components/todo-fanout-reminder/` | 미정 | — | — | 없음: `opencode:packages/core/src/tool/plugin/todo.ts`는 목록만 관리함 | 이식: 작은 리마인더 하나이고 이미 있는 todo 훅과 ultrawork 훅(예정)에 붙음 | ultrawork가 켜진 세션에서 첫 todo 목록 뒤에 위임 판단을 요구함 |
+| 훅 | 스킬 포인터(입력 키워드로 스킬 안내) | `components/skill-pointers/` | 미정 | — | — | 없음: `opencode:packages/core/src/tool/plugin/skill.ts`는 모델이 설명을 보고 부름. 입력 키워드 감지는 없음 | 보류: 가리킬 번들 스킬을 먼저 정해야 함 | `mass ulw`, `ulw-research` 등 |
+| 명령 | `/<스킬>`을 `/skill:<스킬>`로 바꿈 | `components/skill-commands/` | 미정 | — | — | 일부만: `opencode:packages/tui/src/component/dialog-skill.tsx`(스킬 선택 창), `opencode:packages/core/src/session/command.ts`(프롬프트 `skills` 입력) | 제외: opencode의 스킬 선택 기능으로 충분함 | |
+| 옵션 | 번들 스킬 제공과 `disabled_skills` | `components/bundled-skills/` | 미정 | — | — | 일부만: `opencode:packages/core/src/skill/discovery.ts`가 스킬 디렉터리를 찾음. 끄기 목록은 없음 | 이식: 번들 스킬을 하나라도 옮기면 이 경로가 필요함 | `resources_discover`로 스킬 경로를 추가함 |
+| 훅 | ulw-loop 계속 진행·상태 표시 | `components/ulw-loop/` | 미정 | — | — | 일부만: `opencode:packages/core/src/plugin/goal.ts`(내장 `/goal` 계속 진행) | 보류: 이 플러그인의 goal이 계속 진행을 이미 함. ulw-loop 스킬을 옮긴 뒤 차이를 다시 봄 | `agent_end`·`tool_result`에서 다음 단계를 넣음 |
+| 훅 | ulw-execute 계속 진행 | `components/ulw-execute-continuation/` | 미정 | — | — | 없음: `opencode:packages/core/src/plugin/goal.ts`는 goal만 보고 계획(Boulder) 상태는 읽지 않음 | 보류: ulw-execute 스킬과 함께 정함 | 계획 실행 중에 턴이 끝나면 다음 작업을 넣음 |
+| 훅 | 승인 질문을 필수로 함(question-gates) | `components/question-gates/` | 미정 | — | — | 대체됨: `opencode:packages/core/src/tool/plugin/question.ts`, `opencode:packages/core/src/form.ts`. 질문에 시간 제한이 없고, 사용자가 닫으면 도구가 실패함 | 제외: opencode 질문은 답이 없으면 진행하지 않음 | 머리말이 `Approval`·`승인` 등이면 `required: true`를 넣음 |
+| 훅 | 근거 없는 완료 주장 기록(claim-receipt) | `components/claim-receipt/` | 미정 | — | — | 없음 | 보류: 기본값은 기록만 하는 shadow 모드임. 모델에 보이는 안내는 플래그로만 켬 | 검사 없이 "통과"를 말한 문장을 찾음 |
+| 훅 | 편집 뒤 주석 검사(comment-checker) | `components/comment-checker/` | 미정 | — | — | 없음 | 이식: 편집 결과 훅 하나이고 외부 바이너리를 그대로 씀 | `write`·`edit`·`apply_patch` 뒤 |
+| 훅 | 편집 뒤 포매터 실행 | `components/formatter/formatter.ts`, `components/lsp/index.ts` | 미정 | — | — | 대체됨: `opencode:packages/core/src/formatter.ts`, `opencode:packages/core/src/formatter/builtins.ts`, `opencode:packages/core/src/file-write.ts` | 제외: opencode가 파일을 쓴 뒤 포매터를 실행함 | biome, prettier, rustfmt, gofmt, ruff 등 |
+| 훅 | git 스킬에 커밋 꼬리말 지시 붙임(git-master) | `components/git-master/` | 미정 | — | — | 없음 | 보류: git 스킬을 옮긴 뒤 정함. 기본 꼬리말은 omo 링크임 | git 스킬 `read` 결과에 붙음 |
+| 훅 | `gh` 실행 뒤 github 스킬 리마인더 | `components/github-cli-reminder/` | 미정 | — | — | 없음 | 보류: github 스킬을 옮기는지에 따름 | 에이전트 실행마다 최대 한 번 |
+| 훅 | 모델 거부 뒤 architect 위임 지시(fallback-architect) | `components/fallback-architect/` | 미정 | — | — | 없음: `opencode:packages/core/src/model-retry.ts`는 같은 모델로 재시도만 함 | 보류: category 라우팅(미정)과 모델 fallback이 먼저 필요함 | 숨은 메시지로 넣음 |
+| 도구 | 내장 MCP 서버(`context7`, `grep_app`) | `components/builtin-mcps/` | 미정 | — | — | 일부만: `opencode:packages/core/src/mcp/`는 설정한 원격 MCP를 연결함. 기본 서버는 없음 | 이식: 플러그인 설정 훅에서 서버 두 개를 추가하면 됨 | 처음 호출할 때 연결함 |
+| 훅 | init-deep 실행 제안(init-deep-advisor) | `components/init-deep-advisor/` | 미정 | — | — | 일부만: `opencode:packages/core/src/plugin/command.ts`의 `/init`(AGENTS.md 설정 안내) | 보류: init-deep 스킬을 정한 뒤 | 첫 프롬프트에서 AGENTS.md와 코드의 차이를 보고 제안함 |
+| 도구 | JS 커널 `process.exit` 보호(js-kernel-guard) | `components/js-kernel-guard/` | 미정 | — | — | 없음 | 제외: senpi `eval` JS 커널 전용이고 opencode Code Mode에는 이 커널이 없음 | eval 전용 도구의 prelude |
+
+## ulw 세션: senpi 내장 기능
+
+senpi가 모든 세션에서 켜는 builtin 확장 중 ulw 세션의 동작을 바꾸는 항목이다.
+
+| 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | opencode 대체 | 추천 | 비고 |
+|---|---|---|---|---|---|---|---|---|
+| 훅 | 규칙 파일 정적 주입(rules, static) | `builtin/rules/` | 미정 | — | — | 일부만: `opencode:packages/core/src/instruction-discovery.ts`, `opencode:packages/core/src/config/plugin/instruction.ts`(AGENTS.md, CLAUDE.md, 설정의 `instructions`) | 보류: opencode 지시문으로 대부분 됨. senpi 규칙 파일 형식이 필요한지 먼저 정함 | `pi-rules-mode` 기본값 `both` |
+| 훅 | 규칙 파일 동적 주입(rules, dynamic) | `builtin/rules/`, `builtin/rule-activation/` | 미정 | — | — | 없음: opencode 지시문은 세션 단위이고 도구가 다룬 경로로 고르지 않음 | 보류: 정적 주입을 정한 뒤 | 도구가 다룬 경로에 맞는 규칙을 live context에 넣음 |
+| 훅 | 하위 디렉터리 AGENTS.md 주입(nested-agents-md) | `builtin/nested-agents-md/` | 미정 | — | — | 일부만: `opencode:packages/core/src/instruction-discovery.ts`는 세션의 프로젝트 경로에서 찾음. `read`한 파일의 디렉터리는 보지 않음 | 이식: 하위 디렉터리 규칙이 편집 전에 보임 | `read` 결과 뒤에 붙음 |
+| 훅 | 같은 도구 호출 반복 감지(loop-guard) | `builtin/loop-guard/` | 미정 | — | — | 없음: `doom_loop` 권한 키는 `opencode:packages/core/src/v1/config/permission.ts`(v1 설정)에만 있음. v2 core에는 감지기가 없음 | 이식: 반복 호출을 리마인더와 차단으로 끊음 | 같은 호출이 계속되면 차단함 |
+| 훅 | 스트림 규칙 감지와 재시도(ttsr) | `builtin/ttsr/` | 미정 | — | — | 없음 | 보류: opencode 플러그인 훅에 스트림을 끊는 지점이 있는지 먼저 확인함 | 출력 붕괴, 제어 토큰 누출 |
+| 옵션 | 설정 기반 명령 훅(hooks, PreToolUse 등) | `builtin/hooks/` | 미정 | — | — | 일부만: opencode에는 플러그인 훅 API(`opencode:packages/plugin/src/`)만 있음. 설정 파일의 명령 훅은 없음 | 제외: opencode 사용자는 플러그인으로 같은 일을 함 | 프로젝트 훅은 신뢰 해시로 확인함 |
+| 도구 | `look_at`(비전 모델에 위임) | `builtin/look-at/` | 미정 | — | — | 없음 | 보류: 이미지 입력을 받지 않는 모델에서만 필요함 | |
+| 도구 | `tool_search`(지연 도구 검색) | `builtin/tool-search/` | 미정 | — | — | 없음 | 보류: opencode 도구 노출 방식과 함께 봄 | MCP 도구도 같은 목록에 들어감 |
+
+## ulw 세션: 번들 스킬
+
+omo-senpi가 싣는 스킬이다. `omoa:packages/omo-senpi/skills/`의 스킬과, `omoa:packages/omo-senpi/plugin/scripts/sync-skills.mjs`가 복사하는 `omoa:packages/shared-skills/skills/`의 스킬이 있다. 아래 원본 위치의 `senpi-skills/`는 앞의 경로, `shared-skills/`는 뒤의 경로이다. 두 곳에 같은 이름이 있으면 `senpi-skills/`를 적는다. opencode `skill` 도구(`opencode:packages/core/src/tool/plugin/skill.ts`)는 스킬을 불러올 수 있다. 이 표의 `없음`은 opencode에 같은 내용의 스킬이 없다는 뜻이다.
+
+| 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | opencode 대체 | 추천 | 비고 |
+|---|---|---|---|---|---|---|---|---|
+| 스킬 | `ultrawork` | `senpi-skills/ultrawork/` | 미정 | — | — | 없음 | 이식: ultrawork 지시문 주입(예정)의 본문임 | |
+| 스킬 | `ulw-plan` | `senpi-skills/ulw-plan/` | 미정 | — | — | 없음 | 이식: plan-consultant·plan-reviewer(예정)와 한 묶음임 | |
+| 스킬 | `ulw-execute` | `shared-skills/ulw-execute/` | 미정 | — | — | 없음 | 이식: ulw-plan 계획을 실행하는 짝임 | |
+| 스킬 | `ulw-loop` | `senpi-skills/ulw-loop/` | 미정 | — | — | 일부만: `opencode:packages/core/src/plugin/goal.ts`(내장 `/goal`) | 이식: gate-reviewer(예정)와 한 묶음임 | |
+| 스킬 | `review-work` | `shared-skills/review-work/` | 미정 | — | — | 없음 | 이식: gate-reviewer(예정)를 쓰는 검토 절차임 | |
+| 스킬 | `mass-ulw` | `senpi-skills/mass-ulw/` | 미정 | — | — | 없음 | 보류: 의존하는 workflow 도구가 없음 | |
+| 스킬 | `ulw-research` | `senpi-skills/ulw-research/` | 미정 | — | — | 없음 | 보류: team 도구(미정)가 필요함 | |
+| 스킬 | `hyperplan` | `senpi-skills/hyperplan/` | 미정 | — | — | 없음 | 보류: team 도구(미정)가 필요함 | |
+| 스킬 | `init-deep` | `senpi-skills/init-deep/` | 미정 | — | — | 일부만: `opencode:packages/core/src/plugin/command.ts`의 `/init` | 보류: `/init`과의 차이를 먼저 봄 | |
+| 스킬 | `ast-grep` | `shared-skills/ast-grep/` | 미정 | — | — | 없음 | 이식: 이미 있는 `ast_grep_*` 도구의 사용 지침임 | |
+| 스킬 | `git` | `shared-skills/git/` | 미정 | — | — | 없음 | 이식: 커밋·worktree 지침이고 전용 도구가 필요 없음 | |
+| 스킬 | `github` | `shared-skills/github/` | 미정 | — | — | 없음 | 보류: 전용 Bun SDK에 의존함 | |
+| 스킬 | `debugging` | `shared-skills/debugging/` | 미정 | — | — | 없음 | 이식: 절차 문서이고 `eval`이 필요 없음 | |
+| 스킬 | `programming` | `shared-skills/programming/` | 미정 | — | — | 없음 | 이식: 언어별 규칙 문서이고 도구 의존이 없음 | |
+| 스킬 | `refactor` | `shared-skills/refactor/` | 미정 | — | — | 없음 | 이식: 절차 문서이고 서브에이전트 도구만 씀 | |
+| 스킬 | `remove-ai-slops` | `shared-skills/remove-ai-slops/` | 미정 | — | — | 없음 | 이식: 절차 문서이고 서브에이전트 도구만 씀 | |
+| 스킬 | `eval-integrity` | `shared-skills/eval-integrity/` | 미정 | — | — | 없음 | 이식: 판단 기준 문서이고 도구 의존이 없음 | |
+| 스킬 | `frontend` | `shared-skills/frontend/` | 미정 | — | — | 없음 | 보류: 브라우저 캡처 도구에 의존함 | |
+| 스킬 | `visual-qa` | `shared-skills/visual-qa/` | 미정 | — | — | 없음 | 보류: 브라우저·터미널 캡처 도구에 의존함 | |
+| 스킬 | `browser` | `shared-skills/browser/` | 미정 | — | — | 없음 | 보류: omowright와 `eval` JS 커널에 의존함 | |
+| 스킬 | `ultimate-browsing` | `shared-skills/ultimate-browsing/` | 미정 | — | — | 없음 | 제외: senpi 브라우저 스택 전용임 | |
+| 스킬 | `lsp-setup` | `shared-skills/lsp-setup/` | 미정 | — | — | 없음 | 보류: opencode LSP 설정 방식과 맞는지 먼저 봄 | |
+| 스킬 | `coding-agent-sessions` | `shared-skills/coding-agent-sessions/` | 미정 | — | — | 없음 | 보류: 전용 SDK에 의존함 | |
+| 스킬 | `data-scientist` | `shared-skills/data-scientist/` | 미정 | — | — | 없음 | 보류: 상주 커널(DuckDB, Polars)에 의존함 | |
+| 스킬 | `give-me-tips` | `senpi-skills/give-me-tips/` | 미정 | — | — | 없음 | 제외: senpi TUI 팁 전용임 | |
+| 스킬 | `onboarding` | `senpi-skills/onboarding/` | 미정 | — | — | 없음 | 제외: omo 첫 설정 안내 전용임 | |
+| 스킬 | `omo-relay` | `senpi-skills/omo-relay/` | 미정 | — | — | 없음 | 제외: omo 계정의 relay 전용임 | |
+| 스킬 | `visualize` | `senpi-skills/visualize/` | 미정 | — | — | 없음 | 제외: omo 스레드의 HTML 미리보기 전용임 | |
+| 스킬 | `x-search` | `omoa:packages/omo-senpi/src/components/x-search/skill/` | 미정 | — | — | 없음 | 제외: xAI 연결과 `x_search` 도구 전용임 | |
