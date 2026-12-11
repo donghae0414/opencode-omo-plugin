@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test"
 import { librarianPermissions } from "../../src/librarian/agent"
 import {
   MAX_OUTPUT_BYTES, MAX_OUTPUT_LINES, REMOTE_RESEARCH, ReadonlyCommandError, planReadonlyCommand, registerRemoteResearchTool,
-} from "../../src/librarian/broker"
-import type { Executor, ReadonlyCommand } from "../../src/librarian/broker"
+} from "../../src/agents/remote-research"
+import type { Executor, ReadonlyCommand } from "../../src/agents/remote-research"
 import { LIBRARIAN_DESCRIPTION, buildLibrarianPrompt } from "../../src/librarian/prompt"
 import { currentBoot } from "../../src/goal/store"
 import { setupPlugin } from "../../src/server"
@@ -13,6 +13,7 @@ const ALL_LSP = ["lsp_diagnostics", "lsp_goto_definition", "lsp_find_references"
 
 async function plugin(pluginOptions?: Record<string, unknown>) {
   const host = createFakeServerContext()
+  await host.context.agent.transform((editor) => editor.update("build", () => {}))
   const setup = await setupPlugin({ ...host.context, ...(pluginOptions ? { options: pluginOptions } : {}) }, {
     boot: currentBoot(), warn: () => {}, clock: host.clock,
   })
@@ -77,7 +78,8 @@ describe("librarian agent", () => {
       .toEqual(["grep", "glob", "read", ...ALL_LSP, REMOTE_RESEARCH, "read", "external_directory"])
     expect(librarian.permissions.filter((rule) => rule.effect !== "allow").map((rule) => [rule.action, rule.resource]))
       .toEqual([["*", "*"], ["read", "*.env"], ["read", "*.env.*"], ["subagent", "*"]])
-    expect(agents.get("explore")!.permissions.at(-1)).toEqual({ action: REMOTE_RESEARCH, resource: "*", effect: "deny" })
+    expect(agents.get("build")!.permissions.at(-1)).toEqual({ action: REMOTE_RESEARCH, resource: "*", effect: "deny" })
+    expect(agents.get("explore")!.permissions).toContainEqual({ action: REMOTE_RESEARCH, resource: "*", effect: "allow" })
   })
 
   test("disabled_tools removes the broker, its allow rule and its prompt lines", async () => {
@@ -91,6 +93,7 @@ describe("librarian agent", () => {
     expect(librarian.system).not.toContain(REMOTE_RESEARCH)
     expect(librarian.system).not.toContain("lsp_symbols")
     expect(agents.get("explore")!.permissions.map((rule) => rule.action)).not.toContain(REMOTE_RESEARCH)
+    expect(agents.get("build")!.permissions.map((rule) => rule.action)).not.toContain(REMOTE_RESEARCH)
   })
 })
 
@@ -145,24 +148,27 @@ describe("remote_research broker plan", () => {
 })
 
 describe("remote_research broker execution", () => {
-  test("runs the planned argv in the plugin directory with the default timeout", async () => {
+  test("runs the planned argv in the plugin directory with the default timeout for explore and the librarian", async () => {
     // given
     const { run, calls } = await broker("line one\nline two")
 
     // when
-    const result = await run({ program: "curl", args: ["https://example.com"] })
+    const results = [await run({ program: "curl", args: ["https://example.com"] }), await run({ program: "gh", args: ["--version"] }, "explore")]
 
     // then
-    expect(result.content).toBe("line one\nline two")
-    expect(calls).toEqual([{ command: { program: "curl", args: ["--disable", "https://example.com"] }, cwd: "/work", timeout: 30 }])
+    expect(results.map((result) => result.content)).toEqual(["line one\nline two", "line one\nline two"])
+    expect(calls).toEqual([
+      { command: { program: "curl", args: ["--disable", "https://example.com"] }, cwd: "/work", timeout: 30 },
+      { command: { program: "gh", args: ["--version"] }, cwd: "/work", timeout: 30 },
+    ])
   })
 
-  test("refuses every agent but the librarian and a rejected request, without running anything", async () => {
+  test("refuses every agent but explore and the librarian and a rejected request, without running anything", async () => {
     // given
     const { run, calls } = await broker()
 
     // then
-    await expect(run({ program: "gh", args: ["repo", "view", "a/b"] }, "build")).rejects.toThrow("librarian agent only")
+    await expect(run({ program: "gh", args: ["repo", "view", "a/b"] }, "build")).rejects.toThrow("explore and librarian agents only")
     await expect(run({ program: "gh", args: ["repo", "clone", "a/b"] })).rejects.toThrow("read-only")
     expect(calls).toEqual([])
   })

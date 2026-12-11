@@ -32,6 +32,7 @@ type StorageScanOptions = Parameters<ServerContext["storage"]["scan"]>[0]
 type StorageValue = Parameters<ServerContext["storage"]["set"]>[1]
 type EventOf<Subscribe> = Subscribe extends (...args: never[]) => AsyncIterable<infer E> ? E : never
 export type ServerEvent = EventOf<ServerContext["event"]["subscribe"]>
+export type PermissionEvaluation = Parameters<Parameters<ServerContext["permission"]["hook"]>[1]>[0]
 
 export type FakeServerContext = {
   readonly tool: ServerContext["tool"]
@@ -42,7 +43,7 @@ export type FakeServerContext = {
   readonly command: Pick<ServerContext["command"], "transform" | "reload">
   readonly plugin: ServerContext["plugin"]
   readonly agent: Pick<ServerContext["agent"], "transform">
-  readonly permission: Pick<ServerContext["permission"], "assert">
+  readonly permission: Pick<ServerContext["permission"], "assert" | "hook">
   readonly location: { readonly directory: string }
 }
 
@@ -87,6 +88,8 @@ export interface FakeServerHarness {
   /** Runs every callback registered for the hook; the input object is shared so tests can read mutations. */
   fire<Name extends SessionHookName>(name: Name, input: SessionHookInput<Name>): Promise<void>
   fireTool<Name extends keyof ToolHooks>(name: Name, input: ToolHooks[Name]): Promise<void>
+  /** Runs every `permission.evaluate` hook on a copy of `event`, as opencode does after its own rules, and returns it. */
+  evaluate(event: PermissionEvaluation): Promise<PermissionEvaluation>
   /** Storage content, for assertions. */
   readonly store: Map<string, StorageValue>
   setSession(sessionID: string, session: SessionInfo): void
@@ -236,6 +239,7 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
   }
 
   const registration = { dispose: async () => {} }
+  const evaluateHooks: Array<(input: PermissionEvaluation) => Promise<void> | void> = []
 
   const subscribe = ((subscribeOptions: EventSubscribeOptions) => {
     const queue: Array<{ event: ServerEvent; handled: () => void }> = []
@@ -368,7 +372,13 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
         return registration
       },
     },
-    permission: { assert: async () => {} },
+    permission: {
+      assert: async () => {},
+      hook: async (_name, callback) => {
+        evaluateHooks.push(callback)
+        return registration
+      },
+    },
     location: { directory: options.directory ?? "/test" },
   }
 
@@ -390,6 +400,11 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
     },
     async fireTool(name, input) {
       for (const callback of toolHooks.get(name) ?? []) await callback(input as never)
+    },
+    async evaluate(event) {
+      const input = { ...event }
+      for (const callback of evaluateHooks) await callback(input)
+      return input
     },
     setSession: (sessionID, session) => void sessions.set(sessionID, session),
     setSessionTokens: (sessionID, tokens) =>
