@@ -11,17 +11,20 @@ import { createGoalStore, currentBoot } from "./goal/store.ts"
 import { registerGoalTools } from "./goal/tools.ts"
 import { safeHook } from "./hooks.ts"
 import { REMOTE_RESEARCH, hideRemoteResearch, registerRemoteResearchTool } from "./agents/remote-research.ts"
+import { registerGateReviewerAgent } from "./gate-reviewer/agent.ts"
 import { registerLibrarianAgent } from "./librarian/agent.ts"
 import type { Warn } from "./hooks.ts"
 import { enabledLspTools, postEditDiagnosticsEnabled, registerLspTools, removeDisabledTools } from "./lsp/register.ts"
 import { readSettings } from "./options.ts"
 import { todoRpc } from "./rpc.ts"
 import type { TodoSnapshot } from "./rpc.ts"
+import { registerBundledSkills } from "./skills/register.ts"
 import { registerTodoCommand } from "./todo/command.ts"
 import { createFirstTurnReminder } from "./todo/first-turn.ts"
 import { createTodoReader } from "./todo/reader.ts"
 import { addTaskSection } from "./todo/system.ts"
 import { registerTodoTool } from "./todo/tool.ts"
+import { createUltraworkMarker, injectUltrawork } from "./ultrawork/inject.ts"
 
 const warn: Warn = (error) => console.warn("opencode-omo-plugin: hook or notification failed", error)
 const clock = {
@@ -41,6 +44,7 @@ type TodoContext = Omit<Parameters<typeof createTodoReader>[0], "session"> & Pic
   readonly command: Pick<Plugin.Context["command"], "transform">
 }
 type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick<Plugin.Context, "options">> & {
+  readonly skill: Pick<Plugin.Context["skill"], "transform">
   readonly agent: Pick<Plugin.Context["agent"], "transform">
   readonly permission: Pick<Plugin.Context["permission"], "assert" | "hook">
   readonly location: { readonly directory: string }
@@ -110,6 +114,12 @@ export async function setupPlugin(ctx: PluginContext, options: Options = { boot:
     ...(research ? [REMOTE_RESEARCH] : []),
   ])
   await registerLibrarianAgent(ctx, lspNames, research)
+  await registerGateReviewerAgent(ctx, lspNames)
+  await registerBundledSkills(ctx.skill)
+  if (settings.ultrawork) {
+    await ctx.session.hook("prompt", safeHook(options.warn, createUltraworkMarker(ctx.session)))
+    await ctx.session.hook("context", safeHook(options.warn, injectUltrawork))
+  }
   if (research) {
     await registerRemoteResearchTool(ctx.tool, ctx.location.directory)
     await hideRemoteResearch(ctx.agent)

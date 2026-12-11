@@ -11,6 +11,8 @@ type ToolInfo = ReturnType<ToolEditor["list"]>[number]
 type CommandEditor = Parameters<Parameters<ServerContext["command"]["transform"]>[0]>[0]
 type CommandDefinition = Parameters<CommandEditor["add"]>[0]
 type AgentEditor = Parameters<Parameters<ServerContext["agent"]["transform"]>[0]>[0]
+type SkillEditor = Parameters<Parameters<ServerContext["skill"]["transform"]>[0]>[0]
+export type SkillInfo = Parameters<SkillEditor["add"]>[0]
 export type AgentInfo = NonNullable<ReturnType<AgentEditor["get"]>>
 
 declare const sessionHook: ServerContext["session"]["hook"]
@@ -43,6 +45,7 @@ export type FakeServerContext = {
   readonly command: Pick<ServerContext["command"], "transform" | "reload">
   readonly plugin: ServerContext["plugin"]
   readonly agent: Pick<ServerContext["agent"], "transform">
+  readonly skill: Pick<ServerContext["skill"], "transform">
   readonly permission: Pick<ServerContext["permission"], "assert" | "hook">
   readonly location: { readonly directory: string }
 }
@@ -84,6 +87,8 @@ export interface FakeServerHarness {
   commands(): readonly CommandDefinition[]
   /** Agents after every `agent.transform`; starts with opencode 2.5.1's built-in explore agent. */
   agents(): ReadonlyMap<string, AgentInfo>
+  /** Skills added through `skill.transform`, in registration order. */
+  skills(): readonly SkillInfo[]
   hooks(name: SessionHookName): number
   /** Runs every callback registered for the hook; the input object is shared so tests can read mutations. */
   fire<Name extends SessionHookName>(name: Name, input: SessionHookInput<Name>): Promise<void>
@@ -238,6 +243,15 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
     remove: (id) => void agents.delete(id),
   }
 
+  const skills = new Map<string, SkillInfo>()
+  const skillEditor = {
+    list: () => [...skills.values()],
+    get: (id: string) => skills.get(id),
+    add: (skill: SkillInfo) => void skills.set(skill.id, skill),
+    update: () => {},
+    remove: (id: string) => void skills.delete(id),
+  } as unknown as SkillEditor
+
   const registration = { dispose: async () => {} }
   const evaluateHooks: Array<(input: PermissionEvaluation) => Promise<void> | void> = []
 
@@ -372,6 +386,12 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
         return registration
       },
     },
+    skill: {
+      transform: async (callback) => {
+        callback(skillEditor)
+        return registration
+      },
+    },
     permission: {
       assert: async () => {},
       hook: async (_name, callback) => {
@@ -393,6 +413,7 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
     rpcEmits,
     tools: () => [...tools.values()],
     agents: () => agents,
+    skills: () => [...skills.values()],
     commands: () => commands,
     hooks: (name) => hooks.get(name)?.length ?? 0,
     async fire(name, input) {

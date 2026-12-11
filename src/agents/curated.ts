@@ -10,6 +10,8 @@ export type CuratedAgent = {
   readonly tools: readonly string[]
   /** true이면 이미 있는 에이전트만 바꾼다. 다른 플러그인이 지운 내장 에이전트는 다시 만들지 않는다. */
   readonly existingOnly?: boolean
+  /** false이면 거부 메시지가 읽기 전용이라고 말하지 않는다. 쓰기 도구를 목록에 둔 에이전트(gate-reviewer)용이다. 기본 true. */
+  readonly readOnly?: boolean
   /** 권한 외의 필드(이름, 설명, 프롬프트, mode)를 설정한다. */
   readonly configure: (item: AgentItem) => void
 }
@@ -51,6 +53,8 @@ export async function registerCuratedAgent(
   await ctx.permission.hook("evaluate", (event) => {
     if (event.agent !== spec.id || event.effect === "deny" || permitted.has(event.action)) return
     event.effect = "deny"
-    event.message = `The ${spec.id} agent is read-only and cannot use ${event.action}.`
+    event.message = spec.readOnly === false
+      ? `The ${spec.id} agent cannot use ${event.action}.`
+      : `The ${spec.id} agent is read-only and cannot use ${event.action}.`
   })
 }
