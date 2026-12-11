@@ -133,4 +133,4 @@
 | 훅 | notepad(작업 메모 파일 규약) | `omoa:packages/omo-senpi/src/components/ultrawork/` | 미정 | — | — | ultrawork 지시문의 일부 |
 | 도구 | team (`team_create` 등) | `omoa:packages/senpi-task/src/tools/team/` | 미정 | — | — | |
 | 옵션 | category 라우팅 | `omoa:packages/senpi-task/src/tools/task/` | 미정 | — | — | 작업 종류별 모델 선택 |
-| 도구 | `eval` | `senpi:packages/senpi-codemode/src/` | 미정 | — | — | opencode에는 자체 Code Mode가 있음 |
+| 도구 | `eval` | `senpi:packages/senpi-codemode/src/` | 미정 | — | — | opencode에는 자체 Code Mode가 있음. README의 Install 절은 opencode 실험 플래그 `full_codemode`·`codemode_repl`을 켜도록 권장함 |

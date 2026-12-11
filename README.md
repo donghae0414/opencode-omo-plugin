@@ -35,7 +35,7 @@ Add one entry to `opencode.json`. It loads both the server part and the TUI part
 
 opencode stays on the commit it installed for a given spec. To pin a version or to upgrade, put a commit SHA or tag after `#`.
 
-Two more settings are recommended:
+Three more settings are recommended:
 
 - Add `"-opencode.sidebar.todo"` to `plugins` in `~/.config/opencode/cli.json` (the same config directory as `opencode.json`):
 
@@ -47,6 +47,20 @@ Two more settings are recommended:
 
   opencode's built-in todo sidebar only shows the last built-in `todowrite` list and ignores `todo`.
 - Keep opencode's `todo` experimental flag off (`OPENCODE_FLAGS=todo` or `experimental.todo`). With it on, the built-in `todowrite` shows up beside `todo`.
+- Turn on opencode's experimental flags `full_codemode` and `codemode_repl` in `opencode.json`:
+
+  ```json
+  {
+    "experimental": { "full_codemode": true, "codemode_repl": true }
+  }
+  ```
+
+  Or set them in the environment: `OPENCODE_FLAGS=full_codemode,codemode_repl`. `OPENCODE_FLAGS` wins over the config file, and a `-` before a name turns that flag off (`OPENCODE_FLAGS=-codemode_repl`). In opencode release builds both flags are off until you turn them on. The plugin cannot turn them on for you, because an opencode plugin cannot change the config.
+
+  - `full_codemode` turns on opencode's full Code Mode, which is still work in progress. The agent then works through the `execute` tool: it runs a script, and the script calls the other tools.
+  - `codemode_repl` keeps the top-level declarations of an `execute` script for the next `execute` calls in the same session. A value that one call sets is still there in the next call. It needs `full_codemode`.
+
+  senpi agents also work in a code kernel that keeps its state between calls, so these flags make opencode work more like senpi.
 
 **Options.** Use the object form of the entry to set options:
 
