@@ -261,6 +261,21 @@ The directive names opencode's tools (`subagent`, `cancel`, `question`, shell `b
 
 The `gate-reviewer` subagent is the reviewer that the directive's verification gate starts. It can read files, also outside the session directory (for example the notepad in the temporary directory), run commands and write its report to `.omo/evidence/<goal>-gate-review.md`. It cannot use other tools, also when your configuration allows them. It runs on the model of the agent that starts it. To run it on a stronger model, set `agents.gate-reviewer.model` in the opencode config.
 
+## Comment checker
+
+After opencode's `write`, `edit` or `patch` tool succeeds, the plugin checks each edited file with the [comment-checker](https://github.com/code-yeongyu/go-claude-code-comment-checker) binary, as omo does. When the checker finds comments that are not necessary, the plugin appends its warning to the tool result as a separate text block for each file, which starts with `comment-checker found issues in <file>:`. In Code Mode, a string result gets each warning after a blank line. The edit itself is not blocked, and no model is used. A file is reported at most once per assistant message. For a patch, each added, updated or moved file is checked; deleted files are not.
+
+The plugin finds the binary in this order:
+
+1. `OMO_COMMENT_CHECKER_BIN`, if it is an absolute path to an existing file.
+2. The `@code-yeongyu/comment-checker` dependency (version 0.8.2). Its platform package (`@code-yeongyu/comment-checker-<os>-<cpu>`) is an optional dependency that contains the native binary.
+3. `comment-checker` on `PATH`.
+4. omo's shared cache: `~/.cache/oh-my-opencode/bin/comment-checker` (`$XDG_CACHE_HOME` when set, `%LOCALAPPDATA%\oh-my-opencode\bin` on Windows). The plugin uses it only when the `comment-checker.version` file next to it contains `0.8.0`, the version that omo writes.
+
+The plugin never downloads the binary. If no binary is found, or the binary cannot start, the plugin writes one line to the opencode log and stops checking until the plugin reloads. Edits continue normally.
+
+For a closed network, see [docs/comment-checker-closed-network.md](docs/comment-checker-closed-network.md) (Korean).
+
 ## Limitations
 
 - A server stop between a revert being staged and the plugin handling its outcome may leave the list as it was before the revert.
@@ -269,7 +284,7 @@ The `gate-reviewer` subagent is the reviewer that the directive's verification g
 - There's no desktop or web GUI panel; desktop, web and headless users still get continuations and reminders, but no toasts (including `/todo` output).
 - Subagents get the `todo` tool and its prompt section too.
 - `disabled_tools` removes tools registered before this plugin's own transform runs: opencode's built-in tools and this plugin's. Tools added later (such as MCP tools) are not removed, and the explore prompt is only rewritten for `lsp_*` names and `ast_grep_search`.
-- Post-edit diagnostics only follow opencode's `write`, `edit` and `patch` tools; files changed by a shell command are not checked.
+- Post-edit diagnostics and the comment checker only follow opencode's `write`, `edit` and `patch` tools; files changed by a shell command are not checked.
 
 ## Development
 
@@ -290,4 +305,4 @@ The plugin keeps each state for the same time that omo keeps it:
 
 ## License
 
-MIT, except the files that start with `SPDX-License-Identifier: LicenseRef-SUL-1.0`: `src/explore/prompt.ts` and `src/librarian/prompt.ts` (senpi's explore and librarian prompts) the ported ast-grep tools in `src/ast-grep/` (all but `binary.ts` and `register.ts`), the ultrawork files `src/ultrawork/classify.ts`, `src/ultrawork/directive.ts` and the `ultrawork` skill `skills/ultrawork/`, the gate-reviewer prompt `src/gate-reviewer/prompt.ts`, and the draft skills `skills/ulw-loop/` and `skills/ulw-execute/` are under the Sustainable Use License 1.0 ([LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md)), which allows free non-commercial and internal use. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.
+MIT, except the files that start with `SPDX-License-Identifier: LicenseRef-SUL-1.0`: `src/explore/prompt.ts` and `src/librarian/prompt.ts` (senpi's explore and librarian prompts) the ported ast-grep tools in `src/ast-grep/` (all but `binary.ts` and `register.ts`), the ultrawork files `src/ultrawork/classify.ts`, `src/ultrawork/directive.ts` and the `ultrawork` skill `skills/ultrawork/`, the gate-reviewer prompt `src/gate-reviewer/prompt.ts`, the comment checker `src/comment-checker/`, and the draft skills `skills/ulw-loop/` and `skills/ulw-execute/` are under the Sustainable Use License 1.0 ([LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md)), which allows free non-commercial and internal use. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.
