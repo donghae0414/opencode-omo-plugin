@@ -13,6 +13,7 @@
 | `prompt.ts` `TODO_TOOL_DESCRIPTION` | `src/todo/prompt.ts` | match | 원문 그대로이다. `test/fixtures/senpi-prompts.json`에 배포본 사본이 있다. |
 | `prompt.ts` `TASK_MANAGEMENT_SECTION`(기본 "diet" 섹션) | `src/todo/prompt.ts`, `src/todo/system.ts` | match | 도구 목록에 `todo`가 있는 모든 요청의 시스템 프롬프트에 추가한다. |
 | `prompt.ts` `FULL_TASK_MANAGEMENT_SECTION`, `presetOwnsTodoRules` | 없음 | skipped | 둘 다 senpi 프롬프트 프리셋에 의존한다. opencode에는 프리셋이 없다. 그래서 기본 섹션을 적용한다. |
+| `prompt-preset/contract.ts` `presetFirstTurnPlanDefault`(`PLAN_AFTER_READING_PRESETS`: gpt-6.2, gpt-6-astra, gpt-5.6, gpt-5.5, gpt-5.4, gpt-5.3-codex, gpt-5.2, gpt-5, deepseek-v4-1-flash에서 첫 턴 리마인더를 기본으로 끔) | 없음 | skipped | senpi 프롬프트 프리셋에 의존한다. opencode에는 프리셋이 없다. 그래서 모든 모델에서 첫 턴 리마인더를 켠다. |
 | `tools/todo.ts` 매개변수 스키마와 필드 설명 | `src/todo/prompt.ts` | match | JSON Schema의 필드와 문구가 같다. `op`는 선택 필드로 둔다. 그래서 `op`가 없는 호출도 추론할 수 있다. |
 | `tools/todo.ts` 프롬프트 스니펫과 가이드라인 | `src/todo/prompt.ts`, `src/todo/system.ts` | adapted | opencode에는 도구별 가이드라인 슬롯이 없다. 그래서 가이드라인은 `## todo` 아래의 섹션 뒤에 둔다. |
 | `normalize.ts` `prepareTodoArguments`(스키마 검증 전) | `src/todo/tool.ts`, `src/todo/normalize.ts` | adapted | 도구 `execute.before` 훅에서 실행한다. opencode는 입력을 검증하기 전에 이 훅을 실행한다. |
