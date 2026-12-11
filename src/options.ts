@@ -5,6 +5,8 @@ export type Settings = {
   readonly disabledTools: ReadonlySet<string>
   /** false이면 ultrawork 키워드가 지시문을 넣지 않는다. */
   readonly ultrawork: boolean
+  /** false이면 todo fan-out 리마인더만 끈다. omo의 `omo-senpi-todo-fanout-reminder-disabled` 플래그와 같다. */
+  readonly todoFanoutReminder: boolean
 }
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -30,7 +32,7 @@ function readUltrawork(detector: unknown, report: (problem: string) => void): bo
 }
 
 /**
- * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
+ * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`, `todo_fanout_reminder`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
  */
 export function readSettings(options: PluginOptions | undefined, report: (problem: string) => void): Settings {
   const lsp = options?.lsp
@@ -50,9 +52,12 @@ export function readSettings(options: PluginOptions | undefined, report: (proble
     if (Array.isArray(disabled) && disabled.every((name) => typeof name === "string")) disabledTools = disabled
     else report('option "disabled_tools" must be an array of tool names')
   }
+  const fanout = options?.todo_fanout_reminder
+  if (fanout !== undefined && typeof fanout !== "boolean") report('option "todo_fanout_reminder" must be true or false')
   return {
     lsp: { enabled, diagnostics },
     disabledTools: new Set(disabledTools),
     ultrawork: readUltrawork(options?.keyword_detector, report),
+    todoFanoutReminder: fanout !== false,
   }
 }

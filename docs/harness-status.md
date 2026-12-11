@@ -20,10 +20,10 @@
 
 | 상태 | 개수 |
 |---|---|
-| 완료 | 59 |
+| 완료 | 61 |
 | 진행 중 | 2 |
 | 예정 | 3 |
-| 미정 | 53 |
+| 미정 | 52 |
 | 제외 | 9 |
 
 ## todo
@@ -33,7 +33,7 @@
 | 도구 | `todo` | `builtin/todotools/tools/todo.ts`, `builtin/todotools/todo-operations.ts` | 완료 | #1 | `src/todo/tool.ts`, `src/todo/operations.ts`, `src/todo/rendering.ts` | 단계별 목록, `Ask:`/`Now:`/`Next:` 머리말 |
 | 훅 | `tool.execute.before`: todo 인자 정규화 | `builtin/todotools/normalize.ts` | 완료 | #1 | `src/todo/tool.ts`, `src/todo/normalize.ts`, `src/todo/fuzzy.ts` | op 추론, 별칭, 근사 일치 |
 | 훅 | `session.context`·`generate`·`compaction`: 작업 관리 섹션 주입 | `builtin/todotools/prompt.ts` | 완료 | #1 | `src/todo/system.ts`, `src/todo/prompt.ts` | 도구 목록에 `todo`가 있는 요청마다 |
-| 훅 | `session.context`: 첫 턴 계획 리마인더 | `builtin/todotools/first-turn.ts` | 완료 | #1 | `src/todo/first-turn.ts` | 질문·감탄문에는 붙지 않음 |
+| 훅 | `session.context`: 첫 턴 계획 리마인더 | `builtin/todotools/first-turn.ts` | 완료 | #1 | `src/todo/first-turn.ts` | 질문·감탄문에는 붙지 않음. 무장 결정은 `ctx.storage`에 두어 서버 재시작 뒤에도 유지함(#12) |
 | 훅 | `session.fork`: 포크 시 목록 복사 | `builtin/todotools/todo-storage.ts` | 완료 | #1 | `src/todo/reader.ts` | 되돌리기·압축도 같은 저장 방식으로 처리 |
 | 명령 | `/todo` (view, append, start, done, drop, rm) | `builtin/todotools/commands.ts` | 완료 | #1 | `src/todo/command.ts`, `src/todo/markdown.ts` | 결과는 TUI 토스트 |
 | TUI | 사이드바 Todo 블록 | `builtin/todotools/todo-widget.ts` | 완료 | #1 | `src/tui/sidebar.tsx`, `src/tui/rows.ts` | 활성 단계와 그 작업 |
@@ -150,7 +150,8 @@ omo ulw 개발 세션에서 동작하는 omo-senpi 컴포넌트 중 위 표에 �
 
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | opencode 대체 | 추천 | 비고 |
 |---|---|---|---|---|---|---|---|---|
-| 훅 | todo fan-out 리마인더 | `components/todo-fanout-reminder/` | 미정 | — | — | 없음: `opencode:packages/core/src/tool/plugin/todo.ts`는 목록만 관리함 | 이식: 작은 리마인더 하나이고 이미 있는 todo 훅과 ultrawork 훅(예정)에 붙음 | ultrawork가 켜진 세션에서 첫 todo 목록 뒤에 위임 판단을 요구함 |
+| 훅 | todo fan-out 리마인더 | `components/todo-fanout-reminder/` | 완료 | #12 | `src/todo/fanout-reminder.ts`, `src/ultrawork/directive.ts`, `src/ultrawork/inject.ts` | 없음: `opencode:packages/core/src/tool/plugin/todo.ts`는 목록만 관리함 | 이식: 작은 리마인더 하나이고 이미 있는 todo 훅과 ultrawork 훅에 붙음 | ultrawork가 켜진 세션에서 처음 작업을 추가한 todo 결과(`init`·`append`)에 위임 판단 리마인더를 별도 text 블록으로 붙임. tool `execute.after` 훅이 저장하는 결과를 바꿈. "이미 줬음" 기록은 메모리 Set이고 압축이 끝나거나 세션을 지우면 지움. 붙일 때 서버 로그에 한 줄을 남김. senpi-parity 참고 |
+| 옵션 | `omo-senpi-todo-fanout-reminder-disabled` | `components/todo-fanout-reminder/` | 완료 | #12 | `src/options.ts`, `src/server.ts` | 없음: opencode에는 senpi 플래그가 없음 | 이식: 리마인더만 끄는 스위치 | 플러그인 옵션 `todo_fanout_reminder: false`. ultrawork 키워드는 그대로 둠. README 옵션 표 참고 |
 | 훅 | 스킬 포인터(입력 키워드로 스킬 안내) | `components/skill-pointers/` | 미정 | — | — | 없음: `opencode:packages/core/src/tool/plugin/skill.ts`는 모델이 설명을 보고 부름. 입력 키워드 감지는 없음 | 보류: 가리킬 번들 스킬을 먼저 정해야 함 | `mass ulw`, `ulw-research` 등 |
 | 명령 | `/<스킬>`을 `/skill:<스킬>`로 바꿈 | `components/skill-commands/` | 미정 | — | — | 일부만: `opencode:packages/tui/src/component/dialog-skill.tsx`(스킬 선택 창), `opencode:packages/core/src/session/command.ts`(프롬프트 `skills` 입력) | 제외: opencode의 스킬 선택 기능으로 충분함 | |
 | 옵션 | 번들 스킬 제공과 `disabled_skills` | `components/bundled-skills/` | 미정 | — | — | 일부만: `opencode:packages/core/src/skill/discovery.ts`가 스킬 디렉터리를 찾음. 끄기 목록은 없음 | 이식: 번들 스킬을 하나라도 옮기면 이 경로가 필요함 | `resources_discover`로 스킬 경로를 추가함. #11은 `skill.transform`으로 스킬 3개를 실음(`src/skills/register.ts`). `disabled_skills`는 아직 없음 |

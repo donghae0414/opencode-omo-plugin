@@ -14,20 +14,22 @@ import { safeHook } from "./hooks.ts"
 import { REMOTE_RESEARCH, hideRemoteResearch, registerRemoteResearchTool } from "./agents/remote-research.ts"
 import { registerGateReviewerAgent } from "./gate-reviewer/agent.ts"
 import { registerLibrarianAgent } from "./librarian/agent.ts"
-import type { Warn } from "./hooks.ts"
+import type { Log, Warn } from "./hooks.ts"
 import { enabledLspTools, postEditDiagnosticsEnabled, registerLspTools, removeDisabledTools } from "./lsp/register.ts"
 import { readSettings } from "./options.ts"
 import { todoRpc } from "./rpc.ts"
 import type { TodoSnapshot } from "./rpc.ts"
 import { registerBundledSkills } from "./skills/register.ts"
 import { registerTodoCommand } from "./todo/command.ts"
-import { createFirstTurnReminder } from "./todo/first-turn.ts"
+import { registerTodoFanoutReminder } from "./todo/fanout-reminder.ts"
+import { registerFirstTurnReminder } from "./todo/first-turn.ts"
 import { createTodoReader } from "./todo/reader.ts"
 import { addTaskSection } from "./todo/system.ts"
 import { registerTodoTool } from "./todo/tool.ts"
 import { createUltraworkMarker, injectUltrawork } from "./ultrawork/inject.ts"
 
 const warn: Warn = (error) => console.warn("opencode-omo-plugin: hook or notification failed", error)
+const log: Log = (message) => console.info(`opencode-omo-plugin: ${message}`)
 const clock = {
   now: Date.now,
   setTimeout: (fn: () => void, ms: number) => +setTimeout(fn, ms),
@@ -71,7 +73,7 @@ export async function setupTodo(ctx: TodoContext, options: SetupOptions = { boot
   await registerTodoCommand(ctx.command, { reader, session: ctx.session, notify, changed })
   const add = safeHook(options.warn, addTaskSection)
   await ctx.session.hook("context", add)
-  await ctx.session.hook("context", safeHook(options.warn, createFirstTurnReminder(ctx.session)))
+  await registerFirstTurnReminder(ctx, options.warn)
   await ctx.session.hook("generate", add)
   await ctx.session.hook("compaction", add)
   /** Publishes the session's current snapshot, e.g. after its goal changed. */
@@ -79,7 +81,7 @@ export async function setupTodo(ctx: TodoContext, options: SetupOptions = { boot
   return { reader, rpc, announce, notify }
 }
 
-export async function setupPlugin(ctx: PluginContext, options: Options = { boot: currentBoot(), warn, clock }) {
+export async function setupPlugin(ctx: PluginContext, options: Options & { readonly log?: Log } = { boot: currentBoot(), warn, clock }) {
   const builtin = createBuiltinGoalDetector(ctx.plugin, options.warn)
   const stored = createGoalStore({ storage: ctx.storage, session: ctx.session, now: options.clock.now })
   const compatChanged = await registerCompatGoalRpc(ctx.rpc, stored, options.warn)
@@ -123,6 +125,7 @@ export async function setupPlugin(ctx: PluginContext, options: Options = { boot:
   if (settings.ultrawork) {
     await ctx.session.hook("prompt", safeHook(options.warn, createUltraworkMarker(ctx.session)))
     await ctx.session.hook("context", safeHook(options.warn, injectUltrawork))
+    if (settings.todoFanoutReminder) await registerTodoFanoutReminder(ctx, { warn: options.warn, log: options.log ?? log })
   }
   if (research) {
     await registerRemoteResearchTool(ctx.tool, ctx.location.directory)

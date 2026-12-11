@@ -13,6 +13,7 @@
 | `prompt.ts` `TODO_TOOL_DESCRIPTION` | `src/todo/prompt.ts` | match | 원문 그대로이다. `test/fixtures/senpi-prompts.json`에 배포본 사본이 있다. |
 | `prompt.ts` `TASK_MANAGEMENT_SECTION`(기본 "diet" 섹션) | `src/todo/prompt.ts`, `src/todo/system.ts` | match | 도구 목록에 `todo`가 있는 모든 요청의 시스템 프롬프트에 추가한다. |
 | `prompt.ts` `FULL_TASK_MANAGEMENT_SECTION`, `presetOwnsTodoRules` | 없음 | skipped | 둘 다 senpi 프롬프트 프리셋에 의존한다. opencode에는 프리셋이 없다. 그래서 기본 섹션을 적용한다. |
+| `prompt-preset/contract.ts` `presetFirstTurnPlanDefault`(`PLAN_AFTER_READING_PRESETS`: gpt-6.2, gpt-6-astra, gpt-5.6, gpt-5.5, gpt-5.4, gpt-5.3-codex, gpt-5.2, gpt-5, deepseek-v4-1-flash에서 첫 턴 리마인더를 기본으로 끔) | 없음 | skipped | senpi 프롬프트 프리셋에 의존한다. opencode에는 프리셋이 없다. 그래서 모든 모델에서 첫 턴 리마인더를 켠다. |
 | `tools/todo.ts` 매개변수 스키마와 필드 설명 | `src/todo/prompt.ts` | match | JSON Schema의 필드와 문구가 같다. `op`는 선택 필드로 둔다. 그래서 `op`가 없는 호출도 추론할 수 있다. |
 | `tools/todo.ts` 프롬프트 스니펫과 가이드라인 | `src/todo/prompt.ts`, `src/todo/system.ts` | adapted | opencode에는 도구별 가이드라인 슬롯이 없다. 그래서 가이드라인은 `## todo` 아래의 섹션 뒤에 둔다. |
 | `normalize.ts` `prepareTodoArguments`(스키마 검증 전) | `src/todo/tool.ts`, `src/todo/normalize.ts` | adapted | 도구 `execute.before` 훅에서 실행한다. opencode는 입력을 검증하기 전에 이 훅을 실행한다. |
@@ -25,7 +26,7 @@
 | `todo-ask.ts` `captureListAsk` | `src/todo/ask.ts` | adapted | opencode 사용자 메시지를 읽는다. 첫 목록은 첫 요청에 연결한다. 이후 목록은 가장 새 요청에 연결한다. 목록은 플러그인 저장소에 있다. 그래서 압축 후 복원 요청은 필요 없다. |
 | `todo-storage.ts`(브랜치 엔트리) | `src/todo/reader.ts` | adapted | 목록은 assistant 메시지마다 플러그인 저장소에 저장한다. 그래서 되돌리기, 포크, 압축 후에도 목록이 일관된다. |
 | `first-turn.ts` `FIRST_TURN_REMINDER` | `src/todo/first-turn.ts` | match | 원문 그대로이다. |
-| `first-turn.ts` 게이트(첫 입력 요청, 질문·감탄문이 아님, 합성 입력 뒤가 아님) | `src/todo/first-turn.ts` | adapted | `context` 훅이 세션의 모든 요청에서 첫 요청 바로 뒤에 리마인더를 둔다. 이것은 senpi에서 저장된 리마인더가 기록에 남는 방식과 같다. |
+| `first-turn.ts` 게이트(첫 입력 요청, 질문·감탄문이 아님, 합성 입력 뒤가 아님) | `src/todo/first-turn.ts` | adapted | `context` 훅이 세션의 모든 요청에서 첫 요청 바로 뒤에 리마인더를 둔다. 이것은 senpi에서 저장된 리마인더가 기록에 남는 방식과 같다. 무장 결정은 `ctx.storage`의 `first-turn:<sessionID>`에 둔다. 그래서 senpi처럼 서버를 다시 시작해도 리마인더가 남는다(E2E E28). 세션을 지우면 키도 지운다. |
 | `first-turn.ts` 강제 `tool_choice` | 없음 | skipped | opencode 2.5.1 요청 옵션에는 tool choice가 없다. 그래서 리마인더만 모델을 유도한다. |
 | `todo.firstTurnPlan` 설정, print/json 모드 게이트 | 없음 | skipped | opencode에는 이것을 위한 플러그인 설정과 실행 모드 신호가 없다. |
 | `commands.ts` `/todo` view, append, start, done, drop, rm, help | `src/todo/command.ts` | adapted | 출력은 TUI 토스트이다. 사용자가 목록을 편집하면 senpi의 숨은 모델 안내를 합성 메시지로 남긴다. 이 메시지는 다음 턴까지 기다린다. |
@@ -172,7 +173,7 @@ oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/omo-senpi/skills/ultrawor
 | `classify-input.ts` 키워드 패턴, `strip-quoted-regions.ts`(따옴표, 코드, 인용, URL, 전달 머리말, 부정, 금지 목록 가리기) | `src/ultrawork/classify.ts` | match | 패턴과 가리기 규칙이 같다. |
 | 지시문 블록 쌍(`<ultrawork-mode>`...`</ultrawork-mode>`)을 붙여 넣은 입력 | `src/ultrawork/classify.ts`, `src/ultrawork/inject.ts` | match | 지시문을 넣지 않고, 이 세션은 지시문을 받은 것으로 센다. |
 | `/skill:ultrawork` 경로(`skill_expansion`): 스킬 본문이 이미 지시문이므로 넣지 않고 지시문을 받은 것으로 셈 | `src/ultrawork/inject.ts` | adapted | opencode에는 `/skill:` 입력 문법이 없다. skill 도구 결과와 사용자가 첨부한 스킬은 스킬 본문을 그대로 담는다. 그래서 아래 행의 전체 본문 검사가 이 경우를 처리한다. 그 메시지 자체의 키워드에는 아무것도 넣지 않고, 뒤의 키워드는 리마인더를 받는다. E2E E23으로 확인한다. |
-| `context` 훅 `selectDirectiveText`: 기록의 텍스트에 전체 지시문 본문이 있으면 무장(`markArmed`) | `src/ultrawork/inject.ts` | match | 메시지 텍스트나 도구 결과에 전체 본문(`ULTRAWORK_DIRECTIVE.trim()`)이 있을 때만 지시문을 받은 것으로 센다. `<skill_content name="ultrawork">` 태그를 언급만 한 텍스트는 세지 않는다. 키워드 없이 붙여 넣은 전체 본문도 센다. 그래서 뒤의 키워드는 리마인더만 받는다. senpi도 도구 결과(`toolResult` 메시지의 text 블록)를 본다. 이 플러그인도 `tool-result` 파트를 본다. |
+| `context` 훅 `selectDirectiveText`: 기록의 텍스트에 전체 지시문 본문이 있으면 무장(`markArmed`) | `src/ultrawork/inject.ts` | match | 메시지 텍스트나 도구 결과에 전체 본문(`ULTRAWORK_DIRECTIVE.trim()`)이 있을 때만 지시문을 받은 것으로 센다. `<skill_content name="ultrawork">` 태그를 언급만 한 텍스트는 세지 않는다. 키워드 없이 붙여 넣은 전체 본문도 센다. 그래서 뒤의 키워드는 리마인더만 받는다. senpi는 모든 context 메시지(assistant 메시지와 `toolResult` 메시지 포함)의 text 블록만 본다. 이 플러그인도 모든 요청 메시지의 text 파트와 `tool-result` 파트의 text 블록(`text`·`error` 결과의 문자열, `content` 결과의 text 블록)만 본다. 도구 호출 인자, reasoning, `json` 결과(구조화한 값)는 보지 않는다. |
 | `/skill:<다른 스킬> ulw`(`skill_args`) | `src/ultrawork/inject.ts` | adapted | opencode에는 `/skill:` 입력 문법이 없다. 다른 스킬을 첨부한 프롬프트의 키워드는 일반 키워드와 같이 지시문을 받는다. |
 | 입력 출처 `extension`, 귀속 `agent` 억제 | `src/ultrawork/inject.ts` | adapted | opencode의 `prompt` 훅은 사용자 프롬프트와 서브에이전트 프롬프트에서 실행되고 합성 메시지(goal 계속 진행, 백그라운드 결과)에서는 실행되지 않는다. 서브에이전트 프롬프트는 자식 세션(`parentID`가 있는 세션)이어서 표시하지 않는다. E2E E21로 확인한다. |
 | 숨은 custom 메시지(`sendMessage`, `display: false`) | `src/ultrawork/inject.ts` | adapted | `prompt` 훅이 사용자 메시지 메타데이터에 표시를 남긴다. opencode는 그 메타데이터를 저장한다. `context` 훅이 요청마다 표시된 메시지 바로 앞에 숨은 사용자 메시지를 넣는다. senpi의 유휴 프롬프트 경로처럼 지시문은 사용자 메시지 앞에 온다. 지시문은 세션 기록에 저장되지 않는다. |
@@ -184,6 +185,34 @@ oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/omo-senpi/skills/ultrawor
 | `embed-directive.mjs` 빌드 시 검사(`<ultrawork-mode>` 블록 하나, 금지 토큰, `--check` 표류 검사) | `src/ultrawork/directive.ts`, `test/ultrawork/ultrawork.test.ts`, `package.json` | adapted | 빌드 시 검사 -> 단위 테스트 + `prepublishOnly`. 이 플러그인에는 빌드 단계가 없다. 그래서 실행 시 `skills/ultrawork/SKILL.md`를 읽고, 생성 파일이 없으므로 `--check`도 없다. 단위 테스트가 블록 하나와 같은 금지 토큰 목록(`multi_agent`, `spawn_agent`, `update_plan`, `wait_agent`, `fork_context`, `fork_turns`, `codex`, `wait_for`)을 확인한다. `prepublishOnly`가 배포 전에 typecheck와 테스트를 실행한다. 그래서 검사에 실패한 지시문은 배포되지 않는다. |
 | `omo-senpi-ultrawork-disabled` 플래그, omo.jsonc `keyword_detector` | `src/options.ts`, `src/server.ts` | adapted | 플러그인 옵션 `keyword_detector`가 같은 키(`disabled_keywords`, `enabled_expansions`)를 읽는다. 꺼져 있으면 훅을 등록하지 않는다. |
 | 실제 실행 | `qa/scenarios/e20.ts`, `qa/scenarios/e21.ts`, `qa/scenarios/e23.ts`, `qa/probe/index.ts` | adapted | E20: 첫 키워드 바로 앞의 지시문(gpt 모델도 같은 지시문), `ULTRAWORK MODE ENABLED!`로 시작하는 응답, 따옴표·부정 언급 무시, 두 번째 키워드의 리마인더, 압축 뒤 전체 지시문. E21: 자식 세션 무시. E23: skill 도구로 ultrawork 스킬을 불러온 뒤의 키워드는 리마인더만 받고, 스킬을 첨부한 키워드 메시지는 아무것도 받지 않음. 프로브 플러그인이 모든 플러그인 뒤의 요청 메시지를 기록한다. |
+
+## Todo fan-out 리마인더
+
+oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/omo-senpi/src/components/todo-fanout-reminder/`(`index.ts`, `reminder.ts`)와 비교한다.
+
+### 리마인더 줄
+
+텍스트는 `src/ultrawork/directive.ts`의 `TODO_FANOUT_REMINDER`이다. 아래 줄을 빼고 원문 그대로이다.
+
+| 줄 | 원문 | 이 플러그인 | 상태 | 이유 |
+|---|---|---|---|---|
+| 3번 항목 | `3. TELL the user the decision either way: which parts route to which categories and why fan-out pays off, or why you are working directly.` | `3. TELL the user the decision either way: which parts route to which `subagent` agents and why fan-out pays off, or why you are working directly.` | adapted | category 라우팅이 없다. Ultrawork 절의 task -> `subagent` 대응을 따른다. 두 번째 문장은 원문 그대로이다. category 라우팅을 정하면 원문을 되돌린다. |
+
+### 동작
+
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| `tool_result` 훅이 todo 결과의 content 끝에 별도 text 블록을 붙임 | `src/todo/fanout-reminder.ts`, `src/server.ts` | match | tool `execute.after` 훅이 성공한 todo 결과의 content를 "원래 블록 + 별도 `text` 블록 하나"로 바꾼다. 문자열 결과는 opencode가 저장할 때와 같이(`normalizeContent`) text 블록 하나로 바꾼다. 그래서 원래 텍스트는 바이트 단위로 같다. content가 없는 결과는 opencode처럼 `output`을 문자열로 바꾼 블록을 쓴다. opencode는 바꾼 결과를 세션에 저장하고 TUI에 보여 준다. 블록이 두 개 이상이므로 모델 요청에서는 `content` 형식의 결과가 되고, 리마인더는 별도 블록으로 간다. E2E E24로 두 곳을 확인한다. |
+| `TASK_ADDING_OPS`(`init`, `append`) | `src/todo/fanout-reminder.ts` | match | `prepareTodoArguments`로 고친 입력의 `op`를 본다. senpi도 `prepareArguments` 뒤의 입력을 본다. |
+| `isError`인 결과는 제외 | `src/todo/fanout-reminder.ts` | match | `execute.after`의 `status`가 `error`인 todo 호출은 세지 않는다. |
+| `sharedSessionArming().isArmed(sessionId)` | `src/ultrawork/inject.ts`, `src/todo/fanout-reminder.ts` | adapted | 무장 원장을 두지 않는다. `session.context`로 읽은 저장 메시지에서 지시문 주입과 같은 규칙(`storedUltraworkArming`: 키워드 표시 또는 전체 지시문 본문)로 도출한다. 지시문 본문은 사용자·합성·시스템·skill 메시지의 텍스트, assistant의 text 파트, 도구 결과 content의 text 블록에서만 찾는다. 도구 호출 입력, reasoning, 메타데이터는 보지 않는다. 이것은 senpi의 context 훅(`selectDirectiveText`)이 assistant 메시지를 포함한 모든 context 메시지의 text 블록만 보는 것과 같고, 요청 쪽 지시문 주입(`ultraworkArming`)도 같은 범위를 본다. 다른 점: 저장 쪽은 압축 요약(`compaction`의 summary), 셸 명령 출력(`shell`의 output), 사용자가 첨부한 텍스트 파일을 보지 않는다. senpi는 이것들이 context의 text 블록이면 본다. 전체 지시문 본문이 여기에만 있는 경우는 거의 없어서 오너 결정으로 그대로 둔다. 두 키워드 사이의 무장 전 todo 결과는 senpi에서도 리마인더를 받지 않는다. 압축이 무장한 메시지를 요약으로 바꾸면 다음 키워드까지 무장하지 않은 것으로 본다(지시문 주입과 같다). senpi도 압축(`session_compact`)에서 무장을 지운다(`rearmOnCompact`). 그 뒤에 senpi는 context 훅이 메시지에서 지시문 텍스트를 찾거나 새 키워드가 오면 다시 무장한다. 그래서 압축 뒤의 무장은 senpi와 같다. |
+| `remindedSessionIds`(세션마다 한 번) | `src/todo/fanout-reminder.ts` | match | senpi처럼 메모리의 `Set`에 sessionID를 둔다. 서버를 다시 시작하면 `Set`이 비므로, 다시 시작한 뒤의 첫 `init`·`append`가 리마인더를 다시 받는다(senpi 재시작과 같다). 같은 세션의 동시 todo 호출은 무장을 읽은 뒤 `Set`을 다시 본다. |
+| `session_compact`에서 기록 초기화(`accepted === false`이면 제외) | `src/todo/fanout-reminder.ts` | adapted | `session.compaction.ended` 이벤트(압축 결과를 실제로 쓴 경우)에서 그 세션의 기록을 지운다. `session.compaction.failed`에서는 지우지 않는다. senpi의 거부된 압축 제외와 같다. `compaction` 세션 훅은 요약 요청 전에 실행되어 성공 여부를 모르므로 쓰지 않는다. 압축이 리마인더를 받은 결과를 꼬리(`keep`)에 남겨도 다음 `init`·`append`는 리마인더를 다시 받는다(senpi와 같다). |
+| `session_shutdown`에서 기록 초기화(세션 전환·재개 때 다시 등록) | `src/todo/fanout-reminder.ts` | adapted | opencode는 서버 하나가 여러 세션을 맡는다. 플러그인에는 세션 전환·재개 이벤트가 없다. 그래서 서버를 다시 시작하지 않고 세션을 바꾸거나 다시 열면 리마인더를 다시 주지 않는다. 이것은 opencode 구조 때문에 생기는 차이이다. 서버를 끝내면 기록이 없어진다. 세션을 지우면(`session.deleted`) 그 세션의 기록도 지운다. |
+| goal 확장의 stale-goal 리마인더와의 순서 | `src/todo/fanout-reminder.ts`, `src/todo/tool.ts` | match | senpi의 todo 결과는 todo 텍스트, stale-goal 리마인더 블록, fan-out 리마인더 블록 순서이다. 이 플러그인의 todo 도구도 stale-goal 리마인더를 todo 텍스트 뒤의 별도 text 블록으로 넣는다(`afterApply`). `execute.after`는 도구 실행 뒤에 실행되므로 fan-out 블록은 항상 마지막에 온다. 블록 모양과 순서가 senpi와 같다. |
+| `omo-senpi-todo-fanout-reminder-disabled` 플래그 | `src/options.ts`, `src/server.ts` | adapted | opencode에는 senpi 플래그가 없다. 그래서 플러그인 옵션 `todo_fanout_reminder: false`가 같은 일을 한다. 이 옵션은 fan-out 리마인더만 끄고 ultrawork 키워드는 그대로 둔다. `keyword_detector`로 ultrawork를 끄면 이 훅도 등록하지 않는다. |
+| `ctx.logger.info` 주입 기록 | `src/todo/fanout-reminder.ts`, `src/server.ts` | adapted | opencode 플러그인에는 로거 API가 없다. 그래서 경고(`console.warn`)와 같은 방법으로 서버 로그에 한 줄을 쓴다(`console.info`). 줄은 `opencode-omo-plugin: todo-fanout-reminder injected {"sessionID":...,"op":...}`이고, senpi와 같이 sessionID와 op를 담는다. |
+| 실제 실행 | `qa/scenarios/e24.ts`, `qa/scenarios/e25.ts`, `qa/scenarios/e29.ts`, `qa/probe/index.ts` | adapted | E24: ulw 세션에서 todo `init` 뒤 `append`를 부르면, 세션에 저장한 todo 결과와 마지막 모델 요청의 todo 결과 모두에서 첫 결과 하나만 리마인더를 마지막 별도 블록으로 가진다. E25: ulw가 아닌 세션의 todo 결과는 리마인더를 가지지 않는다. E29: `todo_fanout_reminder: false`이면 ulw 세션(지시문을 받음)의 todo 결과도 리마인더를 가지지 않는다. 프로브는 도구 결과마다 도구 이름, 결과 형식, 블록마다의 끝부분을 기록한다. |
 
 ## Gate reviewer
 

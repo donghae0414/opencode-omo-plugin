@@ -215,5 +215,10 @@ export class QaHost {
 }
 
 export type Session = { readonly sessionID: string; readonly directory: string }
-export type ProbedMessage = { readonly role: string; readonly head: string; readonly length: number }
+export type ProbedMessage = {
+  readonly role: string
+  readonly head: string
+  readonly length: number
+  readonly results: readonly { readonly name: string; readonly type: string; readonly blocks: readonly string[] }[]
+}
 export type ProbedRequest = { readonly model: string; readonly messages: readonly ProbedMessage[] }

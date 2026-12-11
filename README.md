@@ -86,6 +86,7 @@ Three more settings are recommended:
 | `lsp.diagnostics` | `true` | `false` turns off post-edit diagnostics (see LSP tools below). |
 | `disabled_tools` | `[]` | Tool names to remove, such as `lsp_symbols` or `todo`. Built-in opencode tools can be named too. |
 | `keyword_detector` | `{}` | The same keys as omo's `keyword_detector`. `{ "disabled_keywords": ["ultrawork"] }`, or an `enabled_expansions` list without `"ultrawork"`, turns off the ultrawork keyword. |
+| `todo_fanout_reminder` | `true` | `false` turns off only the fan-out reminder on the first todo list of an ultrawork session (omo's `omo-senpi-todo-fanout-reminder-disabled`). |
 
 The explore prompt only names the LSP tools that are registered, so with `lsp.enabled: false` or an `lsp_*` name in `disabled_tools` it never tells the model to call a missing tool. A malformed option is reported in the server log and its default is used.
 
@@ -255,6 +256,7 @@ When a prompt you type contains `ulw` or `ultrawork` as a word of its own, the p
 - The first keyword in a session gets the full directive. A later keyword gets only a short reminder, because the directive is still in the context. After a compaction removes the first keyword prompt, the next keyword gets the full directive again.
 - Every model gets the same directive. senpi's GPT version of the directive is not ported (see [docs/senpi-parity.md](docs/senpi-parity.md)).
 - A subagent's prompt never triggers the directive, also when it contains the keyword.
+- In a session with the directive, the result of the first `todo` call that adds tasks (`init` or `append`) also gets omo's fan-out reminder as a separate text block after the list. The reminder tells the agent to size the work, decide whether to delegate to parallel subagents, and tell you the decision. Later `todo` results do not get it. After a compaction ends, or after the opencode server restarts, the next `todo` call that adds tasks gets it again, as in omo.
 
 The directive names opencode's tools (`subagent`, `cancel`, `question`, shell `background`, Code Mode `execute`) instead of senpi's tools. [docs/senpi-parity.md](docs/senpi-parity.md) lists each changed or removed line with its original text.
 
@@ -294,6 +296,15 @@ bun run typecheck    # tsc --noEmit
 bun run qa:e2e       # real opencode 2.5.1 end-to-end suite (needs opencode credentials)
 bun run qa:tui       # TUI screenshots
 ```
+
+The plugin keeps each state for the same time that omo keeps it:
+
+1. Work state that the agent reads or edits (plans, ledgers, loop state) goes in files under `.omo/`, as in omo.
+2. Plugin state that must stay after a server restart goes in `ctx.storage` under the key `"<feature>:<sessionID>"` (for example `goal:<sessionID>` in `src/goal/store.ts`, and `first-turn:<sessionID>` in `src/todo/first-turn.ts`, because senpi keeps the first-turn reminder in the session history).
+3. State that omo keeps in memory (state that a restart removes) goes in an in-memory Map or Set with the session ID as the key. The plugin removes it at the same time as omo, for example at a compaction (for example the "already reminded" record of the todo fan-out reminder in `src/todo/fanout-reminder.ts`).
+4. A value that the plugin can find directly from the conversation is not stored. The plugin finds it again from the message history for each request (for example whether ultrawork is armed, in `src/ultrawork/inject.ts`).
+
+In-memory state that only keeps the processing order or a cache, and that has no counterpart in omo (for example the `tails` Map in `src/goal/store.ts`), is not covered by rules 1-4.
 
 ## License
 

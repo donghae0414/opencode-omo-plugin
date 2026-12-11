@@ -187,7 +187,7 @@ test.each([
     expect(result.content).toBe(summary)
   } else {
     await completed
-    expect(result.content).toBe(`${summary}\n\n${gate.reminder.complete}`)
+    expect(result.content).toEqual([{ type: "text", text: summary }, { type: "text", text: gate.reminder.complete }])
   }
 })
 
@@ -245,9 +245,9 @@ test("todo init adds the stale-goal reminder only without a live goal", async ()
   const complete = await init()
 
   // then
-  expect(none.content).toBe(`${none.summary}\n\n${gate.reminder.missing}`)
+  expect(none.content).toEqual([{ type: "text", text: none.summary }, { type: "text", text: gate.reminder.missing }])
   expect(active.content).toBe(active.summary)
-  expect(complete.content).toBe(`${complete.summary}\n\n${gate.reminder.complete}`)
+  expect(complete.content).toEqual([{ type: "text", text: complete.summary }, { type: "text", text: gate.reminder.complete }])
 })
 
 test("/goal sets, replaces, pauses, resumes and clears with the builtin's errors", async () => {

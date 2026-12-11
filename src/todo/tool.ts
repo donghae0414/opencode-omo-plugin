@@ -19,7 +19,7 @@ type ToolDeps = {
   readonly session: Pick<Plugin.Context["session"], "context">
   readonly now: () => number
   readonly changed: (change: Change) => Promise<void>
-  /** A note appended to a successful result (the stale-goal reminder); runs under the session queue before saving. */
+  /** A separate text block after a successful result (the stale-goal reminder); runs under the session queue before saving. */
   readonly afterApply?: (sessionID: SessionID, result: { readonly op: TodoOpEntry["op"]; readonly phases: TodoPhase[] }) =>
     Promise<string | undefined>
 }
@@ -62,7 +62,7 @@ export async function registerTodoTool(tool: Plugin.Context["tool"], { reader, s
         const summary = formatSummary(phases, [], readOnly, ask)
         const text = corrections.length ? `${corrections.join("\n")}\n\n${summary}` : summary
         return {
-          content: reminder ? `${text}\n\n${reminder}` : text,
+          content: reminder ? [{ type: "text", text }, { type: "text", text: reminder }] : text,
           metadata: {
             op: entry.op, phases, storage: "session", rev, truncated: false,
             ...(ask ? { ask } : {}),

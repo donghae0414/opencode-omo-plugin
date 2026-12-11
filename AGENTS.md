@@ -10,6 +10,17 @@
 - PR마다 그 PR이 다루는 행을 갱신한다. 상태, PR 번호, 구현 파일, 요약 개수를 갱신한다. 새 항목은 해당 기능의 표에 새 행으로 추가한다.
 - senpi와 텍스트·규칙을 비교한 내용은 [docs/senpi-parity.md](docs/senpi-parity.md)에 둔다. 상태가 `제외`인 행은 그 문서에 `skipped` 항목이 있어야 한다.
 
+## 상태 저장 규칙
+
+상태는 omo에서 그 상태가 사는 기간과 같게 둔다.
+
+1. 에이전트가 읽거나 고치는 작업 상태(계획, 기록, loop 상태)는 omo처럼 `.omo/` 아래의 파일에 둔다.
+2. 서버를 다시 시작해도 남아야 하는 플러그인 상태는 `ctx.storage`의 `"<기능>:<sessionID>"` 키에 둔다. 예: `src/goal/store.ts`의 `goal:<sessionID>`, `src/todo/first-turn.ts`의 첫 턴 리마인더 무장 기록 `first-turn:<sessionID>`(senpi는 이 리마인더를 세션 기록에 남긴다).
+3. omo가 메모리에 두는 상태(재시작하면 사라지는 상태)는 같은 방식으로 메모리의 Map이나 Set에 sessionID 키로 둔다. omo가 지우는 시점(압축 등)에 같이 지운다. 예: `src/todo/fanout-reminder.ts`의 todo fan-out 리마인더 "이미 줬음" 기록.
+4. 대화에서 바로 도출할 수 있는 값은 따로 저장하지 않는다. 요청마다 메시지 기록에서 다시 도출한다. 예: `src/ultrawork/inject.ts`의 ultrawork 무장 여부.
+
+omo에 대응하는 상태가 없는 처리 순서·캐시용 메모리 상태(예: `src/goal/store.ts`의 `tails` Map)는 규칙 1~4에 해당하지 않는다.
+
 ## 검사
 
 ```sh
