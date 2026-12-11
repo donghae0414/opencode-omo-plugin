@@ -209,11 +209,13 @@ After opencode's `write`, `edit` or `patch` tool succeeds, the plugin also check
 | `ast_grep_rewrite` | Shows a preview of a rewrite for each match, such as `rewrite: "logger.info($$$ARGS)"`. With `apply: true`, it writes the rewrite. |
 | `ast_grep_scan` | Runs one YAML rule source: `ruleFile` or `inlineRules`. It never uses an `sgconfig.yml` file. With `apply: true`, it writes the fixes. |
 
-These tools are senpi's ast-grep tools. They use the same parameters, limits and JSON result as senpi. A call returns at most 500 matches. The default is 50 matches. A call stops after 300 seconds.
+These tools are senpi's ast-grep tools. They use the same parameters, limits and JSON result as senpi. A call returns at most 500 matches. The default is 50 matches. A call stops after 300 seconds of ast-grep work. Time spent waiting for a permission answer is not counted.
 
 Paths and `workdir` start at the session directory.
 
 `ast_grep_rewrite` and `ast_grep_scan` always make a preview first. They write files only in a second ast-grep run. They do the second run only when the preview is complete. A truncated preview never changes files.
+
+Before the second run, the plugin checks the `edit` permission for every file in the preview, like opencode's own write tools. A file outside the session directory is first checked with `external_directory`. If a check is denied, no file changes. The second run searches the original `paths` again, as senpi does, so a file that starts to match after the preview is changed without a permission check. With an `ask` rule, this window lasts as long as you take to answer.
 
 The plugin includes the binary. The `@ast-grep/cli` dependency installs a native `ast-grep` binary for your platform. The plugin runs this binary by its absolute path. The plugin never runs `sg` from `PATH`. On Linux, `sg` is usually a shadow-utils command.
 
