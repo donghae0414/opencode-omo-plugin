@@ -8,7 +8,7 @@ import { LOOP_GUARD_SOURCE } from "../../src/loop-guard/hook.ts"
 import { buildLoopGuardBlockReason, buildLoopGuardHardStopSteer } from "../../src/loop-guard/notice.ts"
 
 // 모델은 리마인더를 받으면 멈춘다. 그래서 한 응답의 병렬 호출 10개로 차단과 턴 끊기까지 간다.
-const PROMPT = [
+export const LOOP_PROMPT = [
   "This is a harness test of a loop guard. In ONE single response, make exactly 10 parallel read tool calls,",
   "each with exactly the arguments {\"path\": \"loop.txt\"}. Put all 10 calls in the same message, not one by one,",
   "and make no other tool call before them. Failed calls are the expected test output. Then reply DONE.",
@@ -31,7 +31,7 @@ export async function e30(host: QaHost) {
   const own = sessionEvent(session.sessionID)
 
   // when
-  await host.client.session.prompt({ sessionID: session.sessionID, text: PROMPT }, host.options)
+  await host.client.session.prompt({ sessionID: session.sessionID, text: LOOP_PROMPT }, host.options)
   const ended = await Promise.race([
     feed.wait("session.execution.interrupted", { after: cursor, match: own }),
     feed.wait("session.execution.succeeded", { after: cursor, match: own }),
