@@ -304,6 +304,8 @@ The plugin keeps each state for the same time that omo keeps it:
 3. State that omo keeps in memory (state that a restart removes) goes in an in-memory Map or Set with the session ID as the key. The plugin removes it at the same time as omo, for example at a compaction (for example the "already reminded" record of the todo fan-out reminder in `src/todo/fanout-reminder.ts`).
 4. A value that the plugin can find directly from the conversation is not stored. The plugin finds it again from the message history for each request (for example whether ultrawork is armed, in `src/ultrawork/inject.ts`).
 
+In-memory state that only keeps the processing order or a cache, and that has no counterpart in omo (for example the `tails` Map in `src/goal/store.ts`), is not covered by rules 1-4.
+
 ## License
 
 MIT, except the files that start with `SPDX-License-Identifier: LicenseRef-SUL-1.0`: `src/explore/prompt.ts` and `src/librarian/prompt.ts` (senpi's explore and librarian prompts) the ported ast-grep tools in `src/ast-grep/` (all but `binary.ts` and `register.ts`), the ultrawork files `src/ultrawork/classify.ts`, `src/ultrawork/directive.ts` and the `ultrawork` skill `skills/ultrawork/`, the gate-reviewer prompt `src/gate-reviewer/prompt.ts`, the comment checker `src/comment-checker/`, and the draft skills `skills/ulw-loop/` and `skills/ulw-execute/` are under the Sustainable Use License 1.0 ([LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md)), which allows free non-commercial and internal use. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.

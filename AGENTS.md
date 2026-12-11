@@ -19,6 +19,8 @@
 3. omo가 메모리에 두는 상태(재시작하면 사라지는 상태)는 같은 방식으로 메모리의 Map이나 Set에 sessionID 키로 둔다. omo가 지우는 시점(압축 등)에 같이 지운다. 예: `src/todo/fanout-reminder.ts`의 todo fan-out 리마인더 "이미 줬음" 기록.
 4. 대화에서 바로 도출할 수 있는 값은 따로 저장하지 않는다. 요청마다 메시지 기록에서 다시 도출한다. 예: `src/ultrawork/inject.ts`의 ultrawork 무장 여부.
 
+omo에 대응하는 상태가 없는 처리 순서·캐시용 메모리 상태(예: `src/goal/store.ts`의 `tails` Map)는 규칙 1~4에 해당하지 않는다.
+
 ## 검사
 
 ```sh
