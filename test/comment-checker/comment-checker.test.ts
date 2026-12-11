@@ -6,7 +6,9 @@ import { join } from "node:path"
 import {
   COMMENT_CHECKER_COULD_NOT_RUN, COMMENT_CHECKER_FEEDBACK_HEADER, COMMENT_CHECKER_UNAVAILABLE, createCommentChecker,
 } from "../../src/comment-checker/hook"
-import { COMMENT_CHECKER_ENV_KEY, resolveCommentCheckerBinary } from "../../src/comment-checker/resolver"
+import {
+  COMMENT_CHECKER_ENV_KEY, COMMENT_CHECKER_VERSION_MARKER, resolveCommentCheckerBinary,
+} from "../../src/comment-checker/resolver"
 import { parsePatchEdits, runCommentChecker, type CheckResult, type HookInput } from "../../src/comment-checker/runner"
 import { currentBoot } from "../../src/goal/store"
 import { setupPlugin } from "../../src/server"
@@ -27,6 +29,10 @@ function completed(tool: string, input: unknown, messageID = "msg_1"): Completed
   }
 }
 
+const contentTexts = (event: Completed) =>
+  typeof event.result.content === "string" ? [event.result.content]
+    : (event.result.content ?? []).map((part) => "text" in part ? part.text : "")
+
 function resultText(event: Completed) {
   const content = event.result.content
   return typeof content === "string" ? content : (content ?? []).map((part) => "text" in part ? part.text : "").join("")
@@ -46,7 +52,7 @@ function harness(results: (input: HookInput) => CheckResult = () => ({ hasCommen
       checked.push(input)
       return results(input)
     },
-    log: (message) => { logs.push(message) },
+    warn: (message) => { logs.push(String(message)) },
   })
   return { hook, checked, logs, lookups: () => lookups }
 }
@@ -65,7 +71,7 @@ describe("comment-checker hook", () => {
       session_id: "ses_cc", tool_name: "write", transcript_path: "", cwd: DIR, hook_event_name: "PostToolUse",
       tool_input: { file_path: "/work/src/a.ts", content: COMMENTED },
     }])
-    expect(resultText(event)).toBe(`ok\n\n${COMMENT_CHECKER_FEEDBACK_HEADER} /work/src/a.ts:\n${WARNING}`)
+    expect(contentTexts(event)).toEqual(["ok", `${COMMENT_CHECKER_FEEDBACK_HEADER} /work/src/a.ts:\n${WARNING}`])
   })
 
   test("an edit sends oldString and newString; a clean result leaves the tool result unchanged", async () => {
@@ -144,8 +150,56 @@ describe("comment-checker hook", () => {
 
     // then
     expect(checked).toHaveLength(1)
-    expect(logs).toEqual([COMMENT_CHECKER_COULD_NOT_RUN])
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toStartWith(`${COMMENT_CHECKER_COULD_NOT_RUN} {"binaryPath":"/bin/comment-checker","exitCode":null,`)
     expect(resultText(first)).toBe("ok")
+  })
+
+  test("when the checker fails on a later file of a patch, the warning of an earlier file is still appended", async () => {
+    // given
+    const { hook, checked, logs } = harness((input) => input.tool_input.file_path === "/work/a.ts"
+      ? { hasComments: true, message: WARNING }
+      : { hasComments: false, message: "", failure: { exitCode: null, stderr: "ENOENT" } })
+    const patchText = "*** Begin Patch\n*** Add File: a.ts\n+// a\n*** Add File: b.ts\n+// b\n*** Add File: c.ts\n+// c\n*** End Patch"
+    const event = completed("patch", { patchText })
+
+    // when
+    await hook.after(event)
+
+    // then
+    expect(checked.map((input) => input.tool_input.file_path)).toEqual(["/work/a.ts", "/work/b.ts"])
+    expect(contentTexts(event)).toEqual(["ok", `${COMMENT_CHECKER_FEEDBACK_HEADER} /work/a.ts:\n${WARNING}`])
+    expect(logs).toHaveLength(1)
+  })
+
+  test("each flagged file is its own text block; a Code Mode string output gets each warning after a blank line", async () => {
+    // given
+    const { hook } = harness()
+    const patchText = "*** Begin Patch\n*** Add File: a.ts\n+// a\n*** Add File: b.ts\n+// b\n*** End Patch"
+    const event = { ...completed("patch", { patchText }), codemode: true }
+    event.result = { ...event.result, output: "done" }
+
+    // when
+    await hook.after(event)
+
+    // then
+    const a = `${COMMENT_CHECKER_FEEDBACK_HEADER} /work/a.ts:\n${WARNING}`
+    const b = `${COMMENT_CHECKER_FEEDBACK_HEADER} /work/b.ts:\n${WARNING}`
+    expect(contentTexts(event)).toEqual(["ok", a, b])
+    expect(event.result.output).toBe(`done\n\n${a}\n\n${b}`)
+  })
+
+  test("after reset, a file reported in the current message is checked again", async () => {
+    // given
+    const { hook, checked } = harness()
+    await hook.after(completed("write", { path: "a.ts", content: COMMENTED }))
+
+    // when
+    hook.reset("ses_cc")
+    await hook.after(completed("write", { path: "a.ts", content: COMMENTED }))
+
+    // then
+    expect(checked).toHaveLength(2)
   })
 
   test("a patch checks an added file as a write and an updated or moved file as an edit, and skips a deleted file", async () => {
@@ -209,8 +263,26 @@ describe("resolveCommentCheckerBinary", () => {
     const cached = "/xdg/oh-my-opencode/bin/comment-checker"
     expect(resolveCommentCheckerBinary({
       ...none, env: { XDG_CACHE_HOME: "/xdg" }, platform: "linux", existsSync: (path) => path === cached,
+      readFile: (path) => path === `/xdg/oh-my-opencode/bin/${COMMENT_CHECKER_VERSION_MARKER}` ? "0.8.0\n" : "",
     })).toBe(cached)
     expect(resolveCommentCheckerBinary({ ...none, env: {}, homedir: "/home/u", platform: "linux" })).toBeNull()
+  })
+
+  test("a cached binary without the 0.8.0 version marker, or with another version, is not used", () => {
+    const options = { ...none, env: { XDG_CACHE_HOME: "/xdg" }, platform: "linux" as const, existsSync: () => true }
+    const missing = resolveCommentCheckerBinary({ ...options, readFile: () => { throw new Error("ENOENT") } })
+    const older = resolveCommentCheckerBinary({ ...options, readFile: () => "0.7.0\n" })
+    expect([missing, older]).toEqual([null, null])
+  })
+
+  test("a package load error that is not a missing module is thrown; a missing module falls through to PATH", () => {
+    const pathLookup = () => "/usr/bin/comment-checker"
+    expect(() => resolveCommentCheckerBinary({
+      ...none, env: {}, pathLookup, requireModule: () => { throw { code: "ERR_REQUIRE_ESM" } },
+    })).toThrow()
+    expect(resolveCommentCheckerBinary({
+      ...none, env: {}, pathLookup, requireModule: () => { throw { code: "MODULE_NOT_FOUND" } },
+    })).toBe("/usr/bin/comment-checker")
   })
 
   test("the npm dependency provides a binary for this platform", () => {
@@ -232,6 +304,10 @@ describe("runCommentChecker with the real binary", () => {
     expect(flagged.hasComments).toBe(true)
     expect(flagged.message).toContain("add one to x")
     expect(clean).toEqual({ hasComments: false, message: "" })
+  })
+
+  test("a binary that no longer exists is not run and is not a failure", async () => {
+    expect(await runCommentChecker("/nonexistent/comment-checker", input(COMMENTED))).toEqual({ hasComments: false, message: "" })
   })
 
   test("a file that cannot be executed is a failure that never started", async () => {

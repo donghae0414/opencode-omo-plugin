@@ -105,7 +105,9 @@ export async function setupPlugin(ctx: PluginContext, options: Options = { boot:
   const stopLsp = await registerLspTools(ctx, ctx.location.directory, lspTools, {
     postEdit: postEditDiagnosticsEnabled(settings), warn: options.warn,
   })
-  await ctx.tool.hook("execute.after", safeHook(options.warn, createCommentChecker(ctx.location.directory).after))
+  const commentChecker = createCommentChecker(ctx.location.directory, { warn: options.warn })
+  await ctx.tool.hook("execute.after", safeHook(options.warn, commentChecker.after))
+  await ctx.session.hook("experimental.idle", safeHook(options.warn, ({ sessionID }) => commentChecker.reset(sessionID)))
   const lspNames = lspTools.map((tool) => tool.name)
   const astGrepTools = enabledAstGrepTools(settings)
   await registerAstGrepTools(ctx.tool, ctx.permission, ctx.location.directory, astGrepTools)

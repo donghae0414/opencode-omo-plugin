@@ -3,10 +3,11 @@
 // LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
 // 출처: code-yeongyu/oh-my-openagent 커밋 3979885dd1의 packages/comment-checker-core/src/runner.ts,
 // stdin-delivery.ts, apply-patch-edits.ts, types.ts와 packages/omo-senpi/src/components/comment-checker/runner.ts.
-// 수정: 바이너리 탐색(resolveCommentCheckerBinary)과 `--prompt` 인자는 뺐다. stdin 전달은 Node 스트림 경로만 둔다.
+// 수정: 바이너리 탐색(resolveCommentCheckerBinary), `--prompt` 인자, spawn·시간 한도 주입 옵션은 뺐다. stdin 전달은 Node 스트림 경로만 둔다.
 // patch 파서는 패치 텍스트만 읽는다(opencode patch 결과에는 파일 메타데이터가 없다). 주석을 한국어로 옮겼다.
 
 import { spawn as spawnChild } from "node:child_process"
+import { existsSync } from "node:fs"
 
 /** 바이너리가 stdin으로 받는 PostToolUse 훅 입력. */
 export interface HookInput {
@@ -40,9 +41,9 @@ export interface CheckResult {
   readonly failure?: CheckFailure
 }
 
-export type SpawnSignal = "SIGTERM" | "SIGKILL"
+type SpawnSignal = "SIGTERM" | "SIGKILL"
 
-export type SpawnProcess = {
+type SpawnProcess = {
   readonly stdin: {
     /**
      * `input`을 쓰고 stdin을 닫는다. 한 번만 끝난다. 전체를 쓰면 resolve하고, 그렇지 않으면 스트림 오류로 reject한다
@@ -57,14 +58,8 @@ export type SpawnProcess = {
   kill(signal: SpawnSignal): void
 }
 
-export type SpawnFn = (args: readonly string[]) => SpawnProcess
-
-export interface RunCommentCheckerOptions {
-  readonly spawn?: SpawnFn
-  readonly timeoutMs?: number
-  readonly killGraceMs?: number
-}
-
+const TIMEOUT_MS = 30_000
+const KILL_GRACE_MS = 1_000
 const EMPTY_RESULT: CheckResult = { hasComments: false, message: "" }
 const MAX_FAILURE_STDERR = 500
 
@@ -143,21 +138,15 @@ function spawnCommentChecker(args: readonly string[]): SpawnProcess {
 
 /**
  * `<binaryPath> check`를 실행하고 `hookInput`을 JSON으로 stdin에 보낸다. 종료 코드 0은 문제 없음, 2는 stderr에 경고가
- * 있음이다. 다른 종료 코드와 시작 실패는 `failure`로 돌려준다. 시간 초과(기본 30초)는 빈 결과이다.
- * 느린 검사기는 고장 난 검사기가 아니다.
+ * 있음이다. 다른 종료 코드와 시작 실패는 `failure`로 돌려준다. 시간 초과(30초)는 빈 결과이다.
+ * 느린 검사기는 고장 난 검사기가 아니다. 찾은 바이너리가 그 뒤에 없어졌으면 실행하지 않고 빈 결과를 돌려준다(omo와 같다).
  */
-export async function runCommentChecker(
-  binaryPath: string,
-  hookInput: HookInput,
-  options: RunCommentCheckerOptions = {},
-): Promise<CheckResult> {
-  const spawn = options.spawn ?? spawnCommentChecker
-  const timeoutMs = options.timeoutMs ?? 30_000
-  const killGraceMs = options.killGraceMs ?? 1_000
+export async function runCommentChecker(binaryPath: string, hookInput: HookInput): Promise<CheckResult> {
+  if (!existsSync(binaryPath)) return EMPTY_RESULT
 
   let process: SpawnProcess
   try {
-    process = spawn([binaryPath, "check"])
+    process = spawnCommentChecker([binaryPath, "check"])
   } catch (error) {
     if (error instanceof Error) return failed(null, error.message)
     throw error
@@ -176,9 +165,9 @@ export async function runCommentChecker(
   const timeoutPromise = new Promise<"timeout">((resolve) => {
     timeoutId = setTimeout(() => {
       killProcessSafely(spawned, "SIGTERM")
-      graceId = setTimeout(() => killProcessSafely(spawned, "SIGKILL"), killGraceMs)
+      graceId = setTimeout(() => killProcessSafely(spawned, "SIGKILL"), KILL_GRACE_MS)
       resolve("timeout")
-    }, timeoutMs)
+    }, TIMEOUT_MS)
   })
 
   try {
