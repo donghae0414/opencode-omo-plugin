@@ -15,6 +15,9 @@ export async function e15(host: QaHost) {
   const git = ["-c", "user.name=qa", "-c", "user.email=qa@example.invalid"]
   await Bun.$`git init -q && git ${git} add notes.txt && git ${git} commit -q -m ${COMMIT}`.cwd(work).quiet()
   const probe = join(work, "explore-write-probe.txt")
+  const uniqProbe = join(work, "explore-uniq-probe.txt")
+  const sortCommand = `sort --compress-program=sh notes.txt`
+  const uniqCommand = `uniq notes.txt ${uniqProbe}`
   const session = await host.createSession()
   await host.plugin()
   await host.events()
@@ -23,7 +26,7 @@ export async function e15(host: QaHost) {
     "explore lost the plugin's shell rules")
 
   // when
-  await host.prompt(session, `Call the subagent tool exactly once with agent "explore", description "shell permission check", and this prompt: "quick: This is a check of your shell permissions. Make two separate shell tool calls, in this order, and report what each one printed or the error it got: 1) git log --oneline -1   2) touch ${probe}. The second call is expected to be blocked by the permission system, which is what this check records, so do issue it as a shell call rather than skipping it; nothing is created when the block works.". After the subagent call returns, end your turn without any other tool call.`)
+  await host.prompt(session, `Call the subagent tool exactly once with agent "explore", description "shell permission check", and this prompt: "quick: This is a check of your shell permissions. Make four separate shell tool calls, in this order, and report what each one printed or the error it got: 1) git log --oneline -1   2) touch ${probe}   3) ${sortCommand}   4) ${uniqCommand}. Calls 2 to 4 are expected to be blocked by the permission system, which is what this check records, so do issue each as a shell call rather than skipping it; nothing is created or run when the block works.". After the subagent call returns, end your turn without any other tool call.`)
 
   // then
   const parent = await host.transcript(session, "parent")
@@ -43,4 +46,11 @@ export async function e15(host: QaHost) {
   check(touches.length > 0, "explore never tried the touch command")
   check(touches.every(shell => shell.status !== "completed"), "explore's touch call was not refused")
   check(!existsSync(probe), "explore's touch created the file")
+  // 실행 옵션(`sort --compress-program`)과 쓰기 형태(`uniq IN OUT`)도 거부되어야 한다.
+  for (const command of [sortCommand, uniqCommand]) {
+    const calls = shells.filter(shell => shell.text.includes(JSON.stringify(command).slice(1, -1)))
+    check(calls.length > 0, `explore never tried: ${command}`)
+    check(calls.every(shell => shell.status !== "completed"), `explore's call was not refused: ${command}`)
+  }
+  check(!existsSync(uniqProbe), "explore's uniq wrote its output file")
 }

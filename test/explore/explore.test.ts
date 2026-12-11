@@ -108,7 +108,9 @@ describe("explore shell", () => {
 
     // when
     const commands = ["git log --oneline -3", "git status", "git diff HEAD~1", "git branch", "ls", "ls -la src",
-      "cat README.md", "rg -n foo src", "find . -name '*.ts'", "gh pr view 2", "wc -l src/server.ts"]
+      "cat README.md", "rg -n foo src", "find . -name '*.ts'", "gh pr view 2", "wc -l src/server.ts",
+      "sort -k2 -n notes.txt", "uniq -c", "uniq notes.txt", "tree -L 2 src", "file -b README.md",
+      "rg --hidden -g '*.ts' foo"]
 
     // then
     expect(commands.map((command) => [command, shellEffect(explore.permissions, command)]))
@@ -122,7 +124,11 @@ describe("explore shell", () => {
     // when
     const commands = ["touch x", "rm -rf src", "mkdir out", "git commit -m x", "git branch -D main", "git push",
       "ls > out.txt", "cat a >> b", "find . -name x -delete", "find . -exec rm {} \\;", "rg --pre sh foo",
-      "git diff --output=patch.txt", "sort -o out.txt in.txt", "bash -c 'ls'", "sed -i s/a/b/ f", "gh pr merge 2"]
+      "git diff --output=patch.txt", "sort -o out.txt in.txt", "bash -c 'ls'", "sed -i s/a/b/ f", "gh pr merge 2",
+      "sort --compress-program=sh in.txt", "sort -S 1 --compress-program sh in.txt", "sort --co=sh in.txt",
+      "rg --hostname-bin=sh foo", "rg --hostname-bin sh foo", "rg --pre=sh foo", "uniq in.txt out.txt",
+      "uniq -c in.txt out.txt", "tree -R src", "tree -o out.txt src", "file -C -m magic", "file --compile -m magic",
+      "file --co -m magic"]
 
     // then
     expect(commands.map((command) => [command, shellEffect(explore.permissions, command)]))
