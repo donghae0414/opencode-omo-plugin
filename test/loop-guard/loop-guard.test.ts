@@ -80,7 +80,7 @@ describe("loop-guard", () => {
     expect(notices()[0]?.text).toContain("LOOP GUARD - IDENTICAL TOOL CALLS: you called `read` 3 times in a row")
   })
 
-  test("after two ignored reminders the guard blocks, then interrupts and queues a recovery turn", async () => {
+  test("after two ignored reminders the guard blocks, then aborts the third blocked call, interrupts and queues a recovery turn", async () => {
     // given
     const { host, run, notices, recovery } = await harness()
 
@@ -92,7 +92,7 @@ describe("loop-guard", () => {
     // then
     expect(results).toEqual([
       undefined, undefined, undefined, undefined, undefined, undefined,
-      buildLoopGuardBlockReason("read", 1), buildLoopGuardBlockReason("read", 2), buildLoopGuardBlockReason("read", 3),
+      buildLoopGuardBlockReason("read", 1), buildLoopGuardBlockReason("read", 2), LOOP_GUARD_ABORTED_CALL,
     ])
     expect(notices().map((item) => item.metadata?.kind)).toEqual(["identical", "identical", "escalation", "recovery"])
     expect(notices()[2]).toMatchObject({
@@ -119,8 +119,8 @@ describe("loop-guard", () => {
     // then
     expect(results).toEqual([
       undefined, undefined, undefined, undefined, undefined, undefined,
-      ...[1, 2, 3].map((count) => buildLoopGuardBlockReason("read", count)),
-      LOOP_GUARD_ABORTED_CALL, LOOP_GUARD_ABORTED_CALL,
+      ...[1, 2].map((count) => buildLoopGuardBlockReason("read", count)),
+      LOOP_GUARD_ABORTED_CALL, LOOP_GUARD_ABORTED_CALL, LOOP_GUARD_ABORTED_CALL,
     ])
     expect(kinds(notices())).toEqual(["identical", "identical", "escalation"])
     release()
@@ -174,7 +174,7 @@ describe("loop-guard", () => {
     await recovery
 
     // then
-    expect(result).toBe(buildLoopGuardBlockReason("read", 3))
+    expect(result).toBe(LOOP_GUARD_ABORTED_CALL)
     expect(host.interrupts).toEqual([{ sessionID: SESSION }])
     expect(warnings.map((error) => (error as Error).message)).toEqual(["injected failure: session.synthetic"])
     expect(kinds(notices())).toEqual(["identical", "identical", "recovery"])
@@ -207,7 +207,7 @@ describe("loop-guard", () => {
     await host.clock.advance(0)
 
     // then
-    expect(result).toBe(buildLoopGuardBlockReason("read", 4))
+    expect(result).toBe(LOOP_GUARD_ABORTED_CALL)
     expect(host.interrupts).toHaveLength(2)
     expect(notices().map((item) => item.metadata?.kind)).toEqual(["identical", "identical", "escalation", "recovery"])
   })

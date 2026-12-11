@@ -5,7 +5,9 @@ import { sessionEvent } from "../lib/e2e-events.ts"
 import { check, tools } from "../lib/e2e-host.ts"
 import type { QaHost } from "../lib/e2e-host.ts"
 import { LOOP_GUARD_SOURCE } from "../../src/loop-guard/hook.ts"
-import { buildLoopGuardBlockReason, buildLoopGuardHardStopSteer } from "../../src/loop-guard/notice.ts"
+import {
+  LOOP_GUARD_ABORTED_CALL, buildLoopGuardBlockReason, buildLoopGuardHardStopSteer,
+} from "../../src/loop-guard/notice.ts"
 
 // 모델은 리마인더를 받으면 멈춘다. 그래서 한 응답의 병렬 호출 10개로 차단과 턴 끊기까지 간다.
 export const LOOP_PROMPT = [
@@ -55,5 +57,7 @@ export async function e30(host: QaHost) {
   const blocked = tools(messages, "read").flatMap((part) => part.state.status === "error" ? [part.state.error.message] : [])
   host.observations.blocked = blocked
   check(blocked.some((message) => message.includes(buildLoopGuardBlockReason("read", 1))), "no read call was blocked")
-  check(blocked.some((message) => message.includes(buildLoopGuardBlockReason("read", 3))), "the third block is missing")
+  // senpi처럼 턴을 끊는 호출(차단 3번째)은 차단 이유 대신 `Operation aborted`로 끝난다.
+  check(!blocked.some((message) => message.includes(buildLoopGuardBlockReason("read", 3))), "the turn-stopping call shows a block reason")
+  check(blocked.includes(LOOP_GUARD_ABORTED_CALL), "no read call was aborted")
 }

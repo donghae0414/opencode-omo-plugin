@@ -95,6 +95,8 @@ export async function registerLoopGuard(ctx: Context, warn: Warn) {
     if (decision.kind === "allow") return
     if (decision.kind === "hardStop") {
       void hardStop(event.sessionID, state, decision.toolName, decision.blockedCallCount, decision.announce).catch(warn)
+      // senpi는 abort를 차단 결과보다 먼저 본다. 그래서 턴을 끊는 호출도 `Operation aborted`로 끝난다.
+      throw new Error(LOOP_GUARD_ABORTED_CALL)
     }
     throw new Error(buildLoopGuardBlockReason(decision.toolName, decision.blockedCallCount))
   })
