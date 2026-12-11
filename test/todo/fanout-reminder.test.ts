@@ -5,14 +5,15 @@ import { setupPlugin } from "../../src/server"
 import { TODO_FANOUT_REMINDER, ULTRAWORK_DIRECTIVE } from "../../src/ultrawork/directive"
 import { ULTRAWORK_MARK } from "../../src/ultrawork/inject"
 import { createFakeServerContext } from "../helpers/fake-context"
-import type { ServerEvent, SessionInfo, SessionMessages } from "../helpers/fake-context"
+import type { FakeServerHarness, ServerEvent, SessionInfo, SessionMessages } from "../helpers/fake-context"
 
 type AfterExecute = ToolHooks["execute.after"]
 
-async function plugin(pluginOptions?: Record<string, unknown>) {
-  const host = createFakeServerContext()
+type Session = FakeServerHarness["context"]["session"]
+
+async function plugin(pluginOptions?: Record<string, unknown>, host = createFakeServerContext(), session: Session = host.context.session) {
   host.setSession("top", { id: "top" } as SessionInfo)
-  const setup = await setupPlugin({ ...host.context, ...(pluginOptions ? { options: pluginOptions } : {}) }, {
+  const setup = await setupPlugin({ ...host.context, session, ...(pluginOptions ? { options: pluginOptions } : {}) }, {
     boot: currentBoot(), warn: (error) => { throw error }, clock: host.clock,
   })
   await setup.stopLsp?.()
@@ -37,7 +38,7 @@ async function todo(host: Host, input: unknown, result: Record<string, unknown> 
 }
 
 const reminder = { type: "text", text: TODO_FANOUT_REMINDER }
-const compaction = (type: "session.compaction.ended" | "session.compaction.failed") =>
+const compaction = (type: "session.compaction.ended" | "session.compaction.failed" | "session.deleted") =>
   ({ type, id: "evt_1", created: 0, data: { sessionID: "top", reason: "auto" } }) as unknown as ServerEvent
 
 describe("todo fan-out reminder", () => {
@@ -129,5 +130,45 @@ describe("todo fan-out reminder", () => {
     // then
     expect(afterFailed).toBe("list")
     expect(afterEnded).toEqual([{ type: "text", text: "list" }, reminder])
+  })
+
+  test("deleting the session lets the next todo list get the reminder again", async () => {
+    // given
+    const host = await plugin()
+    host.setMessages("top", stored(armed))
+    await todo(host, init)
+    const before = await todo(host, append)
+
+    // when
+    await host.deliver(compaction("session.deleted"))
+    const after = await todo(host, append)
+
+    // then
+    expect(before).toBe("list")
+    expect(after).toEqual([{ type: "text", text: "list" }, reminder])
+  })
+
+  test("two todo lists that read the history at the same time give the reminder to one result only", async () => {
+    // given
+    const fake = createFakeServerContext()
+    let waiting = 0
+    let release = () => {}
+    const bothRead = new Promise<void>((resolve) => { release = resolve })
+    const session: Session = {
+      ...fake.context.session,
+      context: async (input) => {
+        if (++waiting === 2) release()
+        await bothRead
+        return fake.context.session.context(input)
+      },
+    }
+    const host = await plugin(undefined, fake, session)
+    host.setMessages("top", stored(armed))
+
+    // when
+    const results = await Promise.all([todo(host, init), todo(host, append)])
+
+    // then
+    expect(results.filter((result) => Array.isArray(result))).toEqual([[{ type: "text", text: "list" }, reminder]])
   })
 })
