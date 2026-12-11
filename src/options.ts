@@ -30,8 +30,7 @@ function readUltrawork(detector: unknown, report: (problem: string) => void): bo
 }
 
 /**
- * Reads `lsp.enabled`, `lsp.diagnostics`, `disabled_tools` and `keyword_detector`; a malformed value is reported and its
- * default kept.
+ * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
  */
 export function readSettings(options: PluginOptions | undefined, report: (problem: string) => void): Settings {
   const lsp = options?.lsp

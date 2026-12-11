@@ -258,7 +258,7 @@ When a prompt you type contains `ulw` or `ultrawork` as a word of its own, the p
 
 The directive names opencode's tools (`subagent`, `cancel`, `question`, shell `background`, Code Mode `execute`) instead of senpi's tools. [docs/senpi-parity.md](docs/senpi-parity.md) lists each changed or removed line with its original text.
 
-The `gate-reviewer` subagent is the reviewer that the directive's verification gate starts. It can read files, also outside the session directory (for example the notepad in the temporary directory), run commands and write its report to `.omo/evidence/<goal>-gate-review.md`. It cannot use other tools, also when your configuration allows them.
+The `gate-reviewer` subagent is the reviewer that the directive's verification gate starts. It can read files, also outside the session directory (for example the notepad in the temporary directory), run commands and write its report to `.omo/evidence/<goal>-gate-review.md`. It cannot use other tools, also when your configuration allows them. It runs on the model of the agent that starts it. To run it on a stronger model, set `agents.gate-reviewer.model` in the opencode config.
 
 ## Limitations
 

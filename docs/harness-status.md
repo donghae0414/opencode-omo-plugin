@@ -23,7 +23,7 @@
 | 완료 | 58 |
 | 진행 중 | 2 |
 | 예정 | 3 |
-| 미정 | 53 |
+| 미정 | 54 |
 | 제외 | 9 |
 
 ## todo
@@ -116,13 +116,14 @@
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
 | 훅 | `session.prompt`: ultrawork 키워드 감지 | `omoa:packages/omo-senpi/src/components/ultrawork/classify-input.ts`, `omoa:packages/omo-senpi/src/components/skill-pointers/strip-quoted-regions.ts` | 완료 | #11 | `src/ultrawork/classify.ts`, `src/ultrawork/inject.ts` | 단독 단어 `ulw`·`ultrawork`만. 따옴표·코드·인용·URL·이름·경로·부정 언급은 무시. 사용자 메시지 메타데이터에 표시를 남김 |
-| 훅 | `session.context`: ultrawork 지시문 주입 | `omoa:packages/omo-senpi/src/components/ultrawork/index.ts`, `omoa:packages/omo-senpi/skills/ultrawork/SKILL.md` | 완료 | #11 | `src/ultrawork/inject.ts`, `src/ultrawork/directive.ts`, `skills/ultrawork/SKILL.md` | 표시된 메시지 바로 앞에 숨은 메시지로 넣음(senpi와 같음). 지시문의 senpi 도구 이름은 opencode 도구로 바꿈. 바꾼 줄과 오너 결정으로 바꾼 이름(`bash` -> `shell`, `detached eval cell` -> Code Mode 백그라운드 작업, 출처 목록의 `memory`는 유지)은 senpi-parity Ultrawork 표에 원문·되돌릴 조건과 함께 있음. senpi의 빌드 시 지시문 검사(블록 하나, 금지 토큰)는 단위 테스트와 `prepublishOnly`가 대신함 |
+| 훅 | `session.context`: ultrawork 지시문 주입 | `omoa:packages/omo-senpi/src/components/ultrawork/index.ts`, `omoa:packages/omo-senpi/skills/ultrawork/SKILL.md` | 완료 | #11 | `src/ultrawork/inject.ts`, `src/ultrawork/directive.ts`, `skills/ultrawork/SKILL.md` | 표시된 메시지 바로 앞에 숨은 메시지로 넣음(senpi와 같음). 지시문의 senpi 도구 이름은 opencode 도구로 바꿈. 바꾼 줄과 뺀 줄은 모두 오너 결정이고(출처 목록의 `memory`는 유지), senpi-parity Ultrawork 표에 원문·되돌릴 조건과 함께 있음. senpi의 빌드 시 지시문 검사(블록 하나, 금지 토큰)는 단위 테스트와 `prepublishOnly`가 대신함 |
 | 훅 | ultrawork 재언급 리마인더 | `omoa:packages/omo-senpi/src/components/ultrawork/index.ts` | 완료 | #11 | `src/ultrawork/inject.ts`, `src/ultrawork/directive.ts` | 같은 기록의 두 번째 키워드부터 `<omo-ultrawork-reminder>`만 넣음 |
 | 훅 | ultrawork 압축 뒤 다시 주입 | `omoa:packages/omo-senpi/src/components/ultrawork/session-arming.ts` | 완료 | #11 | `src/ultrawork/inject.ts` | 압축으로 첫 키워드 메시지가 없어지면 다음 키워드가 전체 지시문을 받음 |
 | 훅 | ultrawork 스킬 로드 뒤 중복 주입 방지(`skill_expansion`) | `omoa:packages/omo-senpi/src/components/ultrawork/classify-input.ts`, `omoa:packages/omo-senpi/src/components/ultrawork/index.ts` | 완료 | #11 | `src/ultrawork/inject.ts` | 기록에 전체 지시문 본문(skill 도구 결과, 첨부 스킬, 붙여 넣은 본문)이 있을 때만 지시문을 받은 것으로 셈. 태그 언급만으로는 세지 않음. 뒤의 키워드는 리마인더만 받음 |
 | 훅 | ultrawork 모델별 지시문(gpt, default) | `omoa:packages/omo-senpi/src/components/ultrawork/directive-variants.ts`, `omoa:packages/omo-senpi/skills/ultrawork/references/gpt.md` | 제외 | #11 | — | 모든 모델이 같은 지시문을 받음. senpi-parity Ultrawork 참고 |
 | 훅 | ultrawork 자식 세션 억제 | `omoa:packages/omo-senpi/src/components/ultrawork/classify-input.ts` | 완료 | #11 | `src/ultrawork/inject.ts` | `parentID`가 있는 세션은 표시하지 않음 |
 | 옵션 | `keyword_detector` | `omoa:packages/omo-senpi/src/components/ultrawork/keyword-detector-settings.ts` | 완료 | #11 | `src/options.ts`, `src/server.ts` | `disabled_keywords`에 `ultrawork`, 또는 `ultrawork`가 없는 `enabled_expansions`이면 끔 |
+| TUI | 입력창 ultrawork 키워드 색 표시 | `senpi:packages/coding-agent/src/core/reserved-keywords.ts`, `senpi:packages/coding-agent/src/modes/interactive/theme/reserved-keyword-rainbow.ts` | 미정 | — | — | senpi는 키워드가 무장하는 위치의 `ulw`·`ultrawork`에 입력창에서 색을 칠함. opencode 플러그인은 입력 텍스트에 스타일을 줄 수 없음. opencode TUI, 웹, 데스크톱 앱에는 다른 표시 방법을 개발해야 함 |
 | 도구 | `memory` | `omoa:packages/omo-senpi/src/components/memory/tools.ts` | 예정 | — | — | **필수 구현 예정(형태 미정).** ultrawork 지시문에서 뺀 MEMORY 줄은 이 기능을 구현하면 되돌림(senpi-parity Ultrawork 참고) |
 
 ## 리뷰어·플랜 에이전트
