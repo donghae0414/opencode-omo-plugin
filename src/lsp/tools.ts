@@ -14,7 +14,7 @@ import {
 import { LspServerLookupError } from "./errors.js";
 import { inferExtensionFromDirectory } from "./infer-extension.js";
 import { LspManager } from "./manager.js";
-import type { Diagnostic, DocumentSymbol, Location, LocationLink, SeverityFilter, SymbolInfo } from "./types.js";
+import type { DocumentSymbol, Location, LocationLink, SeverityFilter, SymbolInfo } from "./types.js";
 import { handleMissingDependencyError } from "./utils.js";
 
 export const LSP_TOOL_NAMES = ["lsp_diagnostics", "lsp_goto_definition", "lsp_find_references", "lsp_symbols"] as const;
@@ -92,12 +92,6 @@ function severityFilter(params: Record<string, unknown>): SeverityFilter {
 	return "all";
 }
 
-function asDiagnosticArray(result: { items?: Diagnostic[] } | Diagnostic[] | null | undefined): Diagnostic[] {
-	if (!result) return [];
-	if (Array.isArray(result)) return result;
-	return result.items ?? [];
-}
-
 function isDocumentSymbol(symbol: DocumentSymbol | SymbolInfo): symbol is DocumentSymbol {
 	return "range" in symbol;
 }
@@ -154,8 +148,8 @@ async function executeLspDiagnostics(
 			});
 		}
 
-		const result = await withLspClient(filePath, async (client) => client.diagnostics(filePath), "diagnostics", options);
-		const diagnostics = filterDiagnosticsBySeverity(asDiagnosticArray(result), severity);
+		const result = await withLspClient(filePath, (client) => client.diagnostics(filePath, options.signal), "diagnostics", options);
+		const diagnostics = filterDiagnosticsBySeverity(result.kind === "fresh" ? result.items : [], severity);
 		const total = diagnostics.length;
 		const truncated = total > DEFAULT_MAX_DIAGNOSTICS;
 		const limited = truncated ? diagnostics.slice(0, DEFAULT_MAX_DIAGNOSTICS) : diagnostics;
@@ -166,13 +160,14 @@ async function executeLspDiagnostics(
 						...(truncated ? [`Found ${total} diagnostics (showing first ${DEFAULT_MAX_DIAGNOSTICS}):`] : []),
 						...limited.map(formatDiagnostic),
 					].join("\n");
-		return text(output, {
+		return text(result.kind === "fresh" ? output : result.message, {
 			filePath,
 			severity,
 			mode: "file",
 			diagnostics: diagnostics.map((diagnostic) => ({ file: filePath, diagnostic })),
 			totalDiagnostics: total,
 			truncated,
+			...(result.kind === "freshness_timeout" ? { errorKind: result.kind, error: result.message } : {}),
 		});
 	} catch (error) {
 		const message = handleMissingDependencyError(error);

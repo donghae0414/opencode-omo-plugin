@@ -8,6 +8,7 @@ import { findServerForExtension } from "./server-resolution.js";
 import type { Diagnostic, SeverityFilter } from "./types.js";
 
 const SKIP_DIRECTORIES = new Set(["node_modules", ".git", "dist", "build", ".next", "out"]);
+const DIRECTORY_CONCURRENCY = 4;
 
 interface FileDiagnostic {
 	filePath: string;
@@ -27,34 +28,6 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
 	if (!signal?.aborted) return;
 	if (signal.reason instanceof Error) throw signal.reason;
 	throw new DOMException("Aborted", "AbortError");
-}
-
-function awaitWithAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-	if (signal === undefined) return promise;
-	throwIfAborted(signal);
-	return new Promise<T>((resolvePromise, rejectPromise) => {
-		let settled = false;
-		const onAbort = () => {
-			if (settled) return;
-			settled = true;
-			rejectPromise(signal.reason instanceof Error ? signal.reason : new DOMException("Aborted", "AbortError"));
-		};
-		signal.addEventListener("abort", onAbort, { once: true });
-		promise.then(
-			(value) => {
-				if (settled) return;
-				settled = true;
-				signal.removeEventListener("abort", onAbort);
-				resolvePromise(value);
-			},
-			(error: unknown) => {
-				if (settled) return;
-				settled = true;
-				signal.removeEventListener("abort", onAbort);
-				rejectPromise(error);
-			},
-		);
-	});
 }
 
 export function collectFilesWithExtension(
@@ -156,24 +129,24 @@ export async function aggregateDiagnosticsForDirectory(
 
 	const client = await manager.getClient(root, server, signal);
 	try {
-		for (const file of filesToProcess) {
+		for (let start = 0; start < filesToProcess.length; start += DIRECTORY_CONCURRENCY) {
 			throwIfAborted(signal);
-			try {
-				const result = await awaitWithAbort(client.diagnostics(file), signal);
-				throwIfAborted(signal);
-				const filtered = filterDiagnosticsBySeverity(result.items, severity);
-				allDiagnostics.push(
-					...filtered.map((diagnostic) => ({
-						filePath: file,
-						diagnostic,
-					})),
-				);
-			} catch (e) {
-				if (signal?.aborted || isAbortError(e)) throw e;
-				fileErrors.push({
-					file,
-					error: e instanceof Error ? e.message : String(e),
-				});
+			const batch = filesToProcess.slice(start, start + DIRECTORY_CONCURRENCY);
+			const results = await Promise.allSettled(batch.map(async (file) => ({ file, result: await client.diagnostics(file, signal) })));
+			throwIfAborted(signal);
+			for (const [index, outcome] of results.entries()) {
+				if (outcome.status === "rejected") {
+					const error: unknown = outcome.reason;
+					if (!(error instanceof Error) || isAbortError(error)) throw error;
+					fileErrors.push({ file: batch[index], error: error.message });
+				} else {
+					const { file, result } = outcome.value;
+					if (result.kind === "freshness_timeout") fileErrors.push({ file, error: result.message });
+					else {
+						const filtered = filterDiagnosticsBySeverity(result.items, severity);
+						allDiagnostics.push(...filtered.map((diagnostic) => ({ filePath: file, diagnostic })));
+					}
+				}
 			}
 		}
 	} finally {

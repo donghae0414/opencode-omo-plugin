@@ -1,3 +1,5 @@
+import { JsonRpcResponseError } from "./errors.js";
+
 type JsonRpcId = number | string | null;
 
 interface PendingRequest {
@@ -56,30 +58,25 @@ export class JsonRpcConnection {
 		this.errorHandlers.push(handler);
 	}
 
-	async sendRequest<T>(method: string, params?: unknown): Promise<T> {
+	async sendRequest<T>(method: string, params?: unknown, signal?: AbortSignal): Promise<T> {
 		if (this.disposed) throw new Error("JSON-RPC connection is disposed");
+		signal?.throwIfAborted();
 
 		const id = this.nextRequestId;
 		this.nextRequestId += 1;
 		const message = params === undefined ? { jsonrpc: "2.0", id, method } : { jsonrpc: "2.0", id, method, params };
 
-		const responsePromise = new Promise<T>((resolve, reject) => {
-			this.pendingRequests.set(String(id), {
-				resolve(result) {
-					resolve(result as T);
-				},
-				reject,
-			});
-		});
-
+		const { promise, resolve, reject } = Promise.withResolvers<T>();
+		const abort = () => reject(signal?.reason);
 		try {
-			await this.writeMessage(message);
-		} catch (error) {
+			this.pendingRequests.set(String(id), { resolve: (result) => resolve(result as T), reject });
+			signal?.addEventListener("abort", abort, { once: true });
+			void this.writeMessage(message).catch(reject);
+			return await promise;
+		} finally {
 			this.pendingRequests.delete(String(id));
-			throw error;
+			signal?.removeEventListener("abort", abort);
 		}
-
-		return responsePromise;
 	}
 
 	async sendNotification(method: string, params?: unknown): Promise<void> {
@@ -284,11 +281,7 @@ function getMessageId(message: Record<string, unknown>): JsonRpcId | undefined {
 function jsonRpcErrorToError(value: unknown): Error {
 	if (!isJsonRpcObject(value)) return new Error("JSON-RPC request failed");
 	const message = typeof value["message"] === "string" ? value["message"] : "JSON-RPC request failed";
-	const error = new Error(message);
-	if (typeof value["code"] === "number") {
-		error.name = `JsonRpcError(${value["code"]})`;
-	}
-	return error;
+	return new JsonRpcResponseError(message, typeof value["code"] === "number" ? value["code"] : undefined);
 }
 
 function toError(error: unknown): Error {

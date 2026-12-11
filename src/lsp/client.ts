@@ -3,72 +3,66 @@ import { extname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { LspClientConnection } from "./connection.js";
+import {
+	DocumentDiagnostics, diagnosticsClock, type DiagnosticPublish, type DiagnosticsClock, type DiagnosticsResult,
+} from "./diagnostic-freshness.js";
+import { JsonRpcResponseError } from "./errors.js";
 import { getLanguageId } from "./language-mappings.js";
 import type {
 	Diagnostic,
 	DocumentSymbol,
 	Location,
 	LocationLink,
+	ResolvedServer,
 	SymbolInfo,
 } from "./types.js";
 
-const POST_OPEN_DELAY_MS = 1000;
-const POST_DIAGNOSTICS_WAIT_MS = 500;
+interface OpenDocument {
+	readonly text: string;
+	readonly diagnostics: DocumentDiagnostics;
+	readonly synchronized: Promise<void>;
+}
 
 export class LspClient extends LspClientConnection {
-	private readonly openedFiles = new Set<string>();
-	private readonly documentVersions = new Map<string, number>();
-	private readonly lastSyncedText = new Map<string, string>();
-	private readonly diagnosticPullErrors: Error[] = [];
+	private readonly documents = new Map<string, OpenDocument>();
+	private pullSupported = true;
 
-	getDiagnosticPullErrors(): readonly Error[] {
-		return this.diagnosticPullErrors;
+	constructor(root: string, server: ResolvedServer, private readonly clock: DiagnosticsClock = diagnosticsClock) {
+		super(root, server);
 	}
 
-	async openFile(filePath: string): Promise<void> {
+	protected override onDiagnosticPublish(publish: DiagnosticPublish): void {
+		this.documents.get(publish.uri)?.diagnostics.publish(publish);
+	}
+
+	private synchronize(filePath: string): OpenDocument {
 		const absPath = resolve(filePath);
 		const uri = pathToFileURL(absPath).href;
 		const text = readFileSync(absPath, "utf-8");
 
-		if (!this.openedFiles.has(absPath)) {
-			const ext = extname(absPath);
-			const languageId = getLanguageId(ext);
-			const version = 1;
+		const prior = this.documents.get(uri);
+		if (prior?.text === text) return prior;
 
-			await this.sendNotification("textDocument/didOpen", {
-				textDocument: {
-					uri,
-					languageId,
-					version,
-					text,
-				},
+		const diagnostics = prior?.diagnostics ?? new DocumentDiagnostics(this.clock);
+		const version = diagnostics.advance();
+		const synchronized = prior
+			? prior.synchronized.then(async () => {
+				await this.sendNotification("textDocument/didChange", {
+					textDocument: { uri, version },
+					contentChanges: [{ text }],
+				});
+				await this.sendNotification("textDocument/didSave", { textDocument: { uri }, text });
+			})
+			: this.sendNotification("textDocument/didOpen", {
+				textDocument: { uri, languageId: getLanguageId(extname(absPath)), version, text },
 			});
+		const document = { text, diagnostics, synchronized };
+		this.documents.set(uri, document);
+		return document;
+	}
 
-			this.openedFiles.add(absPath);
-			this.documentVersions.set(uri, version);
-			this.lastSyncedText.set(uri, text);
-			await new Promise((r) => setTimeout(r, POST_OPEN_DELAY_MS));
-			return;
-		}
-
-		const prevText = this.lastSyncedText.get(uri);
-		if (prevText === text) {
-			return;
-		}
-
-		const nextVersion = (this.documentVersions.get(uri) ?? 1) + 1;
-		this.documentVersions.set(uri, nextVersion);
-		this.lastSyncedText.set(uri, text);
-
-		await this.sendNotification("textDocument/didChange", {
-			textDocument: { uri, version: nextVersion },
-			contentChanges: [{ text }],
-		});
-
-		await this.sendNotification("textDocument/didSave", {
-			textDocument: { uri },
-			text,
-		});
+	async openFile(filePath: string): Promise<void> {
+		await this.synchronize(filePath).synchronized;
 	}
 
 	async definition(
@@ -109,33 +103,30 @@ export class LspClient extends LspClientConnection {
 		return this.sendRequest<SymbolInfo[]>("workspace/symbol", { query });
 	}
 
-	private isUnsupportedDiagnosticPullError(error: unknown): boolean {
-		if (!(error instanceof Error)) return false;
-		const code = "code" in error && typeof error.code === "number" ? error.code : undefined;
-		if (code === -32601) return true;
-		return /unsupported|not supported|method not found|unknown request/i.test(error.message);
-	}
-
-	async diagnostics(filePath: string): Promise<{ items: Diagnostic[] }> {
+	async diagnostics(filePath: string, signal?: AbortSignal): Promise<DiagnosticsResult> {
+		signal?.throwIfAborted();
 		const absPath = resolve(filePath);
 		const uri = pathToFileURL(absPath).href;
-		await this.openFile(absPath);
-		await new Promise((r) => setTimeout(r, POST_DIAGNOSTICS_WAIT_MS));
-
-		try {
-			const result = await this.sendRequest<{ items?: Diagnostic[] }>("textDocument/diagnostic", {
-				textDocument: { uri },
-			});
-			if (result.items) {
-				return { items: result.items };
-			}
-		} catch (error) {
-			if (!this.isUnsupportedDiagnosticPullError(error)) {
-				this.diagnosticPullErrors.push(error instanceof Error ? error : new Error(String(error)));
-			}
-		}
-
-		return { items: this.getStoredDiagnostics(uri) };
+		const doc = this.synchronize(absPath);
+		await doc.synchronized;
+		return doc.diagnostics.collect(absPath, {
+			supported: () => this.pullSupported,
+			request: async (active) => {
+				await this.documents.get(uri)?.synchronized;
+				active.throwIfAborted();
+				try {
+					const result = await this.sendRequest<{ items?: Diagnostic[] } | null>(
+						"textDocument/diagnostic", { textDocument: { uri } }, active,
+					);
+					return result?.items;
+				} catch (error) {
+					if (!(error instanceof JsonRpcResponseError)) throw error;
+					if (error.code === -32601 || /unsupported|not supported|method not found|unknown request/i.test(error.message)) {
+						this.pullSupported = false;
+					}
+					return undefined;
+				}
+			},
+		}, signal);
 	}
-
 }

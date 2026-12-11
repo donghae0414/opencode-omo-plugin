@@ -85,6 +85,9 @@ export function createPostEditDiagnostics(directory: string, diagnose: Diagnose)
       cache.notInstalled.add(availability.serverId)
       return `\n\nLSP note for ${filePath} (the edit itself is not affected):\n${result.content}`
     }
+    if (result.metadata.errorKind === "freshness_timeout") {
+      return `\n\nLSP note for ${filePath} (the edit itself is not affected):\n${result.content}`
+    }
     if (result.metadata.totalDiagnostics === 0) return undefined
     return `\n\nLSP errors detected in ${filePath}, please fix:\n${result.content}`
   }

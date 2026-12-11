@@ -150,6 +150,20 @@ describe("post-edit diagnostics through the plugin", () => {
 })
 
 describe("post-edit session cache", () => {
+  test("an edit reports a freshness timeout without treating it as an error in the file", async () => {
+    const postEdit = createPostEditDiagnostics(root, async () => ({
+      content: "No fresh diagnostics received for src/main.ts within 3000ms.",
+      metadata: { errorKind: "freshness_timeout", totalDiagnostics: 0 },
+    }))
+    const event = completed("edit", { path: "src/main.ts" }, { output: "Edited src/main.ts" }, true)
+
+    await postEdit.after(event)
+
+    expect(event.result.output).toContain("the edit itself is not affected")
+    expect(event.result.output).toContain("No fresh diagnostics received")
+    expect(event.result.output).not.toContain("LSP errors detected")
+  })
+
   test("a file type with no configured server is looked up once per session, and compaction forgets it", async () => {
     // given
     const runtime = createLspRuntime(root)

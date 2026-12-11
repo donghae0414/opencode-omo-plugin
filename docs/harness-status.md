@@ -76,11 +76,11 @@
 
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
-| 도구 | `lsp_diagnostics` | `omoa:packages/omo-senpi/src/components/lsp/index.ts` | 완료 | #2 | `src/lsp/tools.ts`, `src/lsp/register.ts`, `src/lsp/directory-diagnostics.ts` | 구현은 lsp-tools-mcp에서 옮김 |
+| 도구 | `lsp_diagnostics` | `omoa:packages/omo-senpi/src/components/lsp/index.ts` | 완료 | #2, #7 | `src/lsp/tools.ts`, `src/lsp/register.ts`, `src/lsp/client.ts`, `src/lsp/diagnostic-freshness.ts`, `src/lsp/directory-diagnostics.ts` | 현재 문서 버전의 진단만 반환함. 디렉터리에서는 동시에 최대 4개 파일을 검사함 |
 | 도구 | `lsp_goto_definition` | `omoa:packages/omo-senpi/src/components/lsp/index.ts` | 완료 | #2 | `src/lsp/tools.ts`, `src/lsp/register.ts` | |
 | 도구 | `lsp_find_references` | `omoa:packages/omo-senpi/src/components/lsp/index.ts` | 완료 | #2 | `src/lsp/tools.ts`, `src/lsp/register.ts` | |
 | 도구 | `lsp_symbols` | `omoa:packages/omo-senpi/src/components/lsp/index.ts` | 완료 | #2 | `src/lsp/tools.ts`, `src/lsp/register.ts` | |
-| 훅 | `tool.execute.after`: 편집 후 진단 | `omoa:packages/omo-senpi/src/components/lsp/post-edit-diagnostics.ts` | 완료 | #2 | `src/lsp/post-edit.ts`, `src/lsp/register.ts` | `write`·`edit`·`patch` 뒤 오류만 붙임 |
+| 훅 | `tool.execute.after`: 편집 후 진단 | `omoa:packages/omo-senpi/src/components/lsp/post-edit-diagnostics.ts` | 완료 | #2, #7 | `src/lsp/post-edit.ts`, `src/lsp/register.ts`, `src/lsp/diagnostic-freshness.ts` | `write`·`edit`·`patch` 뒤 현재 오류를 붙임. 3초 안에 새 진단이 없으면 그 사실을 알림 |
 | 훅 | `session.compaction`: 편집 후 진단 캐시 초기화 | `omoa:packages/omo-senpi/src/components/lsp/post-edit-diagnostics.ts` | 완료 | #2 | `src/lsp/register.ts` | |
 | 옵션 | `lsp.enabled` | `omoa:packages/omo-senpi/src/components/lsp/index.ts` | 완료 | #2 | `src/options.ts`, `src/lsp/register.ts` | 기본 `true` |
 | 옵션 | `lsp.diagnostics` | `omoa:packages/omo-senpi/src/components/lsp/index.ts` | 완료 | #2 | `src/options.ts`, `src/lsp/register.ts` | 기본 `true` |

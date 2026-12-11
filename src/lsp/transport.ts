@@ -2,6 +2,7 @@ import { delimiter } from "node:path";
 
 import { reportBestEffortCleanupError } from "./cleanup-errors.js";
 import { REQUEST_TIMEOUT_MS, STOP_HARD_KILL_TIMEOUT_MS, STOP_SIGKILL_GRACE_MS } from "./constants.js";
+import type { DiagnosticPublish } from "./diagnostic-freshness.js";
 import { LspConnectionClosedError, LspProcessExitedError, LspRequestTimeoutError } from "./errors.js";
 import { JsonRpcConnection } from "./json-rpc-connection.js";
 import { type SpawnedProcess, spawnProcess } from "./process.js";
@@ -10,11 +11,6 @@ import type { Diagnostic, ResolvedServer } from "./types.js";
 
 interface ConfigurationItem {
 	section?: string;
-}
-
-interface DiagnosticsParams {
-	uri: string;
-	diagnostics: Diagnostic[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -32,10 +28,11 @@ function parseConfigurationItems(params: unknown): ConfigurationItem[] {
 	return items;
 }
 
-function parseDiagnosticsParams(params: unknown): DiagnosticsParams | null {
-	if (!isRecord(params) || typeof params["uri"] !== "string") return null;
-	const diagnostics = Array.isArray(params["diagnostics"]) ? params["diagnostics"].filter(isDiagnostic) : [];
-	return { uri: params["uri"], diagnostics };
+function parseDiagnosticsParams(params: unknown): DiagnosticPublish | undefined {
+	if (!isRecord(params) || typeof params["uri"] !== "string" || !Array.isArray(params["diagnostics"])) return;
+	const version = params["version"];
+	if (version !== undefined && (typeof version !== "number" || !Number.isInteger(version))) return;
+	return { uri: params["uri"], items: params["diagnostics"].filter(isDiagnostic), version };
 }
 
 export class LspClientTransport {
@@ -43,7 +40,6 @@ export class LspClientTransport {
 	protected connection: JsonRpcConnection | null = null;
 	protected readonly stderrBuffer: string[] = [];
 	protected processExited = false;
-	protected readonly diagnosticsStore = new Map<string, Diagnostic[]>();
 
 	constructor(
 		protected readonly root: string,
@@ -83,13 +79,14 @@ export class LspClientTransport {
 			throw new LspProcessExitedError(this.server.id, this.root, this.proc.exitCode, stderr.slice(-2000));
 		}
 
-		this.connection = new JsonRpcConnection(this.proc.stdout, this.proc.stdin);
+		this.attachConnection(this.proc.stdout, this.proc.stdin);
+	}
 
+	protected attachConnection(reader: NodeJS.ReadableStream, writer: NodeJS.WritableStream): void {
+		this.connection = new JsonRpcConnection(reader, writer);
 		this.connection.onNotification("textDocument/publishDiagnostics", (params) => {
 			const diagnosticsParams = parseDiagnosticsParams(params);
-			if (diagnosticsParams?.uri) {
-				this.diagnosticsStore.set(diagnosticsParams.uri, diagnosticsParams.diagnostics);
-			}
+			if (diagnosticsParams) this.onDiagnosticPublish(diagnosticsParams);
 		});
 
 		this.connection.onRequest("workspace/configuration", (params) => {
@@ -136,9 +133,9 @@ export class LspClientTransport {
 		);
 	}
 
-	protected sendRequest<T>(method: string): Promise<T>;
-	protected sendRequest<T>(method: string, params: unknown): Promise<T>;
-	protected async sendRequest<T>(method: string, ...args: [] | [unknown]): Promise<T> {
+	protected onDiagnosticPublish(_publish: DiagnosticPublish): void {}
+
+	protected async sendRequest<T>(method: string, params?: unknown, signal?: AbortSignal): Promise<T> {
 		if (!this.connection) throw new Error("LSP client not started");
 
 		if (this.processExited || (this.proc && this.proc.exitCode !== null)) {
@@ -151,24 +148,17 @@ export class LspClientTransport {
 			);
 		}
 
-		let timeoutHandle: NodeJS.Timeout | null = null;
-		const timeoutPromise = new Promise<never>((_, reject) => {
-			timeoutHandle = setTimeout(() => {
-				const stderrTail = this.stderrBuffer.slice(-5).join("\n");
-				reject(new LspRequestTimeoutError(method, stderrTail || undefined));
-			}, REQUEST_TIMEOUT_MS);
-		});
+		const timeout = new AbortController();
+		const timeoutHandle = setTimeout(() => {
+			const stderrTail = this.stderrBuffer.slice(-5).join("\n");
+			timeout.abort(new LspRequestTimeoutError(method, stderrTail || undefined));
+		}, REQUEST_TIMEOUT_MS);
+		const active = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
 
 		try {
-			const requestPromise =
-				args.length === 0
-					? this.connection.sendRequest<T>(method)
-					: this.connection.sendRequest<T>(method, args[0]);
-			const result = await Promise.race([requestPromise, timeoutPromise]);
-			if (timeoutHandle !== null) clearTimeout(timeoutHandle);
-			return result;
+			return await this.connection.sendRequest<T>(method, params, active);
 		} catch (error) {
-			if (timeoutHandle !== null) clearTimeout(timeoutHandle);
+			if (signal?.aborted) signal.throwIfAborted();
 			if (this.processExited || (this.proc && this.proc.exitCode !== null)) {
 				throw new LspProcessExitedError(
 					this.server.id,
@@ -181,6 +171,8 @@ export class LspClientTransport {
 				throw new LspConnectionClosedError(this.server.id, this.root, error.message);
 			}
 			throw error;
+		} finally {
+			clearTimeout(timeoutHandle);
 		}
 	}
 
@@ -264,11 +256,6 @@ export class LspClientTransport {
 		}
 
 		this.processExited = true;
-		this.diagnosticsStore.clear();
-	}
-
-	getStoredDiagnostics(uri: string): Diagnostic[] {
-		return this.diagnosticsStore.get(uri) ?? [];
 	}
 }
 
