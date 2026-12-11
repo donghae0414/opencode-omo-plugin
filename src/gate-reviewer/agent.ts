@@ -11,10 +11,12 @@ export const gateReviewerTools = (lspTools: readonly string[]) =>
 
 // 모델을 설정하지 않는다. 그래서 호출한 에이전트의 모델로 실행한다. 사용자의 `agents.gate-reviewer` 설정이 우선한다.
 // senpi처럼 표시 이름을 따로 두지 않고, explore·librarian의 읽기 규칙도 붙이지 않는다(`readOnly: false`).
+// senpi gate-reviewer에는 경로 규칙이 없다. 그래서 `external_directory`를 허용한다. 검토자는 작업 디렉터리 밖의
+// notepad(`mktemp -t`)와 증거(`$RUN_TMP`)를 읽을 수 있다.
 export async function registerGateReviewerAgent(ctx: Parameters<typeof registerCuratedAgent>[0], lspTools: readonly string[]) {
   await registerCuratedAgent(ctx, {
     id: GATE_REVIEWER,
-    tools: gateReviewerTools(lspTools),
+    tools: [...gateReviewerTools(lspTools), "external_directory"],
     readOnly: false,
     configure(item) {
       item.description = GATE_REVIEWER_DESCRIPTION

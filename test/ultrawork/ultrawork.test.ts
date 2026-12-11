@@ -246,13 +246,13 @@ describe("ultrawork directive text", () => {
 })
 
 describe("gate-reviewer agent", () => {
-  test("is a subagent without a model or display name that can read, run commands and write its report, and nothing else", async () => {
+  test("is a subagent without a model or display name that can read (also outside the directory), run commands and write its report, and nothing else", async () => {
     // given
     const host = await plugin()
     const agent = host.agents().get(GATE_REVIEWER)!
 
     // when
-    const denied = await Promise.all(["websearch", "external_directory", "subagent"].map((action) =>
+    const evaluated = await Promise.all(["websearch", "subagent", "external_directory"].map((action) =>
       host.evaluate({ agent: GATE_REVIEWER, action, effect: "allow" } as never)))
 
     // then
@@ -263,11 +263,11 @@ describe("gate-reviewer agent", () => {
     expect(agent.system).toBe(GATE_REVIEWER_PROMPT)
     expect(agent.permissions).toEqual([
       { action: "*", resource: "*", effect: "deny" },
-      ...gateReviewerTools(ALL_LSP).map((action) => ({ action, resource: "*", effect: "allow" as const })),
+      ...[...gateReviewerTools(ALL_LSP), "external_directory"].map((action) => ({ action, resource: "*", effect: "allow" as const })),
       { action: "remote_research", resource: "*", effect: "deny" },
     ])
-    expect(denied.map((result) => result.effect)).toEqual(["deny", "deny", "deny"])
-    expect(denied[0]!.message).toBe("The gate-reviewer agent cannot use websearch.")
+    expect(evaluated.map((result) => result.effect)).toEqual(["deny", "deny", "allow"])
+    expect(evaluated[0]!.message).toBe("The gate-reviewer agent cannot use websearch.")
   })
 })
 

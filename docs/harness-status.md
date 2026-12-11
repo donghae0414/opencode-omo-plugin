@@ -129,7 +129,7 @@
 
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
-| 서브에이전트 | `gate-reviewer` | `omoa:packages/senpi-task/src/agents/builtin/gate-reviewer.ts` | 완료 | #11 | `src/gate-reviewer/agent.ts`, `src/gate-reviewer/prompt.ts`, `src/agents/curated.ts` | ultrawork 검토 게이트의 검토자. 읽기, 명령 실행, 보고서 쓰기만 허용; explore·librarian의 읽기 규칙과 표시 이름은 없음(senpi와 같음); 프롬프트는 SUL-1.0 |
+| 서브에이전트 | `gate-reviewer` | `omoa:packages/senpi-task/src/agents/builtin/gate-reviewer.ts` | 완료 | #11 | `src/gate-reviewer/agent.ts`, `src/gate-reviewer/prompt.ts`, `src/agents/curated.ts` | ultrawork 검토 게이트의 검토자. 읽기(작업 디렉터리 밖 포함), 명령 실행, 보고서 쓰기만 허용; `.env` 확인 규칙과 표시 이름은 없음(senpi와 같음); 프롬프트는 SUL-1.0 |
 | 서브에이전트 | `plan-consultant` | `omoa:packages/senpi-task/src/agents/builtin/plan-consultant.ts` | 예정 | — | — | ulw-plan(`omoa:packages/omo-senpi/skills/ulw-plan/`)과 함께 |
 | 서브에이전트 | `plan-reviewer` | `omoa:packages/senpi-task/src/agents/builtin/plan-reviewer.ts` | 예정 | — | — | ulw-plan과 함께 |
 

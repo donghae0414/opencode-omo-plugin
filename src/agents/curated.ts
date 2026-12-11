@@ -6,7 +6,7 @@ export type Rule = AgentItem["permissions"][number]
 
 export type CuratedAgent = {
   readonly id: string
-  /** 에이전트가 사용할 수 있는 도구의 이름이다. 각 도구는 모든 리소스에서 허용한다. */
+  /** 에이전트가 사용할 수 있는 도구와 권한 동작(예: `external_directory`)의 이름이다. 각 이름은 모든 리소스에서 허용한다. */
   readonly tools: readonly string[]
   /** true이면 이미 있는 에이전트만 바꾼다. 다른 플러그인이 지운 내장 에이전트는 다시 만들지 않는다. */
   readonly existingOnly?: boolean
