@@ -20,7 +20,7 @@
 
 | 상태 | 개수 |
 |---|---|
-| 완료 | 57 |
+| 완료 | 58 |
 | 진행 중 | 0 |
 | 예정 | 5 |
 | 미정 | 53 |
@@ -116,10 +116,11 @@
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
 | 훅 | `session.prompt`: ultrawork 키워드 감지 | `omoa:packages/omo-senpi/src/components/ultrawork/classify-input.ts`, `omoa:packages/omo-senpi/src/components/skill-pointers/strip-quoted-regions.ts` | 완료 | #11 | `src/ultrawork/classify.ts`, `src/ultrawork/inject.ts` | 단독 단어 `ulw`·`ultrawork`만. 따옴표·코드·인용·URL·이름·경로·부정 언급은 무시. 사용자 메시지 메타데이터에 표시를 남김 |
-| 훅 | `session.context`: ultrawork 지시문 주입 | `omoa:packages/omo-senpi/src/components/ultrawork/index.ts`, `omoa:packages/omo-senpi/skills/ultrawork/SKILL.md`, `omoa:packages/omo-senpi/skills/ultrawork/references/gpt.md` | 완료 | #11 | `src/ultrawork/inject.ts`, `src/ultrawork/directive.ts`, `src/ultrawork/directives/default.md`, `src/ultrawork/directives/gpt.md` | 표시된 메시지 바로 뒤에 숨은 메시지로 넣음. 지시문의 senpi 도구 이름은 opencode 도구로 바꿈. 바꾼 줄과 오너 결정으로 바꾼 이름(`bash` -> `shell`, `detached eval cell` -> Code Mode 백그라운드 작업, 출처 목록의 `memory`는 유지)은 senpi-parity Ultrawork 표에 원문·되돌릴 조건과 함께 있음 |
+| 훅 | `session.context`: ultrawork 지시문 주입 | `omoa:packages/omo-senpi/src/components/ultrawork/index.ts`, `omoa:packages/omo-senpi/skills/ultrawork/SKILL.md` | 완료 | #11 | `src/ultrawork/inject.ts`, `src/ultrawork/directive.ts`, `skills/ultrawork/SKILL.md` | 표시된 메시지 바로 뒤에 숨은 메시지로 넣음. 지시문의 senpi 도구 이름은 opencode 도구로 바꿈. 바꾼 줄과 오너 결정으로 바꾼 이름(`bash` -> `shell`, `detached eval cell` -> Code Mode 백그라운드 작업, 출처 목록의 `memory`는 유지)은 senpi-parity Ultrawork 표에 원문·되돌릴 조건과 함께 있음 |
 | 훅 | ultrawork 재언급 리마인더 | `omoa:packages/omo-senpi/src/components/ultrawork/index.ts` | 완료 | #11 | `src/ultrawork/inject.ts`, `src/ultrawork/directive.ts` | 같은 기록의 두 번째 키워드부터 `<omo-ultrawork-reminder>`만 넣음 |
 | 훅 | ultrawork 압축 뒤 다시 주입 | `omoa:packages/omo-senpi/src/components/ultrawork/session-arming.ts` | 완료 | #11 | `src/ultrawork/inject.ts` | 압축으로 첫 키워드 메시지가 없어지면 다음 키워드가 전체 지시문을 받음 |
-| 훅 | ultrawork 모델별 지시문(gpt, default) | `omoa:packages/omo-senpi/src/components/ultrawork/directive-variants.ts` | 완료 | #11 | `src/ultrawork/directive.ts` | GPT와 DeepSeek V4.1 Flash는 gpt 종류 |
+| 훅 | ultrawork 스킬 로드 뒤 중복 주입 방지(`skill_expansion`) | `omoa:packages/omo-senpi/src/components/ultrawork/classify-input.ts`, `omoa:packages/omo-senpi/src/components/ultrawork/index.ts` | 완료 | #11 | `src/ultrawork/inject.ts` | 기록에 ultrawork 스킬 본문(skill 도구 결과, 첨부 스킬)이 있으면 지시문을 받은 것으로 셈. 뒤의 키워드는 리마인더만 받음 |
+| 훅 | ultrawork 모델별 지시문(gpt, default) | `omoa:packages/omo-senpi/src/components/ultrawork/directive-variants.ts`, `omoa:packages/omo-senpi/skills/ultrawork/references/gpt.md` | 제외 | #11 | — | 모든 모델이 같은 지시문을 받음. senpi-parity Ultrawork 참고 |
 | 훅 | ultrawork 자식 세션 억제 | `omoa:packages/omo-senpi/src/components/ultrawork/classify-input.ts` | 완료 | #11 | `src/ultrawork/inject.ts` | `parentID`가 있는 세션은 표시하지 않음 |
 | 옵션 | `keyword_detector` | `omoa:packages/omo-senpi/src/components/ultrawork/keyword-detector-settings.ts` | 완료 | #11 | `src/options.ts`, `src/server.ts` | `disabled_keywords`에 `ultrawork`, 또는 `ultrawork`가 없는 `enabled_expansions`이면 끔 |
 | 도구 | `memory` | `omoa:packages/omo-senpi/src/components/memory/tools.ts` | 예정 | — | — | **필수 구현 예정(형태 미정).** ultrawork 지시문에서 뺀 MEMORY 줄은 이 기능을 구현하면 되돌림(senpi-parity Ultrawork 참고) |
@@ -137,7 +138,7 @@
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
 | 도구 | `monitor` | `builtin/terminal/` | 미정 | — | — | 명령·파일·세션 변화 구독. #11의 ultrawork 지시문은 대신 셸 `background: true`의 until 게이트를 안내함. 없는 기능(줄 필터 이벤트, 다른 세션 감시, persistent)은 senpi-parity Ultrawork 참고 |
-| 훅 | notepad(작업 메모 파일 규약) | `omoa:packages/omo-senpi/src/components/ultrawork/` | 완료 | #11 | `src/ultrawork/directives/default.md`, `src/ultrawork/directives/gpt.md` | 지시문의 규칙으로만 있음. 전용 도구는 없음 |
+| 훅 | notepad(작업 메모 파일 규약) | `omoa:packages/omo-senpi/src/components/ultrawork/` | 완료 | #11 | `skills/ultrawork/SKILL.md` | 지시문의 규칙으로만 있음. 전용 도구는 없음 |
 | 도구 | team (`team_create` 등) | `omoa:packages/senpi-task/src/tools/team/` | 미정 | — | — | #11의 ultrawork 지시문에서 team 문단을 뺌. 다른 에이전트가 필요한 기능을 만들 때 위임 방식을 다시 정함 |
 | 옵션 | category 라우팅 | `omoa:packages/senpi-task/src/tools/task/` | 미정 | — | — | 작업 종류별 모델 선택. #11의 ultrawork 지시문에서 category 문장을 뺌. 다른 에이전트가 필요한 기능을 만들 때 위임 방식을 다시 정함 |
 | 도구 | `eval` | `senpi:packages/senpi-codemode/src/` | 미정 | — | — | opencode에는 자체 Code Mode가 있음. README의 Install 절은 opencode 실험 플래그 `full_codemode`·`codemode_repl`을 켜도록 권장함 |
@@ -186,7 +187,7 @@ omo-senpi가 싣는 스킬이다. `omoa:packages/omo-senpi/skills/`의 스킬과
 
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | opencode 대체 | 추천 | 비고 |
 |---|---|---|---|---|---|---|---|---|
-| 스킬 | `ultrawork` | `senpi-skills/ultrawork/` | 제외 | — | — | 없음 | 제외: 지시문은 훅이 넣음 | 본문은 `src/ultrawork/directives/`에 있음(#11). senpi-parity 참고 |
+| 스킬 | `ultrawork` | `senpi-skills/ultrawork/` | 완료 | #11 | `skills/ultrawork/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: senpi처럼 스킬 본문이 지시문이고 키워드 훅도 같은 본문을 넣음 | 스킬을 불러온 기록에는 키워드 훅이 다시 넣지 않음. senpi-parity 참고 |
 | 스킬 | `ulw-plan` | `senpi-skills/ulw-plan/` | 미정 | — | — | 없음 | 이식: plan-consultant·plan-reviewer(예정)와 한 묶음임 | |
 | 스킬 | `ulw-execute` | `shared-skills/ulw-execute/` | 예정 | #11 | `skills/ulw-execute/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: ulw-plan 계획을 실행하는 짝임 | #11은 초안만 실음. **원문 복원 또는 구현 필요** |
 | 스킬 | `ulw-loop` | `senpi-skills/ulw-loop/` | 예정 | #11 | `skills/ulw-loop/SKILL.md`, `src/skills/register.ts` | 일부만: `opencode:packages/core/src/plugin/goal.ts`(내장 `/goal`) | 이식: gate-reviewer(#11)와 한 묶음임 | #11은 초안만 실음. **원문 복원 또는 구현 필요** |

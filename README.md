@@ -16,9 +16,9 @@ Built for opencode 2.5.1. Nine features so far, all following senpi:
 - **LSP tools**: `lsp_diagnostics`, `lsp_goto_definition`, `lsp_find_references` and `lsp_symbols` as native tools.
 - **librarian**: a read-only `librarian` subagent for remote research. It has senpi's prompt and a `gh`/`curl` broker tool that uses no shell.
 - **ast-grep tools**: `ast_grep_search`, `ast_grep_rewrite` and `ast_grep_scan` for structural code search and rewrites.
-- **ultrawork**: type `ulw` or `ultrawork` in a prompt and the agent gets senpi's ultrawork directive as a hidden message.
+- **ultrawork**: type `ulw` or `ultrawork` in a prompt and the agent gets senpi's ultrawork directive as a hidden message. The directive is the body of the bundled `ultrawork` skill. A session that already loaded the skill gets only a short reminder.
 - **gate-reviewer**: a `gate-reviewer` subagent that audits finished work against its success criteria and writes a report.
-- **bundled skills**: the `ast-grep` skill, and draft `ulw-loop` and `ulw-execute` skills, loaded with opencode's `skill` tool.
+- **bundled skills**: the `ast-grep` and `ultrawork` skills, and draft `ulw-loop` and `ulw-execute` skills, loaded with opencode's `skill` tool.
 
 The todo and goal code started from [opencode-todo-goal](https://github.com/donghae0414/opencode-todo-goal) v0.2.0 and was then brought up to senpi's latest behavior. [docs/senpi-parity.md](docs/senpi-parity.md) (Korean) lists, item by item, what matches senpi, what was adapted for opencode, and what was left out and why. [docs/harness-status.md](docs/harness-status.md) (Korean) tracks every hook, subagent, tool, command, option and TUI piece: done, in progress, planned or undecided.
 
@@ -282,4 +282,4 @@ bun run qa:tui       # TUI screenshots
 
 ## License
 
-MIT, except the files that start with `SPDX-License-Identifier: LicenseRef-SUL-1.0`: `src/explore/prompt.ts` and `src/librarian/prompt.ts` (senpi's explore and librarian prompts) the ported ast-grep tools in `src/ast-grep/` (all but `binary.ts` and `register.ts`), the ultrawork files `src/ultrawork/classify.ts`, `src/ultrawork/directive.ts` and `src/ultrawork/directives/*.md`, the gate-reviewer prompt `src/gate-reviewer/prompt.ts`, and the draft skills `skills/ulw-loop/` and `skills/ulw-execute/` are under the Sustainable Use License 1.0 ([LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md)), which allows free non-commercial and internal use. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.
+MIT, except the files that start with `SPDX-License-Identifier: LicenseRef-SUL-1.0`: `src/explore/prompt.ts` and `src/librarian/prompt.ts` (senpi's explore and librarian prompts) the ported ast-grep tools in `src/ast-grep/` (all but `binary.ts` and `register.ts`), the ultrawork files `src/ultrawork/classify.ts`, `src/ultrawork/directive.ts` and the `ultrawork` skill `skills/ultrawork/`, the gate-reviewer prompt `src/gate-reviewer/prompt.ts`, and the draft skills `skills/ulw-loop/` and `skills/ulw-execute/` are under the Sustainable Use License 1.0 ([LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md)), which allows free non-commercial and internal use. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.
