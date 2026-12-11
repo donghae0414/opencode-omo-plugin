@@ -11,12 +11,14 @@ import type { FakeServerHarness, ServerEvent, SessionHookInput, SessionInfo, Ses
 type AfterExecute = ToolHooks["execute.after"]
 
 type Session = FakeServerHarness["context"]["session"]
+const logs = new WeakMap<object, string[]>()
 
 async function plugin(pluginOptions?: Record<string, unknown>, host = createFakeServerContext(), session: Session = host.context.session) {
   host.setSession("top", { id: "top" } as SessionInfo)
   const setup = await setupPlugin({ ...host.context, session, ...(pluginOptions ? { options: pluginOptions } : {}) }, {
-    boot: currentBoot(), warn: (error) => { throw error }, clock: host.clock,
+    boot: currentBoot(), warn: (error) => { throw error }, clock: host.clock, log: (message) => logs.get(host)!.push(message),
   })
+  logs.set(host, [])
   await setup.stopLsp?.()
   return host
 }
@@ -55,6 +57,8 @@ describe("todo fan-out reminder", () => {
     // then
     expect(first).toEqual([{ type: "text", text: "list 1" }, reminder])
     expect(second).toBe("list 2")
+    expect(logs.get(host)).toHaveLength(1)
+    expect(JSON.parse(logs.get(host)![0]!.slice(logs.get(host)![0]!.indexOf("{")))).toEqual({ sessionID: "top", op: "init" })
   })
 
   test("content blocks and an output-only result keep their content before the reminder block", async () => {

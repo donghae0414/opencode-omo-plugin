@@ -1,7 +1,7 @@
 import type { Plugin } from "@opencode/plugin"
 import type { ToolHooks } from "@opencode/plugin/promise/tool"
 import { safeHook } from "../hooks.ts"
-import type { Warn } from "../hooks.ts"
+import type { Log, Warn } from "../hooks.ts"
 import { TODO_FANOUT_REMINDER } from "../ultrawork/directive.ts"
 import { storedUltraworkArming } from "../ultrawork/inject.ts"
 import { prepareTodoArguments } from "./normalize.ts"
@@ -13,9 +13,10 @@ type Content = Exclude<Completed["result"]["content"], string | undefined>[numbe
 
 const TASK_ADDING_OPS: ReadonlySet<unknown> = new Set(["init", "append"])
 
-function addsTasks(input: unknown) {
+function taskAddingOp(input: unknown) {
   const prepared = prepareTodoArguments(input)
-  return typeof prepared === "object" && prepared !== null && TASK_ADDING_OPS.has((prepared as Record<string, unknown>).op)
+  const op = typeof prepared === "object" && prepared !== null ? (prepared as Record<string, unknown>).op : undefined
+  return TASK_ADDING_OPS.has(op) ? op : undefined
 }
 
 // opencode가 hook 뒤에 결과를 저장할 때 하는 변환(core tool/runtime.ts normalizeContent)과 같다. 문자열 결과는
@@ -38,18 +39,22 @@ function blocks({ content, output }: Completed["result"]): Content[] {
  * (`session.compaction.ended`) 그 세션의 기록을 지운다. 실패한 압축은 기록을 지우지 않는다. 세션을 지우면 기록도 지운다.
  * 무장은 저장한 메시지에서 지시문 주입과 같은 규칙으로 도출한다.
  * 결과는 tool `execute.after` 훅에서 바꾼다. opencode는 바꾼 결과를 세션에 저장하고 TUI와 모델에 보여 준다.
- * todo 도구는 goal 리마인더를 결과 문자열 안에 넣으므로, fan-out 블록은 omo처럼 goal 리마인더 뒤에 온다.
+ * todo 도구는 goal 리마인더를 결과의 별도 블록으로 넣으므로, fan-out 블록은 omo처럼 goal 리마인더 뒤에 온다.
+ * omo처럼 리마인더를 붙일 때마다 로그 한 줄(sessionID와 op)을 남긴다.
  */
-export async function registerTodoFanoutReminder(ctx: Context, warn: Warn) {
+export async function registerTodoFanoutReminder(ctx: Context, { warn, log }: { readonly warn: Warn; readonly log: Log }) {
   const reminded = new Set<string>()
   await ctx.tool.hook("execute.after", safeHook(warn, async (event: AfterExecute) => {
-    if (event.tool !== "todo" || event.status !== "completed" || !addsTasks(event.input)) return
+    if (event.tool !== "todo" || event.status !== "completed") return
+    const op = taskAddingOp(event.input)
+    if (op === undefined) return
     if (reminded.has(event.sessionID)) return
     const messages = await ctx.session.context({ sessionID: event.sessionID })
     if (!messages.some((message) => storedUltraworkArming(message) !== undefined)) return
     // 다른 todo 호출이 같은 세션에서 기다리는 동안 리마인더를 받았을 수 있다.
     if (reminded.has(event.sessionID)) return
     reminded.add(event.sessionID)
+    log(`todo-fanout-reminder injected ${JSON.stringify({ sessionID: event.sessionID, op })}`)
     event.result = { ...event.result, content: [...blocks(event.result), { type: "text", text: TODO_FANOUT_REMINDER }] }
   }))
   const events = ctx.event.subscribe({ types: ["session.compaction.ended", "session.deleted"] })

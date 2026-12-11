@@ -1,4 +1,6 @@
 export type Warn = (error: unknown) => void | Promise<void>
+/** 정보 로그 한 줄을 받는다. 서버는 이 줄을 opencode 서버 로그에 쓴다. */
+export type Log = (message: string) => void
 
 export function safeHook<Args extends unknown[]>(
   warn: Warn,
