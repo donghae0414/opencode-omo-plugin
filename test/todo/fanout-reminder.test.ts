@@ -115,6 +115,25 @@ describe("todo fan-out reminder", () => {
     expect(results).toEqual(["list", [{ type: "text", text: "list" }, reminder], [{ type: "text", text: "list" }, reminder], "list"])
   })
 
+  test("a stored directive body arms the session only from a tool result, not from a tool input or metadata", async () => {
+    // given
+    const tool = (input: object, text: string, metadata: object = {}) => ({
+      id: "a1", type: "assistant", time: { created: 0 },
+      content: [{ type: "tool", id: "t1", name: "write", time: { created: 0 },
+        state: { status: "completed", input, content: [{ type: "text", text }], metadata } }],
+    })
+    const [input, metadata, result] = await Promise.all([plugin(), plugin(), plugin()])
+    input.setMessages("top", stored([user("fix it"), tool({ path: "notes.md", content: ULTRAWORK_DIRECTIVE }, "Wrote notes.md")]))
+    metadata.setMessages("top", stored([user("fix it"), tool({ path: "notes.md" }, "Wrote notes.md", { preview: ULTRAWORK_DIRECTIVE })]))
+    result.setMessages("top", stored([user("fix it"), tool({ path: "SKILL.md" }, ULTRAWORK_DIRECTIVE)]))
+
+    // when
+    const results = await Promise.all([input, metadata, result].map((host) => todo(host, init)))
+
+    // then
+    expect(results).toEqual(["list", "list", [{ type: "text", text: "list" }, reminder]])
+  })
+
   test("a finished compaction lets the next todo list get the reminder again; a failed one does not", async () => {
     // given
     const host = await plugin()

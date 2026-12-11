@@ -16,7 +16,7 @@ type Arming = "body" | Mark
 // opencode의 skill 도구 결과와 사용자가 첨부한 스킬은 스킬 본문을 그대로 담는다(core/src/skill.ts toModelOutput).
 const DIRECTIVE_BODY = ULTRAWORK_DIRECTIVE.trim()
 
-// 값 안의 문자열을 모두 모은다. 도구 결과 값(문자열, content 배열, JSON)과 저장한 메시지에 쓴다.
+// 값 안의 문자열을 모두 모은다. 요청의 도구 결과 값(문자열, content 배열, JSON)에 쓴다.
 const strings = (value: unknown): string[] =>
   typeof value === "string" ? [value]
   : typeof value === "object" && value !== null ? Object.values(value).flatMap(strings)
@@ -41,14 +41,24 @@ function arming(texts: readonly string[], metadata: Readonly<Record<string, unkn
 /** 요청 메시지(context 훅의 메시지)의 무장 방법이다. 지시문 주입이 이 함수를 쓴다. */
 const ultraworkArming = (message: RequestMessage) => arming(message.content.flatMap(partTexts), message.metadata)
 
+// 저장한 메시지에서 omo의 context text 블록에 해당하는 텍스트이다. 사용자 텍스트, skill 텍스트, 도구 결과 content의 text 블록만 본다.
+// 도구 호출 입력과 메타데이터는 보지 않는다.
+function storedTexts(message: StoredMessage): string[] {
+  if (message.type === "user" || message.type === "skill") return [message.text]
+  if (message.type !== "assistant") return []
+  return message.content.flatMap((part) =>
+    part.type === "tool" && (part.state.status === "completed" || part.state.status === "error")
+      ? (part.state.content ?? []).flatMap((block) => (block.type === "text" ? [block.text] : []))
+      : [])
+}
+
 /**
- * 저장한 메시지(`session.context`의 메시지)의 무장 방법이다. 규칙은 `ultraworkArming`과 같다. 저장한 메시지에는
- * 사용자 텍스트, skill 메시지의 텍스트, 도구 결과의 content가 있다. 그래서 메타데이터 밖의 문자열을 모두 본다.
+ * 저장한 메시지(`session.context`의 메시지)의 무장 방법이다. 규칙은 `ultraworkArming`과 같다. 사용자 텍스트,
+ * skill 메시지의 텍스트, 도구 결과의 content에서 전체 지시문 본문을 찾고, 사용자 메시지의 표시를 본다.
  * todo fan-out 리마인더가 이 함수로 세션의 무장을 판단한다.
  */
 export function storedUltraworkArming(message: StoredMessage) {
-  const { metadata, ...rest } = message
-  return arming(strings(rest), metadata)
+  return arming(storedTexts(message), message.metadata)
 }
 
 /**
