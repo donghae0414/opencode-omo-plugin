@@ -235,6 +235,14 @@ describe("ultrawork directive text", () => {
     expect(ULTRAWORK_DIRECTIVE).toContain("`ULTRAWORK MODE ENABLED!`")
     expect(isUltraworkInput(ULTRAWORK_DIRECTIVE)).toBe(false)
   })
+
+  test("the directive has none of the tokens that senpi's embed-directive.mjs forbids", () => {
+    // given
+    const forbidden = ["multi_agent", "spawn_agent", "update_plan", "wait_agent", "fork_context", "fork_turns", "codex", "wait_for"]
+
+    // then
+    expect(forbidden.filter((token) => new RegExp(token, "i").test(ULTRAWORK_DIRECTIVE))).toEqual([])
+  })
 })
 
 describe("gate-reviewer agent", () => {
