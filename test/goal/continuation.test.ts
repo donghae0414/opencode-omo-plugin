@@ -298,7 +298,8 @@ for (const gate of ["context", "synthetic"] as const) test(`pause racing idle wh
   const h = await fixture(s => ({ ...s, [gate]: gate === "context"
     ? async (a: Parameters<Session["context"]>[0]) => { await wait(); return s.context(a) }
     : async (a: Parameters<Session["synthetic"]>[0]) => { await wait(); return s.synthetic(a) } }))
-  expect(h.hooks("experimental.idle")).toBe(1)
+  // goal 계속 처리와 comment-checker 턴 기록 정리이다.
+  expect(h.hooks("experimental.idle")).toBe(2)
   // when
   armed = true
   const idle = h.idle()

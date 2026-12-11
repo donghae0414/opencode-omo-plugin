@@ -34,16 +34,23 @@ export function editedPaths(tool: string, input: unknown): string[] {
 
 export function appendNotes(result: ToolResult, notes: readonly string[], codemode: boolean): ToolResult {
   const text = notes.join("")
+  return appendTextBlocks(result, [text], text, codemode)
+}
+
+/** `blocks`를 결과 content 뒤에 text 블록으로 하나씩 붙인다. 문자열 `output`(Code Mode가 스크립트에 주는 값)에는 `outputText`를 붙인다. */
+export function appendTextBlocks(
+  result: ToolResult, blocks: readonly string[], outputText: string, codemode: boolean,
+): ToolResult {
   const content: Content[] = typeof result.content === "string" ? [{ type: "text", text: result.content }]
     : result.content?.length ? [...result.content]
     : [{ type: "text", text: typeof result.output === "string" ? result.output : JSON.stringify(result.output) ?? "" }]
   const { output, ...rest } = result
   return {
     ...rest,
-    content: [...content, { type: "text", text }],
+    content: [...content, ...blocks.map((text): Content => ({ type: "text", text }))],
     // Code Mode hands a script `output`, not `content`: a string output carries the notes, and a structured one
     // (patch's empty object) is dropped so the script gets the content text.
-    ...(typeof output === "string" ? { output: output + text } : output === undefined || codemode ? {} : { output }),
+    ...(typeof output === "string" ? { output: output + outputText } : output === undefined || codemode ? {} : { output }),
   }
 }
 
