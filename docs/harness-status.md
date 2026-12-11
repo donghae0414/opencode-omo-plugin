@@ -20,7 +20,7 @@
 
 | 상태 | 개수 |
 |---|---|
-| 완료 | 60 |
+| 완료 | 61 |
 | 진행 중 | 2 |
 | 예정 | 3 |
 | 미정 | 52 |
@@ -150,7 +150,8 @@ omo ulw 개발 세션에서 동작하는 omo-senpi 컴포넌트 중 위 표에 �
 
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | opencode 대체 | 추천 | 비고 |
 |---|---|---|---|---|---|---|---|---|
-| 훅 | todo fan-out 리마인더 | `components/todo-fanout-reminder/` | 완료 | #12 | `src/todo/fanout-reminder.ts`, `src/ultrawork/directive.ts`, `src/ultrawork/inject.ts` | 없음: `opencode:packages/core/src/tool/plugin/todo.ts`는 목록만 관리함 | 이식: 작은 리마인더 하나이고 이미 있는 todo 훅과 ultrawork 훅에 붙음 | ultrawork가 켜진 세션에서 처음 작업을 추가한 todo 결과(`init`·`append`)에 위임 판단 리마인더를 별도 text 블록으로 붙임. tool `execute.after` 훅이 저장하는 결과를 바꿈. "이미 줬음" 기록은 메모리 Set이고 압축이 끝나면 지움. senpi-parity 참고 |
+| 훅 | todo fan-out 리마인더 | `components/todo-fanout-reminder/` | 완료 | #12 | `src/todo/fanout-reminder.ts`, `src/ultrawork/directive.ts`, `src/ultrawork/inject.ts` | 없음: `opencode:packages/core/src/tool/plugin/todo.ts`는 목록만 관리함 | 이식: 작은 리마인더 하나이고 이미 있는 todo 훅과 ultrawork 훅에 붙음 | ultrawork가 켜진 세션에서 처음 작업을 추가한 todo 결과(`init`·`append`)에 위임 판단 리마인더를 별도 text 블록으로 붙임. tool `execute.after` 훅이 저장하는 결과를 바꿈. "이미 줬음" 기록은 메모리 Set이고 압축이 끝나거나 세션을 지우면 지움. 붙일 때 서버 로그에 한 줄을 남김. senpi-parity 참고 |
+| 옵션 | `omo-senpi-todo-fanout-reminder-disabled` | `components/todo-fanout-reminder/` | 완료 | #12 | `src/options.ts`, `src/server.ts` | 없음: opencode에는 senpi 플래그가 없음 | 이식: 리마인더만 끄는 스위치 | 플러그인 옵션 `todo_fanout_reminder: false`. ultrawork 키워드는 그대로 둠. README 옵션 표 참고 |
 | 훅 | 스킬 포인터(입력 키워드로 스킬 안내) | `components/skill-pointers/` | 미정 | — | — | 없음: `opencode:packages/core/src/tool/plugin/skill.ts`는 모델이 설명을 보고 부름. 입력 키워드 감지는 없음 | 보류: 가리킬 번들 스킬을 먼저 정해야 함 | `mass ulw`, `ulw-research` 등 |
 | 명령 | `/<스킬>`을 `/skill:<스킬>`로 바꿈 | `components/skill-commands/` | 미정 | — | — | 일부만: `opencode:packages/tui/src/component/dialog-skill.tsx`(스킬 선택 창), `opencode:packages/core/src/session/command.ts`(프롬프트 `skills` 입력) | 제외: opencode의 스킬 선택 기능으로 충분함 | |
 | 옵션 | 번들 스킬 제공과 `disabled_skills` | `components/bundled-skills/` | 미정 | — | — | 일부만: `opencode:packages/core/src/skill/discovery.ts`가 스킬 디렉터리를 찾음. 끄기 목록은 없음 | 이식: 번들 스킬을 하나라도 옮기면 이 경로가 필요함 | `resources_discover`로 스킬 경로를 추가함. #11은 `skill.transform`으로 스킬 3개를 실음(`src/skills/register.ts`). `disabled_skills`는 아직 없음 |
