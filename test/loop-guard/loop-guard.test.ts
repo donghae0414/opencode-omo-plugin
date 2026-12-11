@@ -180,6 +180,23 @@ describe("loop-guard", () => {
     expect(kinds(notices())).toEqual(["identical", "identical", "recovery"])
   })
 
+  test("a failed interrupt ends the abort without a recovery message, so the next call runs", async () => {
+    // given
+    const { host, run, notices, warnings } = await harness()
+    for (let i = 0; i < 8; i++) await run("read", READ)
+    host.failNext("session.interrupt")
+
+    // when
+    const result = await run("read", READ)
+    await host.clock.advance(0)
+    const after = await run("glob", { pattern: "*.ts" })
+
+    // then
+    expect([result, after]).toEqual([LOOP_GUARD_ABORTED_CALL, undefined])
+    expect(warnings.map((error) => (error as Error).message)).toEqual(["injected failure: session.interrupt"])
+    expect(kinds(notices())).toEqual(["identical", "identical", "escalation"])
+  })
+
   test("a user prompt before the interrupted turn ends drops the recovery message", async () => {
     // given
     const { host, run, notices, hold, waitStarted } = await harness()

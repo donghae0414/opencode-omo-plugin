@@ -63,6 +63,7 @@ export type FailableOperation =
   | "session.synthetic"
   | "session.prompt"
   | "session.update"
+  | "session.interrupt"
   | "rpc.emit"
 
 export interface FakeClock {
@@ -348,10 +349,11 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
         guard("session.update", () => {
           updates.push(input)
         }),
-      interrupt: async (input: SessionInterruptInput) => {
-        interrupts.push(input)
-        return { interrupted: true }
-      },
+      interrupt: (input: SessionInterruptInput) =>
+        guard("session.interrupt", () => {
+          interrupts.push(input)
+          return { interrupted: true }
+        }),
       wait: async (input: SessionWaitInput) => {
         waits.push(input)
       },
