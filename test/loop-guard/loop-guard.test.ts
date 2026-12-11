@@ -24,12 +24,21 @@ async function harness() {
   const host = createFakeServerContext()
   let recovered: (input: Synthetic) => void = () => {}
   const recovery = new Promise<Synthetic>((resolve) => { recovered = resolve })
+  // hold()를 부르면 session.wait는 테스트가 release()를 부를 때까지 끝나지 않는다. 턴이 아직 끝나지 않은 상태이다.
+  const waitStarted = Promise.withResolvers<void>()
+  const turnEnded = Promise.withResolvers<void>()
+  let held = false
   const session = {
     ...host.context.session,
     synthetic: (input: Synthetic) => {
       const result = host.context.session.synthetic(input)
       if (input.metadata?.kind === "recovery") void result.then(() => recovered(input))
       return result
+    },
+    wait: async (input: Parameters<typeof host.context.session.wait>[0]) => {
+      await host.context.session.wait(input)
+      waitStarted.resolve()
+      if (held) await turnEnded.promise
     },
   }
   const warnings: unknown[] = []
@@ -44,8 +53,14 @@ async function harness() {
     }
   }
   const notices = () => host.synthetic.filter((item) => item.metadata?.source === LOOP_GUARD_SOURCE)
-  return { host, run, notices, recovery, warnings }
+  const hold = () => {
+    held = true
+    return () => turnEnded.resolve()
+  }
+  return { host, run, notices, recovery, warnings, hold, waitStarted: waitStarted.promise }
 }
+
+const kinds = (items: readonly Synthetic[]) => items.map((item) => item.metadata?.kind)
 
 const READ = { path: "src/a.ts" }
 
@@ -87,6 +102,60 @@ describe("loop-guard", () => {
     expect(recovered.resume).toBeUndefined()
     expect(host.interrupts).toEqual([{ sessionID: SESSION }])
     expect(host.waits).toEqual([{ sessionID: SESSION }])
+  })
+
+  test("identical calls of one response run the hook at the same time and keep the sequential decisions", async () => {
+    // given
+    const { host, run, notices, recovery, hold, waitStarted } = await harness()
+    const release = hold()
+
+    // when
+    const results = await Promise.all(Array.from({ length: 10 }, () => run("read", READ)))
+    await waitStarted
+
+    // then
+    expect(results).toEqual([
+      undefined, undefined, undefined, undefined, undefined, undefined,
+      ...[1, 2, 3, 4].map((count) => buildLoopGuardBlockReason("read", count)),
+    ])
+    expect(kinds(notices())).toEqual(["identical", "identical", "escalation"])
+    release()
+    expect((await recovery).text).toBe(buildLoopGuardHardStopSteer("read"))
+    expect(kinds(notices())).toEqual(["identical", "identical", "escalation", "recovery"])
+    expect(host.interrupts).toHaveLength(2)
+  })
+
+  test("the turn is interrupted and the recovery turn queued even when the escalation message fails", async () => {
+    // given
+    const { host, run, notices, recovery, warnings } = await harness()
+    for (let i = 0; i < 8; i++) await run("read", READ)
+    host.failNext("session.synthetic")
+
+    // when
+    const result = await run("read", READ)
+    await recovery
+
+    // then
+    expect(result).toBe(buildLoopGuardBlockReason("read", 3))
+    expect(host.interrupts).toEqual([{ sessionID: SESSION }])
+    expect(warnings.map((error) => (error as Error).message)).toEqual(["injected failure: session.synthetic"])
+    expect(kinds(notices())).toEqual(["identical", "identical", "recovery"])
+  })
+
+  test("a user prompt before the interrupted turn ends drops the recovery message", async () => {
+    // given
+    const { host, run, notices, hold, waitStarted } = await harness()
+    const release = hold()
+    for (let i = 0; i < 9; i++) await run("read", READ)
+    await waitStarted
+
+    // when
+    await host.fire("prompt", { sessionID: SESSION } as never)
+    release()
+    await host.clock.advance(0)
+
+    // then
+    expect(kinds(notices())).toEqual(["identical", "identical", "escalation"])
   })
 
   test("a later hard stop in the same episode interrupts again without a second escalation or recovery", async () => {

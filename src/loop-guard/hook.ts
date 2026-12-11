@@ -45,39 +45,46 @@ export async function registerLoopGuard(ctx: Context, warn: Warn) {
     return state
   }
 
-  const hardStop = async (sessionID: BeforeExecute["sessionID"], toolName: string, blockedCallCount: number, announce: boolean) => {
+  // senpi처럼 escalation 메시지의 전송 결과와 상관없이 턴을 끊는다. 턴이 끝나기 전에 사용자 프롬프트가 세션 상태를 지웠으면
+  // senpi가 사용자 입력에서 `pendingRecoveryToolName`을 지우는 것과 같이 회복 메시지를 보내지 않는다.
+  const hardStop = async (
+    sessionID: BeforeExecute["sessionID"], state: SessionGuard, toolName: string, blockedCallCount: number, announce: boolean,
+  ) => {
     if (announce) {
-      await ctx.session.synthetic({
+      await Promise.resolve(ctx.session.synthetic({
         sessionID, text: buildLoopGuardHardStopWarning(toolName, blockedCallCount), description: escalationTitle(toolName),
         metadata: { source: LOOP_GUARD_SOURCE, kind: "escalation" }, resume: false,
-      })
+      })).catch(warn)
     }
     await ctx.session.interrupt({ sessionID })
     if (!announce) return
     await ctx.session.wait({ sessionID })
+    if (sessions.get(sessionID) !== state) return
     await ctx.session.synthetic({
       sessionID, text: buildLoopGuardHardStopSteer(toolName), metadata: { source: LOOP_GUARD_SOURCE, kind: "recovery" },
     })
   }
 
   // 이 훅은 safeHook으로 감싸지 않는다. 차단은 훅에서 던진 오류로만 할 수 있다.
+  // opencode는 한 응답의 병렬 호출마다 이 훅을 동시에 실행한다. 그래서 기록, 감지, 결정을 첫 `await` 전에 한다.
+  // 그러면 호출 순서대로 결정한다. senpi는 한 호출의 기록과 결정을 이어서 실행한다.
   await ctx.tool.hook("execute.before", async (event) => {
     if (event.codemode) return
     const state = guard(event.sessionID)
     const record = state.tracker.record(event.tool, event.input)
     state.escalation.observeAttempt(record)
     const detection = detectLoop(state.tracker.records, state.gate)
+    if (detection !== undefined) state.escalation.observeNotice(detection)
+    const decision = state.escalation.consumeToolCall(record)
     if (detection !== undefined) {
-      state.escalation.observeNotice(detection)
       await Promise.resolve(ctx.session.synthetic({
         sessionID: event.sessionID, text: buildLoopGuardReminder(detection), description: noticeTitle(detection),
         metadata: { source: LOOP_GUARD_SOURCE, kind: detection.kind }, resume: false,
       })).catch(warn)
     }
-    const decision = state.escalation.consumeToolCall(record)
     if (decision.kind === "allow") return
     if (decision.kind === "hardStop") {
-      void hardStop(event.sessionID, decision.toolName, decision.blockedCallCount, decision.announce).catch(warn)
+      void hardStop(event.sessionID, state, decision.toolName, decision.blockedCallCount, decision.announce).catch(warn)
     }
     throw new Error(buildLoopGuardBlockReason(decision.toolName, decision.blockedCallCount))
   })
