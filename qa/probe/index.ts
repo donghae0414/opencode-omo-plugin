@@ -17,18 +17,27 @@ export const toolProbeRpc = Rpc.define({
   events: {},
 } as const)
 
-type Seen = { readonly role: string; readonly head: string; readonly length: number }
+type Result = { readonly name: string; readonly tail: string }
+type Seen = { readonly role: string; readonly head: string; readonly length: number; readonly results: readonly Result[] }
+
+// 도구 결과 값은 문자열, content 배열, JSON 중 하나이다. 그 안의 문자열을 모두 모은다.
+const strings = (value: unknown): string[] =>
+  typeof value === "string" ? [value]
+  : typeof value === "object" && value !== null ? Object.values(value).flatMap(strings)
+  : []
 
 export default Plugin.define({
   id: toolProbeRpc.id,
   async setup(ctx) {
     const requests = new Map<string, Array<{ readonly model: string; readonly messages: readonly Seen[] }>>()
     // 이 플러그인은 검사 대상 플러그인 뒤에 로드한다. 그래서 이 훅은 대상 플러그인이 바꾼 요청을 본다.
-    // 기록이 작도록 각 메시지의 앞부분과 길이만 남긴다.
+    // 기록이 작도록 각 메시지의 앞부분과 길이, 도구 결과마다 도구 이름과 끝부분만 남긴다.
     await ctx.session.hook("context", (event) => {
       const messages = event.messages.map((message) => {
         const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("")
-        return { role: message.role, head: text.slice(0, 80), length: text.length }
+        const results = message.content.flatMap((part) =>
+          part.type === "tool-result" ? [{ name: part.name, tail: strings(part.result.value).join("\n").slice(-2000) }] : [])
+        return { role: message.role, head: text.slice(0, 80), length: text.length, results }
       })
       requests.set(event.sessionID, [...requests.get(event.sessionID) ?? [], { model: event.model.id, messages }])
     })
