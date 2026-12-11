@@ -40,6 +40,18 @@ describe("curated agent rules", () => {
     ])
   })
 
+  test("leave out the read rules for an agent that is not read-only", () => {
+    // when
+    const rules = curatedPermissions(["read", "write"], false)
+
+    // then
+    expect(rules).toEqual([
+      { action: "*", resource: "*", effect: "deny" },
+      { action: "read", resource: "*", effect: "allow" },
+      { action: "write", resource: "*", effect: "allow" },
+    ])
+  })
+
   test("register an agent with its fields and rules set by one transform", async () => {
     // when
     const { host } = await reader()

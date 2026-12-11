@@ -28,6 +28,21 @@ The `remote_research` broker in `src/librarian/broker.ts` is this package's own 
 
 Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 3979885dd1, `packages/ast-grep-mcp/src/`: the tool schemas and descriptions, the three tool executors, the ast-grep runner, match normalization and pattern hints in `src/ast-grep/` (`tools.ts`, `search.ts`, `rewrite.ts`, `scan.ts`, `sg-runner.ts`, `normalize.ts`, `pattern-hints.ts`). Modified: native opencode tools instead of an MCP server, the workdir from the opencode session, and the binary from `@ast-grep/cli`. Each file's header names its changes.
 
+## senpi ultrawork, gate-reviewer and ulw skills (Sustainable Use License 1.0)
+
+Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 3979885dd1:
+
+- `packages/omo-senpi/skills/ultrawork/SKILL.md`: the `ultrawork` skill in `skills/ultrawork/SKILL.md`, whose body is the directive text. The file has no license header, because the plugin sends its text to the model unchanged. Modified: senpi tool names are replaced with opencode tools, and some lines are removed. `docs/senpi-parity.md` lists each change with the original text.
+- `packages/omo-senpi/src/components/ultrawork/classify-input.ts`, `packages/omo-senpi/src/components/ultrawork/index.ts`, `packages/omo-senpi/src/components/skill-pointers/strip-quoted-regions.ts` and `packages/omo-senpi/plugin/scripts/embed-directive.mjs`: the keyword rules in `src/ultrawork/classify.ts`, and the directive loading and the reminder in `src/ultrawork/directive.ts`.
+- `packages/senpi-task/src/agents/builtin/gate-reviewer.ts`: the description and prompt in `src/gate-reviewer/prompt.ts`. Modified: the command line and the report path line.
+- `packages/omo-senpi/skills/ulw-loop/SKILL.md` and `packages/shared-skills/skills/ulw-execute/SKILL.md`: the names and descriptions in `skills/ulw-loop/SKILL.md` and `skills/ulw-execute/SKILL.md`. The bodies are short drafts written for opencode.
+
+`src/ultrawork/inject.ts` (the prompt and context hooks) is this package's own MIT code.
+
+## ast-grep skill
+
+Copyright (c) 2026 Yeongyu Kim. MIT License (`skills/ast-grep/LICENSE`). Upstream code-yeongyu/ast-grep-skill commit 3148c69, vendored through code-yeongyu/oh-my-openagent commit 3979885dd1 `packages/shared-skills/skills/ast-grep/`: every file in `skills/ast-grep/`, unchanged.
+
 ## ast-grep
 
 Copyright (c) 2022 Herrington Darkholme. MIT License. The `@ast-grep/cli` dependency provides the `ast-grep` binary; it is installed from npm, not copied into this package.

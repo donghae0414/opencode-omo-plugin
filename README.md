@@ -8,7 +8,7 @@ An [opencode](https://github.com/anomalyco/opencode) v2 plugin that brings omo-s
 
 ## Status
 
-Built for opencode 2.5.1. Six features so far, all following senpi:
+Built for opencode 2.5.1. Nine features so far, all following senpi:
 
 - **todo**: a phased `todo` tool for the agent, plus a `/todo` command for you.
 - **goal**: a goal the agent keeps working on until it is really done, with `/goal`.
@@ -16,6 +16,9 @@ Built for opencode 2.5.1. Six features so far, all following senpi:
 - **LSP tools**: `lsp_diagnostics`, `lsp_goto_definition`, `lsp_find_references` and `lsp_symbols` as native tools.
 - **librarian**: a read-only `librarian` subagent for remote research. It has senpi's prompt and a `gh`/`curl` broker tool that uses no shell.
 - **ast-grep tools**: `ast_grep_search`, `ast_grep_rewrite` and `ast_grep_scan` for structural code search and rewrites.
+- **ultrawork**: type `ulw` or `ultrawork` in a prompt and the agent gets senpi's ultrawork directive as a hidden message. The directive is the body of the bundled `ultrawork` skill. A session that already loaded the skill gets only a short reminder.
+- **gate-reviewer**: a `gate-reviewer` subagent that audits finished work against its success criteria and writes a report.
+- **bundled skills**: the `ast-grep` and `ultrawork` skills, and draft `ulw-loop` and `ulw-execute` skills, loaded with opencode's `skill` tool.
 
 The todo and goal code started from [opencode-todo-goal](https://github.com/donghae0414/opencode-todo-goal) v0.2.0 and was then brought up to senpi's latest behavior. [docs/senpi-parity.md](docs/senpi-parity.md) (Korean) lists, item by item, what matches senpi, what was adapted for opencode, and what was left out and why. [docs/harness-status.md](docs/harness-status.md) (Korean) tracks every hook, subagent, tool, command, option and TUI piece: done, in progress, planned or undecided.
 
@@ -82,6 +85,7 @@ Three more settings are recommended:
 | `lsp.enabled` | `true` | `false` registers no `lsp_*` tool and turns off post-edit diagnostics. |
 | `lsp.diagnostics` | `true` | `false` turns off post-edit diagnostics (see LSP tools below). |
 | `disabled_tools` | `[]` | Tool names to remove, such as `lsp_symbols` or `todo`. Built-in opencode tools can be named too. |
+| `keyword_detector` | `{}` | The same keys as omo's `keyword_detector`. `{ "disabled_keywords": ["ultrawork"] }`, or an `enabled_expansions` list without `"ultrawork"`, turns off the ultrawork keyword. |
 
 The explore prompt only names the LSP tools that are registered, so with `lsp.enabled: false` or an `lsp_*` name in `disabled_tools` it never tells the model to call a missing tool. A malformed option is reported in the server log and its default is used.
 
@@ -242,6 +246,20 @@ If the native package is missing, each call returns `BINARY_NOT_FOUND` with the 
 
 To remove a tool, add its name to `disabled_tools`.
 
+## Ultrawork
+
+When a prompt you type contains `ulw` or `ultrawork` as a word of its own, the plugin gives the agent senpi's ultrawork directive. The directive tells the agent to collect context, register a goal and detailed todos, prove each result on the real surface, and commit each verified step. The agent's reply starts with `ULTRAWORK MODE ENABLED!`.
+
+- The keyword does not trigger the directive when it is in quotes, in a code span or block, in a quoted reply (`>`), in a URL, part of a name or path (`mass-ulw`, `.omo/ulw/`, `ulw-plan.md`), or forbidden ("do not use ulw", "avoid ulw").
+- The directive is a hidden message right before your prompt, as in senpi. It is not stored in the session. The plugin adds it again to each request of the session.
+- The first keyword in a session gets the full directive. A later keyword gets only a short reminder, because the directive is still in the context. After a compaction removes the first keyword prompt, the next keyword gets the full directive again.
+- Every model gets the same directive. senpi's GPT version of the directive is not ported (see [docs/senpi-parity.md](docs/senpi-parity.md)).
+- A subagent's prompt never triggers the directive, also when it contains the keyword.
+
+The directive names opencode's tools (`subagent`, `cancel`, `question`, shell `background`, Code Mode `execute`) instead of senpi's tools. [docs/senpi-parity.md](docs/senpi-parity.md) lists each changed or removed line with its original text.
+
+The `gate-reviewer` subagent is the reviewer that the directive's verification gate starts. It can read files, also outside the session directory (for example the notepad in the temporary directory), run commands and write its report to `.omo/evidence/<goal>-gate-review.md`. It cannot use other tools, also when your configuration allows them. It runs on the model of the agent that starts it. To run it on a stronger model, set `agents.gate-reviewer.model` in the opencode config.
+
 ## Limitations
 
 - A server stop between a revert being staged and the plugin handling its outcome may leave the list as it was before the revert.
@@ -264,4 +282,4 @@ bun run qa:tui       # TUI screenshots
 
 ## License
 
-MIT, except the files that start with `SPDX-License-Identifier: LicenseRef-SUL-1.0`: `src/explore/prompt.ts` and `src/librarian/prompt.ts` (senpi's explore and librarian prompts) and the ported ast-grep tools in `src/ast-grep/` (all but `binary.ts` and `register.ts`) are under the Sustainable Use License 1.0 ([LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md)), which allows free non-commercial and internal use. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.
+MIT, except the files that start with `SPDX-License-Identifier: LicenseRef-SUL-1.0`: `src/explore/prompt.ts` and `src/librarian/prompt.ts` (senpi's explore and librarian prompts) the ported ast-grep tools in `src/ast-grep/` (all but `binary.ts` and `register.ts`), the ultrawork files `src/ultrawork/classify.ts`, `src/ultrawork/directive.ts` and the `ultrawork` skill `skills/ultrawork/`, the gate-reviewer prompt `src/gate-reviewer/prompt.ts`, and the draft skills `skills/ulw-loop/` and `skills/ulw-execute/` are under the Sustainable Use License 1.0 ([LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md)), which allows free non-commercial and internal use. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.
