@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { GATE_REVIEWER, gateReviewerTools } from "../../src/gate-reviewer/agent"
 import { GATE_REVIEWER_DESCRIPTION, GATE_REVIEWER_PROMPT } from "../../src/gate-reviewer/prompt"
-import { curatedPermissions } from "../../src/agents/curated"
 import { currentBoot } from "../../src/goal/store"
 import { readSettings } from "../../src/options"
 import { setupPlugin } from "../../src/server"
@@ -239,25 +238,28 @@ describe("ultrawork directive text", () => {
 })
 
 describe("gate-reviewer agent", () => {
-  test("is a subagent without a model that can read, run commands and write its report, and nothing else", async () => {
+  test("is a subagent without a model or display name that can read, run commands and write its report, and nothing else", async () => {
     // given
     const host = await plugin()
     const agent = host.agents().get(GATE_REVIEWER)!
 
     // when
-    const denied = await host.evaluate({ agent: GATE_REVIEWER, action: "websearch", effect: "allow" } as never)
+    const denied = await Promise.all(["websearch", "external_directory", "subagent"].map((action) =>
+      host.evaluate({ agent: GATE_REVIEWER, action, effect: "allow" } as never)))
 
     // then
     expect(agent.mode).toBe("subagent")
     expect(agent.model).toBeUndefined()
+    expect(agent.name).toBeUndefined()
     expect(agent.description).toBe(GATE_REVIEWER_DESCRIPTION)
     expect(agent.system).toBe(GATE_REVIEWER_PROMPT)
     expect(agent.permissions).toEqual([
-      ...curatedPermissions(gateReviewerTools(ALL_LSP)),
+      { action: "*", resource: "*", effect: "deny" },
+      ...gateReviewerTools(ALL_LSP).map((action) => ({ action, resource: "*", effect: "allow" as const })),
       { action: "remote_research", resource: "*", effect: "deny" },
     ])
-    expect(denied.effect).toBe("deny")
-    expect(denied.message).toBe("The gate-reviewer agent cannot use websearch.")
+    expect(denied.map((result) => result.effect)).toEqual(["deny", "deny", "deny"])
+    expect(denied[0]!.message).toBe("The gate-reviewer agent cannot use websearch.")
   })
 })
 

@@ -10,13 +10,13 @@ export const gateReviewerTools = (lspTools: readonly string[]) =>
   ["read", "glob", "grep", "shell", "write", "edit", "execute", ...lspTools]
 
 // 모델을 설정하지 않는다. 그래서 호출한 에이전트의 모델로 실행한다. 사용자의 `agents.gate-reviewer` 설정이 우선한다.
+// senpi처럼 표시 이름을 따로 두지 않고, explore·librarian의 읽기 규칙도 붙이지 않는다(`readOnly: false`).
 export async function registerGateReviewerAgent(ctx: Parameters<typeof registerCuratedAgent>[0], lspTools: readonly string[]) {
   await registerCuratedAgent(ctx, {
     id: GATE_REVIEWER,
     tools: gateReviewerTools(lspTools),
     readOnly: false,
     configure(item) {
-      item.name = "Gate Reviewer" as typeof item.name
       item.description = GATE_REVIEWER_DESCRIPTION
       item.system = GATE_REVIEWER_PROMPT
       item.mode = "subagent"

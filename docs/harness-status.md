@@ -107,7 +107,7 @@
 |---|---|---|---|---|---|---|
 | 서브에이전트 | `librarian` (설명, 시스템 프롬프트) | `omoa:packages/senpi-task/src/agents/builtin/librarian.ts` | 완료 | #4 | `src/librarian/agent.ts`, `src/librarian/prompt.ts` | 외부 라이브러리·문서 조사; 모델 없음(호출한 에이전트의 모델); 프롬프트는 SUL-1.0 |
 | 서브에이전트 | `librarian` 읽기 전용 권한(`lsp_*` 허용 포함) | `omoa:packages/senpi-task/src/agents/builtin/librarian.ts` | 완료 | #4, #8 | `src/librarian/agent.ts`, `src/agents/curated.ts` | `read`·`glob`·`grep`, 등록된 `lsp_*`, `remote_research`만 허용; 셸·편집·Code Mode·서브에이전트 거부; #8부터 사용자 설정의 전역 `allow`도 제한을 덮어쓰지 못함 |
-| 훅 | `permission.evaluate`: 큐레이션 에이전트의 목록 밖 동작 거부 | `omoa:packages/senpi-task/src/runners/in-process/child-options.ts` | 완료 | #8 | `src/agents/curated.ts` | explore·librarian; 전역 `"permission": "allow"`에서도 `shell`·`edit`·`write` 등 목록 밖 동작의 권한 확인을 거부 |
+| 훅 | `permission.evaluate`: 큐레이션 에이전트의 목록 밖 동작 거부 | `omoa:packages/senpi-task/src/runners/in-process/child-options.ts` | 완료 | #8 | `src/agents/curated.ts` | explore·librarian·gate-reviewer; 전역 `"permission": "allow"`에서도 `shell`·`edit`·`write` 등 목록 밖 동작의 권한 확인을 거부 |
 | 도구 | `remote_research` (explore·librarian 읽기 전용 `gh`/`curl` 브로커) | `omoa:packages/senpi-task/src/runners/in-process/curated-readonly-bash.ts` | 완료 | #4, #8 | `src/agents/remote-research.ts`, `src/server.ts` | 셸 없이 `execFile`로 실행; explore·librarian 외 에이전트는 거부 |
 | 옵션 | `disabled_tools`의 `remote_research` | — | 완료 | #4 | `src/server.ts` | 도구, 허용 규칙, 프롬프트 줄을 뺀다 |
 
@@ -129,7 +129,7 @@
 
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
-| 서브에이전트 | `gate-reviewer` | `omoa:packages/senpi-task/src/agents/builtin/gate-reviewer.ts` | 완료 | #11 | `src/gate-reviewer/agent.ts`, `src/gate-reviewer/prompt.ts`, `src/agents/curated.ts` | ultrawork 검토 게이트의 검토자. 읽기, 명령 실행, 보고서 쓰기만 허용; 프롬프트는 SUL-1.0 |
+| 서브에이전트 | `gate-reviewer` | `omoa:packages/senpi-task/src/agents/builtin/gate-reviewer.ts` | 완료 | #11 | `src/gate-reviewer/agent.ts`, `src/gate-reviewer/prompt.ts`, `src/agents/curated.ts` | ultrawork 검토 게이트의 검토자. 읽기, 명령 실행, 보고서 쓰기만 허용; explore·librarian의 읽기 규칙과 표시 이름은 없음(senpi와 같음); 프롬프트는 SUL-1.0 |
 | 서브에이전트 | `plan-consultant` | `omoa:packages/senpi-task/src/agents/builtin/plan-consultant.ts` | 예정 | — | — | ulw-plan(`omoa:packages/omo-senpi/skills/ulw-plan/`)과 함께 |
 | 서브에이전트 | `plan-reviewer` | `omoa:packages/senpi-task/src/agents/builtin/plan-reviewer.ts` | 예정 | — | — | ulw-plan과 함께 |
 
