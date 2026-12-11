@@ -6,6 +6,9 @@ import type { LoopGuardDetection } from "./detectors.ts"
 
 const POLLING_TOOL_NAMES = new Set(["bash_output", "task_output"])
 
+/** senpi agent 코어가 끊긴 턴의 호출에 주는 결과 텍스트이다(`createErrorToolResult("Operation aborted")`). */
+export const LOOP_GUARD_ABORTED_CALL = "Operation aborted"
+
 export function buildLoopGuardBlockReason(toolName: string, blockedCallCount: number): string {
   const recovery = POLLING_TOOL_NAMES.has(toolName)
     ? "Stop polling this target. If you need to wait for a change, arm a monitor or rely on a completion notification when this mode supports it; otherwise re-plan or choose a different tool."

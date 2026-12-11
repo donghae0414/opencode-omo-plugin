@@ -3,7 +3,7 @@ import type { ToolHooks } from "@opencode/plugin/promise/tool"
 import { currentBoot } from "../../src/goal/store"
 import { LOOP_GUARD_SOURCE, registerLoopGuard } from "../../src/loop-guard/hook"
 import {
-  buildLoopGuardBlockReason, buildLoopGuardHardStopSteer, buildLoopGuardHardStopWarning,
+  LOOP_GUARD_ABORTED_CALL, buildLoopGuardBlockReason, buildLoopGuardHardStopSteer, buildLoopGuardHardStopWarning,
 } from "../../src/loop-guard/notice"
 import { setupPlugin } from "../../src/server"
 import { createFakeServerContext } from "../helpers/fake-context"
@@ -104,25 +104,63 @@ describe("loop-guard", () => {
     expect(host.waits).toEqual([{ sessionID: SESSION }])
   })
 
-  test("identical calls of one response run the hook at the same time and keep the sequential decisions", async () => {
+  test("calls of one response run the hook at the same time; after the hard stop the other calls are aborted", async () => {
     // given
     const { host, run, notices, recovery, hold, waitStarted } = await harness()
     const release = hold()
 
     // when
-    const results = await Promise.all(Array.from({ length: 10 }, () => run("read", READ)))
+    const results = await Promise.all([
+      ...Array.from({ length: 10 }, () => run("read", READ)),
+      run("glob", { pattern: "*.ts" }),
+    ])
     await waitStarted
 
     // then
     expect(results).toEqual([
       undefined, undefined, undefined, undefined, undefined, undefined,
-      ...[1, 2, 3, 4].map((count) => buildLoopGuardBlockReason("read", count)),
+      ...[1, 2, 3].map((count) => buildLoopGuardBlockReason("read", count)),
+      LOOP_GUARD_ABORTED_CALL, LOOP_GUARD_ABORTED_CALL,
     ])
     expect(kinds(notices())).toEqual(["identical", "identical", "escalation"])
     release()
     expect((await recovery).text).toBe(buildLoopGuardHardStopSteer("read"))
     expect(kinds(notices())).toEqual(["identical", "identical", "escalation", "recovery"])
-    expect(host.interrupts).toHaveLength(2)
+    expect(host.interrupts).toHaveLength(1)
+  })
+
+  test("the abort ends when the interrupted turn ends, so a call of the recovery turn runs", async () => {
+    // given
+    const { run, recovery, hold, waitStarted } = await harness()
+    const release = hold()
+    for (let i = 0; i < 9; i++) await run("read", READ)
+    await waitStarted
+    const during = await run("glob", { pattern: "*.ts" })
+
+    // when
+    release()
+    await recovery
+    const after = await run("glob", { pattern: "*.ts" })
+
+    // then
+    expect([during, after]).toEqual([LOOP_GUARD_ABORTED_CALL, undefined])
+  })
+
+  test("a user prompt ends the abort before the interrupted turn ends", async () => {
+    // given
+    const { host, run, hold, waitStarted } = await harness()
+    const release = hold()
+    for (let i = 0; i < 9; i++) await run("read", READ)
+    await waitStarted
+    const during = await run("glob", { pattern: "*.ts" })
+
+    // when
+    await host.fire("prompt", { sessionID: SESSION } as never)
+    const after = await run("glob", { pattern: "*.ts" })
+    release()
+
+    // then
+    expect([during, after]).toEqual([LOOP_GUARD_ABORTED_CALL, undefined])
   })
 
   test("the turn is interrupted and the recovery turn queued even when the escalation message fails", async () => {
