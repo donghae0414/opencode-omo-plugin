@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test"
+import type { ToolHooks } from "@opencode/plugin/promise/tool"
 import { currentBoot } from "../../src/goal/store"
 import { setupPlugin } from "../../src/server"
-import { TODO_FANOUT_REMINDER } from "../../src/ultrawork/directive"
+import { TODO_FANOUT_REMINDER, ULTRAWORK_DIRECTIVE } from "../../src/ultrawork/directive"
 import { ULTRAWORK_MARK } from "../../src/ultrawork/inject"
 import { createFakeServerContext } from "../helpers/fake-context"
-import type { SessionHookInput, SessionInfo } from "../helpers/fake-context"
+import type { ServerEvent, SessionInfo, SessionMessages } from "../helpers/fake-context"
+
+type AfterExecute = ToolHooks["execute.after"]
 
 async function plugin(pluginOptions?: Record<string, unknown>) {
   const host = createFakeServerContext()
@@ -18,99 +21,113 @@ async function plugin(pluginOptions?: Record<string, unknown>) {
 
 type Host = Awaited<ReturnType<typeof plugin>>
 
+const stored = (messages: object[]) => messages as unknown as SessionMessages
 const user = (text: string, metadata?: Record<string, unknown>) =>
-  ({ role: "user", content: [{ type: "text", text }], ...(metadata ? { metadata } : {}) })
-const trigger = { [ULTRAWORK_MARK]: "trigger" }
-const todoCall = (id: string, input: Record<string, unknown>) =>
-  ({ role: "assistant", content: [{ type: "tool-call", id, name: "todo", input }] })
-const todoResult = (id: string, result: Record<string, unknown> = { type: "text", value: `list ${id}` }) =>
-  ({ role: "tool", content: [{ type: "tool-result", id, name: "todo", result }] })
+  ({ id: `u-${text}`, type: "user", text, time: { created: 0 }, ...(metadata ? { metadata } : {}) })
+const armed = [user("ulw fix it", { [ULTRAWORK_MARK]: "trigger" })]
 const init = { op: "init", list: [{ phase: "Work", items: ["Do it"] }] }
+const append = { op: "append", items: ["more"] }
 
-async function reminded(host: Host, messages: object[]) {
+async function todo(host: Host, input: unknown, result: Record<string, unknown> = { content: "list" }, sessionID = "top"): Promise<unknown> {
   const event = {
-    sessionID: "top", model: { id: "claude-opus", providerID: "anthropic" }, tools: {}, system: [], messages,
-  } as unknown as SessionHookInput<"context">
-  await host.fire("context", event)
-  return event.messages.flatMap((message) => message.content.flatMap((part) => {
-    if (part.type !== "tool-result") return []
-    const value = part.result.value
-    const text = typeof value === "string" ? value
-      : Array.isArray(value) ? value.map((item: { text?: string }) => item.text ?? "").join("\n") : ""
-    return text.includes(TODO_FANOUT_REMINDER) ? [part.id] : []
-  }))
+    tool: "todo", codemode: false, sessionID, agent: "build", messageID: "m1", id: "c1", input, status: "completed", result,
+  } as unknown as AfterExecute
+  await host.fireTool("execute.after", event)
+  return event.status === "completed" ? event.result.content : undefined
 }
 
+const reminder = { type: "text", text: TODO_FANOUT_REMINDER }
+const compaction = (type: "session.compaction.ended" | "session.compaction.failed") =>
+  ({ type, id: "evt_1", created: 0, data: { sessionID: "top", reason: "auto" } }) as unknown as ServerEvent
+
 describe("todo fan-out reminder", () => {
-  test("the first todo init after an ultrawork prompt gets the reminder at the end of its result", async () => {
+  test("the first todo init in an armed session gets the reminder as a separate block after the unchanged text", async () => {
     // given
     const host = await plugin()
-    const messages = [user("ulw fix it", trigger), todoCall("c1", init), todoResult("c1")]
+    host.setMessages("top", stored(armed))
 
     // when
-    const ids = await reminded(host, messages)
+    const first = await todo(host, init, { content: "list 1" })
+    const second = await todo(host, append, { content: "list 2" })
 
     // then
-    expect(ids).toEqual(["c1"])
-    const result = messages.at(-1)!.content[0] as unknown as { result: { value: string } }
-    expect(result.result.value).toBe(`list c1\n\n${TODO_FANOUT_REMINDER}`)
+    expect(first).toEqual([{ type: "text", text: "list 1" }, reminder])
+    expect(second).toBe("list 2")
   })
 
-  test("only the first list-adding result gets it; a later init or append does not", async () => {
+  test("content blocks and an output-only result keep their content before the reminder block", async () => {
+    // given
+    const blocks = await plugin()
+    const output = await plugin()
+    blocks.setMessages("top", stored(armed))
+    output.setMessages("top", stored(armed))
+
+    // when
+    const fromBlocks = await todo(blocks, init, { content: [{ type: "text", text: "a" }, { type: "text", text: "b" }] })
+    const fromOutput = await todo(output, append, { output: { phases: 1 } })
+
+    // then
+    expect(fromBlocks).toEqual([{ type: "text", text: "a" }, { type: "text", text: "b" }, reminder])
+    expect(fromOutput).toEqual([{ type: "text", text: '{"phases":1}' }, reminder])
+  })
+
+  test("a failed call, a todo op that adds no task, and another tool get nothing and keep the reminder for later", async () => {
     // given
     const host = await plugin()
+    host.setMessages("top", stored(armed))
+    const failed = {
+      tool: "todo", codemode: false, sessionID: "top", agent: "build", messageID: "m1", id: "c1", input: init,
+      status: "error", error: new Error("bad list"),
+    } as unknown as AfterExecute
 
     // when
-    const ids = await reminded(host, [
-      user("ulw fix it", trigger), todoCall("c1", { op: "append", items: ["a"] }), todoResult("c1"),
-      todoCall("c2", init), todoResult("c2"), todoCall("c3", { op: "append", items: ["b"] }), todoResult("c3"),
-    ])
+    await host.fireTool("execute.after", failed)
+    const view = await todo(host, { op: "view" })
+    const other = { ...failed, tool: "read", status: "completed", result: { content: "file" } } as unknown as AfterExecute
+    await host.fireTool("execute.after", other)
+    const later = await todo(host, init)
 
     // then
-    expect(ids).toEqual(["c1"])
+    expect(failed.status === "error" && failed.error.message).toBe("bad list")
+    expect(view).toBe("list")
+    expect(other.status === "completed" && other.result.content).toBe("file")
+    expect(later).toEqual([{ type: "text", text: "list" }, reminder])
   })
 
-  test("a failed todo call and a todo op that adds no task are skipped", async () => {
+  test("a session is armed by its ultrawork mark or by a stored directive body, and not otherwise", async () => {
+    // given
+    const plain = await plugin()
+    const pasted = await plugin()
+    const skill = await plugin()
+    const disabled = await plugin({ keyword_detector: { disabled_keywords: ["ultrawork"] } })
+    plain.setMessages("top", stored([user("fix it")]))
+    pasted.setMessages("top", stored([user("pasted", { [ULTRAWORK_MARK]: "pasted" })]))
+    skill.setMessages("top", stored([
+      user("fix it"), { id: "s1", type: "skill", skill: "ultrawork", name: "ultrawork", text: ULTRAWORK_DIRECTIVE, time: { created: 0 } },
+    ]))
+    disabled.setMessages("top", stored(armed))
+
+    // when
+    const results = await Promise.all([plain, pasted, skill, disabled].map((host) => todo(host, init)))
+
+    // then
+    expect(results).toEqual(["list", [{ type: "text", text: "list" }, reminder], [{ type: "text", text: "list" }, reminder], "list"])
+  })
+
+  test("a finished compaction lets the next todo list get the reminder again; a failed one does not", async () => {
     // given
     const host = await plugin()
+    host.setMessages("top", stored(armed))
+    await todo(host, init)
 
     // when
-    const ids = await reminded(host, [
-      user("ulw fix it", trigger),
-      todoCall("c1", init), todoResult("c1", { type: "error", value: "bad list" }),
-      todoCall("c2", { op: "view" }), todoResult("c2"),
-      todoCall("c3", init), todoResult("c3", { type: "content", value: [{ type: "text", text: "list c3" }] }),
-    ])
+    await host.deliver(compaction("session.compaction.failed"))
+    const afterFailed = await todo(host, append)
+    await host.deliver(compaction("session.compaction.ended"))
+    const afterEnded = await todo(host, append)
 
     // then
-    expect(ids).toEqual(["c3"])
-  })
-
-  test("a todo list written before the session is armed does not count", async () => {
-    // given
-    const host = await plugin()
-
-    // when
-    const ids = await reminded(host, [
-      user("plan it"), todoCall("c1", init), todoResult("c1"),
-      user("ulw now do it", trigger), todoCall("c2", { op: "append", items: ["more"] }), todoResult("c2"),
-    ])
-
-    // then
-    expect(ids).toEqual(["c2"])
-  })
-
-  test("a session without ultrawork, and a session with the keyword turned off, get nothing", async () => {
-    // given
-    const on = await plugin()
-    const off = await plugin({ keyword_detector: { disabled_keywords: ["ultrawork"] } })
-
-    // when
-    const plain = await reminded(on, [user("fix it"), todoCall("c1", init), todoResult("c1")])
-    const disabled = await reminded(off, [user("ulw fix it", trigger), todoCall("c1", init), todoResult("c1")])
-
-    // then
-    expect(plain).toEqual([])
-    expect(disabled).toEqual([])
+    expect(afterFailed).toBe("list")
+    expect(afterEnded).toEqual([{ type: "text", text: "list" }, reminder])
   })
 })

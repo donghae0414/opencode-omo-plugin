@@ -9,12 +9,14 @@ export const ULTRAWORK_MARK = "omo.ultrawork"
 type Mark = "trigger" | "pasted"
 type Session = Pick<Plugin.Context["session"], "get">
 type RequestMessage = SessionContext["messages"][number]
+type StoredMessage = Awaited<ReturnType<Plugin.Context["session"]["context"]>>[number]
+type Arming = "body" | Mark
 
 // senpi의 context 훅(selectDirectiveText)처럼 전체 지시문 본문만 지시문으로 센다. 태그 문자열을 언급만 한 텍스트는 세지 않는다.
 // opencode의 skill 도구 결과와 사용자가 첨부한 스킬은 스킬 본문을 그대로 담는다(core/src/skill.ts toModelOutput).
 const DIRECTIVE_BODY = ULTRAWORK_DIRECTIVE.trim()
 
-// 도구 결과 값은 문자열, content 배열, JSON 중 하나이다. 그 안의 문자열을 모두 모은다.
+// 값 안의 문자열을 모두 모은다. 도구 결과 값(문자열, content 배열, JSON)과 저장한 메시지에 쓴다.
 const strings = (value: unknown): string[] =>
   typeof value === "string" ? [value]
   : typeof value === "object" && value !== null ? Object.values(value).flatMap(strings)
@@ -25,19 +27,28 @@ function partTexts(part: RequestMessage["content"][number]): string[] {
   return part.type === "tool-result" ? strings(part.result.value) : []
 }
 
-/** 메시지가 전체 지시문 본문을 담으면 이 기록에는 이미 전체 지시문이 있다. */
-const carriesDirectiveBody = (message: RequestMessage) =>
-  message.content.some((part) => partTexts(part).some((text) => text.includes(DIRECTIVE_BODY)))
+/**
+ * 메시지가 이 세션을 ultrawork로 무장하는 방법이다. `body`는 메시지의 텍스트가 전체 지시문 본문을 담는다는 뜻이다.
+ * 텍스트가 전체 지시문 본문을 담으면 이 기록에는 이미 전체 지시문이 있다.
+ * `trigger`와 `pasted`는 prompt 훅이 남긴 표시이다. 무장하지 않는 메시지는 `undefined`이다.
+ */
+function arming(texts: readonly string[], metadata: Readonly<Record<string, unknown>> | undefined): Arming | undefined {
+  if (texts.some((text) => text.includes(DIRECTIVE_BODY))) return "body"
+  const mark = metadata?.[ULTRAWORK_MARK]
+  return mark === "trigger" || mark === "pasted" ? mark : undefined
+}
+
+/** 요청 메시지(context 훅의 메시지)의 무장 방법이다. 지시문 주입이 이 함수를 쓴다. */
+const ultraworkArming = (message: RequestMessage) => arming(message.content.flatMap(partTexts), message.metadata)
 
 /**
- * 메시지가 이 세션을 ultrawork로 무장하는 방법이다. `body`는 메시지가 전체 지시문 본문을 담는다는 뜻이다.
- * `trigger`와 `pasted`는 prompt 훅이 남긴 표시이다. 무장하지 않는 메시지는 `undefined`이다.
- * 지시문 주입과 todo fan-out 리마인더가 이 함수 하나로 무장을 판단한다.
+ * 저장한 메시지(`session.context`의 메시지)의 무장 방법이다. 규칙은 `ultraworkArming`과 같다. 저장한 메시지에는
+ * 사용자 텍스트, skill 메시지의 텍스트, 도구 결과의 content가 있다. 그래서 메타데이터 밖의 문자열을 모두 본다.
+ * todo fan-out 리마인더가 이 함수로 세션의 무장을 판단한다.
  */
-export function ultraworkArming(message: RequestMessage): "body" | Mark | undefined {
-  if (carriesDirectiveBody(message)) return "body"
-  const mark = message.metadata?.[ULTRAWORK_MARK]
-  return mark === "trigger" || mark === "pasted" ? mark : undefined
+export function storedUltraworkArming(message: StoredMessage) {
+  const { metadata, ...rest } = message
+  return arming(strings(rest), metadata)
 }
 
 /**
