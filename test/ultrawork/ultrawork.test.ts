@@ -151,6 +151,24 @@ describe("ultrawork injection", () => {
     expect(texts.filter((text) => text === ULTRAWORK_DIRECTIVE)).toEqual([])
   })
 
+  test("an assistant text with the directive body counts as armed, and a tool call input or a JSON tool result does not", async () => {
+    // given
+    const host = await plugin()
+    const call = { role: "assistant", content: [{ type: "tool-call", id: "c1", name: "write", input: { content: ULTRAWORK_DIRECTIVE } }] }
+    const json = {
+      role: "tool",
+      content: [{ type: "tool-result", id: "c1", name: "write", result: { type: "json", value: { preview: ULTRAWORK_DIRECTIVE } } }],
+    }
+
+    // when
+    const said = await context(host, "claude-opus", [user("show the rules"), reply(ULTRAWORK_DIRECTIVE), user("ulw go", trigger)])
+    const written = await context(host, "claude-opus", [user("write the rules"), call, json, user("ulw go", trigger)])
+
+    // then
+    expect(said.at(-2)).toBe(ULTRAWORK_REMINDER)
+    expect(written.at(-2)).toBe(ULTRAWORK_DIRECTIVE)
+  })
+
   test("a trigger whose own message attaches the ultrawork skill gets nothing, and a later one gets the reminder", async () => {
     // given
     const host = await plugin()

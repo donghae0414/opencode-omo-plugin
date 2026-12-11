@@ -139,6 +139,22 @@ describe("todo fan-out reminder", () => {
     expect(results).toEqual(["list", "list", [{ type: "text", text: "list" }, reminder]])
   })
 
+  test("a stored assistant text with the directive body arms the session, and a reasoning text does not", async () => {
+    // given
+    const assistant = (type: "text" | "reasoning") => ({
+      id: "a1", type: "assistant", time: { created: 0 }, content: [{ type, id: "p1", text: ULTRAWORK_DIRECTIVE, time: { created: 0 } }],
+    })
+    const [text, reasoning] = await Promise.all([plugin(), plugin()])
+    text.setMessages("top", stored([user("fix it"), assistant("text")]))
+    reasoning.setMessages("top", stored([user("fix it"), assistant("reasoning")]))
+
+    // when
+    const results = await Promise.all([text, reasoning].map((host) => todo(host, init)))
+
+    // then
+    expect(results).toEqual([[{ type: "text", text: "list" }, reminder], "list"])
+  })
+
   test("todo_fanout_reminder: false turns off only the fan-out reminder, and the ultrawork keyword still works", async () => {
     // given
     const host = await plugin({ todo_fanout_reminder: false })
