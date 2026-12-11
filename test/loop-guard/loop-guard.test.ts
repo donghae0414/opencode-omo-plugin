@@ -146,6 +146,23 @@ describe("loop-guard", () => {
     expect([during, after]).toEqual([LOOP_GUARD_ABORTED_CALL, undefined])
   })
 
+  test("a call inside Code Mode is also aborted until the interrupted turn ends", async () => {
+    // given
+    const { run, recovery, hold, waitStarted } = await harness()
+    const release = hold()
+    for (let i = 0; i < 9; i++) await run("read", READ)
+    await waitStarted
+
+    // when
+    const during = await run("glob", { pattern: "*.ts" }, true)
+    release()
+    await recovery
+    const after = await run("glob", { pattern: "*.ts" }, true)
+
+    // then
+    expect([during, after]).toEqual([LOOP_GUARD_ABORTED_CALL, undefined])
+  })
+
   test("a user prompt ends the abort before the interrupted turn ends", async () => {
     // given
     const { host, run, hold, waitStarted } = await harness()
