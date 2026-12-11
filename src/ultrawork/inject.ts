@@ -1,7 +1,7 @@
 import type { Plugin } from "@opencode/plugin"
 import type { SessionContext, SessionPrompt } from "@opencode/plugin/promise/session"
 import { carriesDirective, isUltraworkInput } from "./classify.ts"
-import { ULTRAWORK_DIRECTIVE, ULTRAWORK_REMINDER, ULTRAWORK_SKILL } from "./directive.ts"
+import { ULTRAWORK_DIRECTIVE, ULTRAWORK_REMINDER } from "./directive.ts"
 
 /** 사용자 메시지 메타데이터의 키이다. 값이 `trigger`이면 지시문을 받고, `pasted`이면 이미 지시문을 담고 있다. */
 export const ULTRAWORK_MARK = "omo.ultrawork"
@@ -10,8 +10,9 @@ type Mark = "trigger" | "pasted"
 type Session = Pick<Plugin.Context["session"], "get">
 type RequestMessage = SessionContext["messages"][number]
 
-// opencode의 skill 도구 결과와 사용자가 첨부한 스킬은 같은 `<skill_content name="...">` 블록이다(core/src/skill.ts toModelOutput).
-const ULTRAWORK_SKILL_CONTENT = `<skill_content name="${ULTRAWORK_SKILL}">`
+// senpi의 context 훅(selectDirectiveText)처럼 전체 지시문 본문만 지시문으로 센다. 태그 문자열을 언급만 한 텍스트는 세지 않는다.
+// opencode의 skill 도구 결과와 사용자가 첨부한 스킬은 스킬 본문을 그대로 담는다(core/src/skill.ts toModelOutput).
+const DIRECTIVE_BODY = ULTRAWORK_DIRECTIVE.trim()
 
 // 도구 결과 값은 문자열, content 배열, JSON 중 하나이다. 그 안의 문자열을 모두 모은다.
 const strings = (value: unknown): string[] =>
@@ -24,9 +25,9 @@ function partTexts(part: RequestMessage["content"][number]): string[] {
   return part.type === "tool-result" ? strings(part.result.value) : []
 }
 
-/** 메시지가 ultrawork 스킬 본문을 담으면 이 기록에는 이미 전체 지시문이 있다. */
-const carriesUltraworkSkill = (message: RequestMessage) =>
-  message.content.some((part) => partTexts(part).some((text) => text.includes(ULTRAWORK_SKILL_CONTENT)))
+/** 메시지가 전체 지시문 본문을 담으면 이 기록에는 이미 전체 지시문이 있다. */
+const carriesDirectiveBody = (message: RequestMessage) =>
+  message.content.some((part) => partTexts(part).some((text) => text.includes(DIRECTIVE_BODY)))
 
 /**
  * prompt 훅이다. 최상위 세션의 사용자 프롬프트에 키워드가 있으면 그 메시지의 메타데이터에 표시를 남긴다.
@@ -45,8 +46,8 @@ export function createUltraworkMarker(session: Session) {
 /**
  * context 훅이다. 요청의 활성 기록에서 표시된 사용자 메시지마다 그 바로 뒤에 숨은 사용자 메시지를 넣는다.
  * 기록에서 처음 표시된 메시지는 전체 지시문을 받고, 그 뒤의 메시지는 짧은 리마인더만 받는다. 붙여 넣은
- * 지시문도 처음 표시로 센다. ultrawork 스킬을 불러온 메시지(skill 도구 결과 또는 사용자가 첨부한 스킬)도
- * 지시문을 담는다. 그래서 그 메시지는 처음 표시로 세고, 그 메시지 자체의 표시에는 아무것도 넣지 않는다. 압축은
+ * 지시문도 처음 표시로 센다. 전체 지시문 본문을 담은 메시지(skill 도구 결과, 사용자가 첨부한 스킬, 키워드 없이 붙여 넣은
+ * 본문)도 처음 표시로 센다. 그 메시지 자체의 표시에는 아무것도 넣지 않는다. 압축은
  * 이전 메시지를 요약으로 바꾼다. 그래서 압축 뒤의 첫 표시는 다시 전체 지시문을 받는다. 메시지 내용은
  * 바꾸지 않으므로 같은 기록에서는 같은 결과가 나온다.
  */
@@ -54,7 +55,7 @@ export function injectUltrawork(event: SessionContext) {
   let armed = false
   for (let index = 0; index < event.messages.length; index++) {
     const message = event.messages[index]!
-    if (carriesUltraworkSkill(message)) {
+    if (carriesDirectiveBody(message)) {
       armed = true
       continue
     }

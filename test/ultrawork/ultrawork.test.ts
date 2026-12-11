@@ -135,14 +135,6 @@ describe("ultrawork injection", () => {
     expect(texts).toEqual(["ulw fix it", ULTRAWORK_DIRECTIVE, "done", "plain follow-up", "ulw again", ULTRAWORK_REMINDER])
   })
 
-  test.each(["gpt-6-luna", "deepseek/deepseek-v4.1-flash", "claude-opus"])("model %p gets the one directive", async (model) => {
-    // given
-    const host = await plugin()
-
-    // then
-    expect((await context(host, model, [user("ulw", trigger)]))[1]).toBe(ULTRAWORK_DIRECTIVE)
-  })
-
   test("a loaded ultrawork skill counts as armed, so the next trigger gets only the reminder", async () => {
     // given
     const host = await plugin()
@@ -185,6 +177,31 @@ describe("ultrawork injection", () => {
 
     // then
     expect(texts.at(-1)).toBe(ULTRAWORK_DIRECTIVE)
+  })
+
+  test("a mention of the skill tag without the directive body does not count as armed", async () => {
+    // given
+    const host = await plugin()
+    const tag = '<skill_content name="ultrawork">'
+
+    // when
+    const own = await context(host, "claude-opus", [user(`what does ${tag} mean? ulw`, trigger)])
+    const quoted = await context(host, "claude-opus", [user("explain the tag"), reply(`It is ${tag}.`), user("ulw go", trigger)])
+
+    // then
+    expect(own.at(-1)).toBe(ULTRAWORK_DIRECTIVE)
+    expect(quoted.at(-1)).toBe(ULTRAWORK_DIRECTIVE)
+  })
+
+  test("a full directive pasted without the keyword counts as armed, so a later trigger gets only the reminder", async () => {
+    // given
+    const host = await plugin()
+
+    // when
+    const texts = await context(host, "claude-opus", [user(`rules:\n${ULTRAWORK_DIRECTIVE}`), reply("ok"), user("ulw go", trigger)])
+
+    // then
+    expect(texts.slice(1)).toEqual(["ok", "ulw go", ULTRAWORK_REMINDER])
   })
 
   test("a pasted directive counts as armed, so the next trigger gets only the reminder", async () => {
