@@ -26,10 +26,12 @@ import { e20 } from "./scenarios/e20.ts"
 import { e21 } from "./scenarios/e21.ts"
 import { e22 } from "./scenarios/e22.ts"
 import { e23 } from "./scenarios/e23.ts"
+import { e26 } from "./scenarios/e26.ts"
+import { e27, pluginWithoutChecker } from "./scenarios/e27.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
-  E20: e20, E21: e21, E22: e22, E23: e23,
+  E20: e20, E21: e21, E22: e22, E23: e23, E26: e26, E27: e27,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12 runs a subset; the default is every scenario.
@@ -71,7 +73,9 @@ async function save(path: string, entry: unknown) {
 
 async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Attempt> {
   const receipt = join(suiteDir, `${id}-attempt-${index}.json`)
-  const pluginSpec = id === "E1" || id === "E2" || id === "E3" ? { package: spec, options: { backstop: false } } : spec
+  // E27은 comment-checker 패키지가 없는 플러그인 사본을 로드한다.
+  const copy = id === "E27" ? await pluginWithoutChecker(spec) : undefined
+  const pluginSpec = id === "E1" || id === "E2" || id === "E3" ? { package: spec, options: { backstop: false } } : copy?.path ?? spec
   let env: Awaited<ReturnType<typeof createQaEnv>> | undefined
   let host: QaHost | undefined
   let cleanup: Awaited<ReturnType<NonNullable<typeof env>["stop"]>> | undefined
@@ -92,7 +96,7 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       id === "E19" ? { pluginSpec, config: { permission: {}, agents: { build: { permissions: E19_BUILD_PERMISSIONS } } } } :
       // E20, E21, E23은 프로브 플러그인으로 모델 요청의 메시지를 본다. 프로브는 이 플러그인 뒤에 로드한다.
       id === "E20" || id === "E21" || id === "E23" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe] } :
-      { pluginSpec, ...(id === "E7" ? { plugins: [pluginSpec] } : {}) },
+      { pluginSpec, ...(id === "E7" ? { plugins: [pluginSpec] } : {}), ...(copy ? { env: copy.env } : {}) },
     )
     signal.throwIfAborted()
     host = new QaHost(env, signal)
@@ -111,6 +115,8 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
         const failure = describe(error)
         leftoverProcesses += Number(/^(\d+) marked QA processes/.exec(failure)?.[1] ?? 0)
         reason = `cleanup failed: ${failure}`
+      } finally {
+        await copy?.remove()
       }
     }
   }

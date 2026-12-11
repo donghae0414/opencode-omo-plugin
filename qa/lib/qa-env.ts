@@ -139,9 +139,11 @@ type QaConfig = {
   readonly plugins?: readonly PluginEntry[]
   /** Extra top-level opencode.json keys, such as `agents`. */
   readonly config?: Readonly<Record<string, unknown>>
+  /** Environment variables for the OpenCode server that replace the inherited ones, such as `PATH`. */
+  readonly env?: Readonly<Record<string, string | undefined>>
 }
 
-export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", pluginSpec], config: extra = {} }: QaConfig) {
+export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", pluginSpec], config: extra = {}, env: override = {} }: QaConfig) {
   const root = await mkdtemp(join(tmpdir(), "opencode-omo-plugin-"))
   const work = join(root, "work")
   const runID = randomBytes(16).toString("hex")
@@ -164,6 +166,7 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
     OPENCODE_DISABLE_CLAUDE_CODE: "1",
     OPENCODE_PASSWORD: undefined,
     OPENCODE_SERVER_PASSWORD: password,
+    ...override,
     [marker]: runID,
   }
   const children = new Set<Pick<Bun.Subprocess, "kill" | "exited">>()
