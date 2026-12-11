@@ -90,6 +90,28 @@ test.each([
   expect(texts(event)).not.toContain(FIRST_TURN_REMINDER)
 })
 
+test("an unarmed session decides once, and a later request reads neither the history nor writes the storage again", async () => {
+  // given
+  const fake = createFakeServerContext()
+  fake.setMessages(sessionID, stored(user("u1", "What does this function do?")))
+  const { session, storage } = fake.context
+  const calls: string[] = []
+  await setupTodo({
+    ...fake.context,
+    session: { ...session, context: (input) => (calls.push("context"), session.context(input)) },
+    storage: { ...storage, set: (key, value) => (calls.push("set"), storage.set(key, value)) },
+  })
+  await fake.fire("context", request("What does this function do?"))
+  const afterFirst = [...calls]
+
+  // when
+  await fake.fire("context", request("What does this function do?"))
+
+  // then
+  expect(afterFirst).toEqual(["context", "set"])
+  expect(calls).toEqual(["context", "set"])
+})
+
 test("no reminder when the todo tool is not available", async () => {
   // given
   const fake = await host(stored(user("u1", "Refactor the parser")))

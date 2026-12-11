@@ -37,7 +37,9 @@ export async function registerFirstTurnReminder(ctx: Context, warn: Warn) {
   const { session, storage } = ctx
   await session.hook("context", safeHook(warn, async (event: SessionContext) => {
     if (!Object.hasOwn(event.tools, "todo")) return
-    const request = storedRequest(await storage.get(KEY_PREFIX + event.sessionID)) ?? await decide(event.sessionID)
+    // 무장하지 않은 결정(`null`)도 저장한 결정이다. 키가 없을 때(`undefined`)만 기록을 읽고 결정한다.
+    const stored = storedRequest(await storage.get(KEY_PREFIX + event.sessionID))
+    const request = stored === undefined ? await decide(event.sessionID) : stored
     if (request === undefined || request === null) return
     const index = event.messages.findIndex((message) => message.role === "user" && textOf(message).includes(request))
     if (index === -1 || textOf(event.messages[index + 1]) === FIRST_TURN_REMINDER) return
