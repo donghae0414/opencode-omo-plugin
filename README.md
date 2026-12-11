@@ -86,6 +86,7 @@ Three more settings are recommended:
 | `lsp.diagnostics` | `true` | `false` turns off post-edit diagnostics (see LSP tools below). |
 | `disabled_tools` | `[]` | Tool names to remove, such as `lsp_symbols` or `todo`. Built-in opencode tools can be named too. |
 | `keyword_detector` | `{}` | The same keys as omo's `keyword_detector`. `{ "disabled_keywords": ["ultrawork"] }`, or an `enabled_expansions` list without `"ultrawork"`, turns off the ultrawork keyword. |
+| `todo_fanout_reminder` | `true` | `false` turns off only the fan-out reminder on the first todo list of an ultrawork session (omo's `omo-senpi-todo-fanout-reminder-disabled`). |
 
 The explore prompt only names the LSP tools that are registered, so with `lsp.enabled: false` or an `lsp_*` name in `disabled_tools` it never tells the model to call a missing tool. A malformed option is reported in the server log and its default is used.
 

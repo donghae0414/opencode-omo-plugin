@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import type { ToolHooks } from "@opencode/plugin/promise/tool"
 import { currentBoot } from "../../src/goal/store"
+import { readSettings } from "../../src/options"
 import { setupPlugin } from "../../src/server"
 import { TODO_FANOUT_REMINDER, ULTRAWORK_DIRECTIVE } from "../../src/ultrawork/directive"
 import { ULTRAWORK_MARK } from "../../src/ultrawork/inject"
 import { createFakeServerContext } from "../helpers/fake-context"
-import type { FakeServerHarness, ServerEvent, SessionInfo, SessionMessages } from "../helpers/fake-context"
+import type { FakeServerHarness, ServerEvent, SessionHookInput, SessionInfo, SessionMessages } from "../helpers/fake-context"
 
 type AfterExecute = ToolHooks["execute.after"]
 
@@ -132,6 +133,33 @@ describe("todo fan-out reminder", () => {
 
     // then
     expect(results).toEqual(["list", "list", [{ type: "text", text: "list" }, reminder]])
+  })
+
+  test("todo_fanout_reminder: false turns off only the fan-out reminder, and the ultrawork keyword still works", async () => {
+    // given
+    const host = await plugin({ todo_fanout_reminder: false })
+    host.setMessages("top", stored(armed))
+    const prompt = { sessionID: "top", messageID: "m", prompt: { text: "ulw fix it" }, delivery: "steer" } as unknown as SessionHookInput<"prompt">
+
+    // when
+    await host.fire("prompt", prompt)
+    const result = await todo(host, init)
+
+    // then
+    expect(prompt.metadata).toEqual({ [ULTRAWORK_MARK]: "trigger" })
+    expect(result).toBe("list")
+  })
+
+  test("a malformed todo_fanout_reminder is reported and the reminder stays on", () => {
+    // given
+    const problems: string[] = []
+
+    // when
+    const settings = readSettings({ todo_fanout_reminder: "off" }, (problem) => problems.push(problem))
+
+    // then
+    expect(settings.todoFanoutReminder).toBe(true)
+    expect(problems).toEqual(['option "todo_fanout_reminder" must be true or false'])
   })
 
   test("a finished compaction lets the next todo list get the reminder again; a failed one does not", async () => {

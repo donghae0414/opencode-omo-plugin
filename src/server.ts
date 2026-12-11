@@ -124,7 +124,7 @@ export async function setupPlugin(ctx: PluginContext, options: Options = { boot:
   if (settings.ultrawork) {
     await ctx.session.hook("prompt", safeHook(options.warn, createUltraworkMarker(ctx.session)))
     await ctx.session.hook("context", safeHook(options.warn, injectUltrawork))
-    await registerTodoFanoutReminder(ctx, options.warn)
+    if (settings.todoFanoutReminder) await registerTodoFanoutReminder(ctx, options.warn)
   }
   if (research) {
     await registerRemoteResearchTool(ctx.tool, ctx.location.directory)
