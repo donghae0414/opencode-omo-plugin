@@ -30,10 +30,12 @@ import { e24 } from "./scenarios/e24.ts"
 import { e25 } from "./scenarios/e25.ts"
 import { e26 } from "./scenarios/e26.ts"
 import { e27, pluginWithoutChecker } from "./scenarios/e27.ts"
+import { e28 } from "./scenarios/e28.ts"
+import { e29 } from "./scenarios/e29.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
-  E20: e20, E21: e21, E22: e22, E23: e23, E24: e24, E25: e25, E26: e26, E27: e27,
+  E20: e20, E21: e21, E22: e22, E23: e23, E24: e24, E25: e25, E26: e26, E27: e27, E28: e28, E29: e29,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12 runs a subset; the default is every scenario.
@@ -86,6 +88,7 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
   try {
     signal.throwIfAborted()
     const lspOff = { package: spec, options: { lsp: { enabled: false } } }
+    const fanoutOff = { package: spec, options: { todo_fanout_reminder: false } }
     env = await createQaEnv(
       id === "E12" ? { pluginSpec: lspOff, plugins: ["-opencode.goal", lspOff, probe] } :
       id === "E13" ? { pluginSpec, config: { agents: { explore: { system: USER_EXPLORE_SYSTEM } } } } :
@@ -97,7 +100,9 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
         config: { permission: {}, agents: { build: { permissions: [{ action: "*", resource: "*", effect: "allow" }] } } } } :
       id === "E19" ? { pluginSpec, config: { permission: {}, agents: { build: { permissions: E19_BUILD_PERMISSIONS } } } } :
       // E20, E21, E23, E24, E25는 프로브 플러그인으로 모델 요청의 메시지를 본다. 프로브는 이 플러그인 뒤에 로드한다.
-      id === "E20" || id === "E21" || id === "E23" || id === "E24" || id === "E25" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe] } :
+      id === "E20" || id === "E21" || id === "E23" || id === "E24" || id === "E25" || id === "E28" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe] } :
+      // E29는 fan-out 리마인더를 끈 플러그인과 프로브를 로드한다.
+      id === "E29" ? { pluginSpec: fanoutOff, plugins: ["-opencode.goal", fanoutOff, probe] } :
       { pluginSpec, ...(id === "E7" ? { plugins: [pluginSpec] } : {}), ...(copy ? { env: copy.env } : {}) },
     )
     signal.throwIfAborted()

@@ -26,7 +26,7 @@
 | `todo-ask.ts` `captureListAsk` | `src/todo/ask.ts` | adapted | opencode 사용자 메시지를 읽는다. 첫 목록은 첫 요청에 연결한다. 이후 목록은 가장 새 요청에 연결한다. 목록은 플러그인 저장소에 있다. 그래서 압축 후 복원 요청은 필요 없다. |
 | `todo-storage.ts`(브랜치 엔트리) | `src/todo/reader.ts` | adapted | 목록은 assistant 메시지마다 플러그인 저장소에 저장한다. 그래서 되돌리기, 포크, 압축 후에도 목록이 일관된다. |
 | `first-turn.ts` `FIRST_TURN_REMINDER` | `src/todo/first-turn.ts` | match | 원문 그대로이다. |
-| `first-turn.ts` 게이트(첫 입력 요청, 질문·감탄문이 아님, 합성 입력 뒤가 아님) | `src/todo/first-turn.ts` | adapted | `context` 훅이 세션의 모든 요청에서 첫 요청 바로 뒤에 리마인더를 둔다. 이것은 senpi에서 저장된 리마인더가 기록에 남는 방식과 같다. 무장 결정은 `ctx.storage`의 `first-turn:<sessionID>`에 둔다. 그래서 senpi처럼 서버를 다시 시작해도 리마인더가 남는다. 세션을 지우면 키도 지운다. |
+| `first-turn.ts` 게이트(첫 입력 요청, 질문·감탄문이 아님, 합성 입력 뒤가 아님) | `src/todo/first-turn.ts` | adapted | `context` 훅이 세션의 모든 요청에서 첫 요청 바로 뒤에 리마인더를 둔다. 이것은 senpi에서 저장된 리마인더가 기록에 남는 방식과 같다. 무장 결정은 `ctx.storage`의 `first-turn:<sessionID>`에 둔다. 그래서 senpi처럼 서버를 다시 시작해도 리마인더가 남는다(E2E E28). 세션을 지우면 키도 지운다. |
 | `first-turn.ts` 강제 `tool_choice` | 없음 | skipped | opencode 2.5.1 요청 옵션에는 tool choice가 없다. 그래서 리마인더만 모델을 유도한다. |
 | `todo.firstTurnPlan` 설정, print/json 모드 게이트 | 없음 | skipped | opencode에는 이것을 위한 플러그인 설정과 실행 모드 신호가 없다. |
 | `commands.ts` `/todo` view, append, start, done, drop, rm, help | `src/todo/command.ts` | adapted | 출력은 TUI 토스트이다. 사용자가 목록을 편집하면 senpi의 숨은 모델 안내를 합성 메시지로 남긴다. 이 메시지는 다음 턴까지 기다린다. |
@@ -212,7 +212,7 @@ oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/omo-senpi/src/components/
 | goal 확장의 stale-goal 리마인더와의 순서 | `src/todo/fanout-reminder.ts`, `src/todo/tool.ts` | match | senpi의 todo 결과는 todo 텍스트, stale-goal 리마인더 블록, fan-out 리마인더 블록 순서이다. 이 플러그인의 todo 도구도 stale-goal 리마인더를 todo 텍스트 뒤의 별도 text 블록으로 넣는다(`afterApply`). `execute.after`는 도구 실행 뒤에 실행되므로 fan-out 블록은 항상 마지막에 온다. 블록 모양과 순서가 senpi와 같다. |
 | `omo-senpi-todo-fanout-reminder-disabled` 플래그 | `src/options.ts`, `src/server.ts` | adapted | opencode에는 senpi 플래그가 없다. 그래서 플러그인 옵션 `todo_fanout_reminder: false`가 같은 일을 한다. 이 옵션은 fan-out 리마인더만 끄고 ultrawork 키워드는 그대로 둔다. `keyword_detector`로 ultrawork를 끄면 이 훅도 등록하지 않는다. |
 | `ctx.logger.info` 주입 기록 | `src/todo/fanout-reminder.ts`, `src/server.ts` | adapted | opencode 플러그인에는 로거 API가 없다. 그래서 경고(`console.warn`)와 같은 방법으로 서버 로그에 한 줄을 쓴다(`console.info`). 줄은 `opencode-omo-plugin: todo-fanout-reminder injected {"sessionID":...,"op":...}`이고, senpi와 같이 sessionID와 op를 담는다. |
-| 실제 실행 | `qa/scenarios/e24.ts`, `qa/scenarios/e25.ts`, `qa/probe/index.ts` | adapted | E24: ulw 세션에서 todo `init` 뒤 `append`를 부르면, 세션에 저장한 todo 결과와 마지막 모델 요청의 todo 결과 모두에서 첫 결과 하나만 리마인더를 마지막 별도 블록으로 가진다. E25: ulw가 아닌 세션의 todo 결과는 리마인더를 가지지 않는다. 프로브는 도구 결과마다 도구 이름, 결과 형식, 블록마다의 끝부분을 기록한다. |
+| 실제 실행 | `qa/scenarios/e24.ts`, `qa/scenarios/e25.ts`, `qa/scenarios/e29.ts`, `qa/probe/index.ts` | adapted | E24: ulw 세션에서 todo `init` 뒤 `append`를 부르면, 세션에 저장한 todo 결과와 마지막 모델 요청의 todo 결과 모두에서 첫 결과 하나만 리마인더를 마지막 별도 블록으로 가진다. E25: ulw가 아닌 세션의 todo 결과는 리마인더를 가지지 않는다. E29: `todo_fanout_reminder: false`이면 ulw 세션(지시문을 받음)의 todo 결과도 리마인더를 가지지 않는다. 프로브는 도구 결과마다 도구 이름, 결과 형식, 블록마다의 끝부분을 기록한다. |
 
 ## Gate reviewer
 
