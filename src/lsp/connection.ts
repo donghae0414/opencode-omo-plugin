@@ -18,7 +18,7 @@ export class LspClientConnection extends LspClientTransport {
 					definition: { linkSupport: true },
 					references: {},
 					documentSymbol: { hierarchicalDocumentSymbolSupport: true },
-					publishDiagnostics: {},
+					publishDiagnostics: { versionSupport: true },
 					rename: {
 						prepareSupport: true,
 						prepareSupportDefaultBehavior: 1,

@@ -101,6 +101,7 @@ senpi는 oh-my-openagent의 lsp 데몬에서 LSP 도구를 가져온다. 이 플
 | `lsp_diagnostics`, `lsp_goto_definition`, `lsp_find_references`, `lsp_symbols` | `src/lsp/tools.ts`, `src/lsp/register.ts` | adapted | lsp-tools-mcp의 실행기와 설명을 MCP 도구 대신 opencode 네이티브 도구로 등록한다. 상대 경로는 세션 디렉터리에서 시작한다. |
 | `lsp_prepare_rename`, `lsp_rename`, `status` | 없음 | skipped | 요청되지 않았다. rename은 파일을 쓴다. 이것은 읽기 전용 explore 에이전트와 맞지 않는다. |
 | LSP 클라이언트, JSON-RPC 전송, 서버 관리자, 서버 정의 | `src/lsp/` | match | 가져왔다. 플러그인 인스턴스마다 관리자 하나를 소유한다. 정리 단계에서 그 서버들을 중지한다. |
+| lsp-core 진단 최신성 | `src/lsp/client.ts`, `src/lsp/diagnostic-freshness.ts`, `src/lsp/directory-diagnostics.ts`, `src/lsp/post-edit.ts` | adapted | 동작을 참고해 새로 구현했다. 서버 알림에 버전이 있으면 현재 문서 버전과 같아야 한다. 버전이 없으면 문서 버전을 올린 뒤에 받은 알림만 쓴다. 마지막 알림 뒤 250ms 또는 3초 기한 중 먼저 도달한 시점에 반환한다. 직접 진단 요청은 응답 또는 기한까지 기다린다. 기한에 현재 진단이 없으면 도구와 편집 결과에 알린다. 서버가 직접 요청을 지원하지 않고 그 문서에 알림을 한 번도 보내지 않았으면 빈 진단을 반환한다. 디렉터리에서는 동시에 최대 4개 파일을 검사한다. |
 | 프로세스 시그널 정리 핸들러 | 없음 | skipped | 플러그인은 opencode 호스트에 SIGINT/SIGTERM 핸들러를 설치하면 안 된다. 플러그인 정리 단계가 서버를 중지한다. |
 | Cargo 작업 공간 루트 감지 | `src/lsp/workspace-root.ts` | skipped | `cargo metadata` 실행과 TOML 파서가 필요하다. 일반적인 경우에는 마커 탐색(`Cargo.toml`, `package.json`, `.git`, ...)으로 Rust 루트를 찾는다. |
 | `.codex/lsp-client.json` 서버 설정 | `src/lsp/config-loader.ts` | adapted | 그 대신 opencode 설정 파일의 `lsp` 키를 읽는다. 엔트리 형태는 opencode의 `ConfigLSP` 스키마와 같다. |

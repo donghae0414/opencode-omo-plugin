@@ -1,5 +1,13 @@
 import type { ServerLookupResult } from "./types.js";
 
+export class JsonRpcResponseError extends Error {
+	override readonly name = "JsonRpcResponseError";
+
+	constructor(message: string, readonly code: number | undefined) {
+		super(message);
+	}
+}
+
 export class LspConnectionClosedError extends Error {
 	override readonly name = "LspConnectionClosedError";
 
