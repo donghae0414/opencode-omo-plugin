@@ -21,7 +21,8 @@ export async function e11(host: QaHost) {
   await host.plugin()
   await host.events()
   const explore = await host.agent("explore", "explore")
-  check(explore.system === buildExplorePrompt(new Set(LSP_TOOL_NAMES)), "explore agent does not carry the senpi prompt")
+  check(explore.system === buildExplorePrompt(new Set([...LSP_TOOL_NAMES, "ast_grep_search"])),
+    "explore agent does not carry the senpi prompt")
   check(explore.description === EXPLORE_DESCRIPTION, "explore agent does not carry the senpi description")
 
   // when

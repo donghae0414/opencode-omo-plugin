@@ -6,6 +6,7 @@ import { setupPlugin } from "../../src/server"
 import { createFakeServerContext } from "../helpers/fake-context"
 
 const ALL_LSP = ["lsp_diagnostics", "lsp_goto_definition", "lsp_find_references", "lsp_symbols"]
+const READ_ONLY = [...ALL_LSP, "ast_grep_search"]
 
 async function plugin(pluginOptions?: Record<string, unknown>) {
   const host = createFakeServerContext()
@@ -38,6 +39,15 @@ describe("explore prompt", () => {
     expect(prompt).toContain("combine LSP references with focused grep and read calls")
   })
 
+  test("names ast_grep_search for code shapes when it is registered", () => {
+    // when
+    const prompt = buildExplorePrompt(new Set(["ast_grep_search"]))
+
+    // then
+    expect(prompt).toContain("- **Structural patterns** (function shapes, class structures): ast_grep_search for code shapes; combine focused grep and read calls")
+    expect(prompt).not.toContain("ast_grep_rewrite")
+  })
+
   test("has no LSP line at all without LSP tools", () => {
     // when
     const prompt = buildExplorePrompt(new Set())
@@ -49,17 +59,17 @@ describe("explore prompt", () => {
 })
 
 describe("explore agent", () => {
-  test("replaces description and system and allows the LSP tools right after the built-in deny-all", async () => {
+  test("replaces description and system and allows the read-only tools right after the built-in deny-all", async () => {
     // when
     const { explore, tools } = await plugin()
 
     // then
     expect(tools.filter((name) => name.startsWith("lsp_"))).toEqual(ALL_LSP)
     expect(explore.description).toBe(EXPLORE_DESCRIPTION)
-    expect(explore.system).toBe(buildExplorePrompt(new Set(ALL_LSP)))
-    expect(explore.permissions.slice(0, 5)).toEqual([
+    expect(explore.system).toBe(buildExplorePrompt(new Set(READ_ONLY)))
+    expect(explore.permissions.slice(0, 6)).toEqual([
       { action: "*", resource: "*", effect: "deny" },
-      ...ALL_LSP.map((action) => ({ action, resource: "*", effect: "allow" as const })),
+      ...READ_ONLY.map((action) => ({ action, resource: "*", effect: "allow" as const })),
     ])
     expect(explore.permissions.slice(-2)).toEqual([
       { action: "subagent", resource: "*", effect: "deny" },
@@ -152,6 +162,27 @@ describe("plugin options", () => {
     expect(tools).toContain("lsp_diagnostics")
     expect(explore.system).not.toContain("lsp_symbols")
     expect(explore.permissions.map((rule) => rule.action)).not.toContain("lsp_symbols")
+  })
+
+  test("explore may call ast_grep_search but not the writing ast-grep tools", async () => {
+    // when
+    const { explore, tools } = await plugin()
+
+    // then
+    expect(tools).toEqual(expect.arrayContaining(["ast_grep_search", "ast_grep_rewrite", "ast_grep_scan"]))
+    expect(explore.permissions.filter((rule) => rule.action.startsWith("ast_grep_"))).toEqual([
+      { action: "ast_grep_search", resource: "*", effect: "allow" },
+    ])
+  })
+
+  test("disabled_tools removes an ast-grep tool and explore loses its allow rule and prompt line", async () => {
+    // when
+    const { tools, explore } = await plugin({ disabled_tools: ["ast_grep_search", "ast_grep_scan"] })
+
+    // then
+    expect(tools.filter((name) => name.startsWith("ast_grep_"))).toEqual(["ast_grep_rewrite"])
+    expect(explore.system).not.toContain("ast_grep")
+    expect(explore.permissions.map((rule) => rule.action)).not.toContain("ast_grep_search")
   })
 
   test("malformed options are reported and the defaults stay", async () => {

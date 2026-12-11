@@ -69,7 +69,7 @@ async function fixture({ plugins = [] as object[], failCompat = false } = {}) {
 
 const tasks = (result: { readonly metadata?: unknown }) => (result.metadata as { readonly phases: TodoPhase[] }).phases
 
-test("registers the todo, three goal, four lsp and the remote_research tools on the native tool list", async () => {
+test("registers the todo, three goal, four lsp, three ast-grep and the remote_research tools on the native tool list", async () => {
   // given / when
   const host = await fixture()
 
@@ -78,7 +78,9 @@ test("registers the todo, three goal, four lsp and the remote_research tools on 
     ["todo", { codemode: false }], ["create_goal", { codemode: false }],
     ["update_goal", { codemode: false }], ["get_goal", { codemode: false }],
     ["lsp_diagnostics", undefined], ["lsp_goto_definition", undefined],
-    ["lsp_find_references", undefined], ["lsp_symbols", undefined], ["remote_research", undefined],
+    ["lsp_find_references", undefined], ["lsp_symbols", undefined],
+    ["ast_grep_search", undefined], ["ast_grep_rewrite", undefined], ["ast_grep_scan", undefined],
+    ["remote_research", undefined],
   ])
 })
 

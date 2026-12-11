@@ -18,8 +18,8 @@
 
 | 상태 | 개수 |
 |---|---|
-| 완료 | 40 |
-| 진행 중 | 3 |
+| 완료 | 45 |
+| 진행 중 | 0 |
 | 예정 | 5 |
 | 미정 | 6 |
 | 제외 | 8 |
@@ -70,6 +70,7 @@
 | 서브에이전트 | `explore` (설명, 시스템 프롬프트) | `omoa:packages/senpi-task/src/agents/builtin/explore.ts` | 완료 | #2 | `src/explore/agent.ts`, `src/explore/prompt.ts` | opencode 내장 explore를 덮어씀; 프롬프트는 SUL-1.0 |
 | 서브에이전트 | `explore` 읽기 전용 셸 권한 | `omoa:packages/senpi-task/src/agents/builtin/explore.ts` | 완료 | #2 | `src/explore/agent.ts` | 읽기 명령만 허용, 쓰기 형태 거부 |
 | 서브에이전트 | `explore`의 `lsp_*` 도구 허용 | `omoa:packages/senpi-task/src/agents/builtin/explore.ts` | 완료 | #2 | `src/explore/agent.ts` | 등록된 `lsp_*`만 프롬프트에 노출 |
+| 서브에이전트 | `explore`의 `ast_grep_search` 허용 | `omoa:packages/senpi-task/src/agents/builtin/explore.ts` | 완료 | #5 | `src/explore/agent.ts`, `src/explore/prompt.ts` | 파일을 쓸 수 있는 `ast_grep_rewrite`·`ast_grep_scan`은 거부 |
 
 ## LSP
 
@@ -92,9 +93,10 @@
 
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
-| 도구 | `ast_grep_search` | `omoa:packages/omo-senpi/src/components/ast-grep/index.ts` | 진행 중 | 작업 중 | — | |
-| 도구 | `ast_grep_rewrite` | `omoa:packages/omo-senpi/src/components/ast-grep/index.ts` | 진행 중 | 작업 중 | — | |
-| 도구 | `ast_grep_scan` | `omoa:packages/omo-senpi/src/components/ast-grep/index.ts` | 진행 중 | 작업 중 | — | |
+| 도구 | `ast_grep_search` | `omoa:packages/omo-senpi/src/components/ast-grep/index.ts` | 완료 | #5 | `src/ast-grep/search.ts`, `src/ast-grep/tools.ts`, `src/ast-grep/register.ts` | 공통 파일: `src/ast-grep/sg-runner.ts`, `src/ast-grep/normalize.ts`, `src/ast-grep/pattern-hints.ts`, `src/ast-grep/binary.ts` |
+| 도구 | `ast_grep_rewrite` | `omoa:packages/omo-senpi/src/components/ast-grep/index.ts` | 완료 | #5 | `src/ast-grep/rewrite.ts`, `src/ast-grep/tools.ts`, `src/ast-grep/register.ts` | 기본은 미리보기, `apply: true`일 때만 파일을 씀. 쓰기 전에 미리보기 파일의 `edit`·`external_directory` 권한을 검사. apply는 원래 `paths`를 다시 검색하므로 두 단계 사이에 새로 일치한 파일은 검사 없이 씀 |
+| 도구 | `ast_grep_scan` | `omoa:packages/omo-senpi/src/components/ast-grep/index.ts` | 완료 | #5 | `src/ast-grep/scan.ts`, `src/ast-grep/tools.ts`, `src/ast-grep/register.ts` | `ruleFile` 또는 `inlineRules` 하나만, `sgconfig.yml`은 찾지 않음. 쓰기 전에 미리보기 파일의 `edit`·`external_directory` 권한을 검사. apply는 원래 `paths`를 다시 검색하므로 두 단계 사이에 새로 일치한 파일은 검사 없이 씀 |
+| 옵션 | `disabled_tools`의 `ast_grep_*` | — | 완료 | #5 | `src/ast-grep/register.ts` | 지정한 도구는 등록하지 않음 |
 
 ## librarian
 

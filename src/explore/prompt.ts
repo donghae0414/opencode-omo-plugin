@@ -2,8 +2,8 @@
 // This file, unlike the rest of this package (MIT), is licensed under the Sustainable Use License 1.0:
 // see LICENSES/SUL-1.0.md. Copyright (c) Yeongyu Kim and senpi contributors.
 // Source: code-yeongyu/oh-my-openagent packages/senpi-task/src/agents/builtin/explore.ts (commit 3979885dd1).
-// MODIFIED: tool names adapted to opencode (find -> glob, the read-only bash broker -> read-only shell, webfetch and
-// websearch), and the lsp_* lines are built from the LSP tools this plugin actually registers.
+// 수정: 도구 이름을 opencode에 맞게 바꾸었다(find -> glob, 읽기 전용 bash 브로커 -> 읽기 전용 셸, webfetch와
+// websearch). lsp_*와 ast_grep_search 줄은 이 플러그인이 실제로 등록한 읽기 전용 도구로 만든다.
 
 import type { LspToolName } from "../lsp/tools.ts"
 
@@ -12,21 +12,22 @@ export const EXPLORE_DESCRIPTION =
 
 const SEMANTIC_ORDER: readonly LspToolName[] = ["lsp_goto_definition", "lsp_find_references", "lsp_symbols", "lsp_diagnostics"]
 
-function lspLines(enabled: ReadonlySet<string>): string[] {
+function toolLines(enabled: ReadonlySet<string>): string[] {
   const semantic = SEMANTIC_ORDER.filter((name) => enabled.has(name))
   const structural = [
     ...(enabled.has("lsp_symbols") ? ["symbols"] : []),
     ...(enabled.has("lsp_find_references") ? ["references"] : []),
   ]
+  const astGrep = enabled.has("ast_grep_search") ? "ast_grep_search for code shapes; " : ""
   return [
     ...(semantic.length ? [`- **Semantic search** (definitions, references): LSP tools (${semantic.join(", ")})`] : []),
     structural.length
-      ? `- **Structural patterns** (function shapes, class structures): combine LSP ${structural.join("/")} with focused grep and read calls`
-      : "- **Structural patterns** (function shapes, class structures): combine focused grep and read calls",
+      ? `- **Structural patterns** (function shapes, class structures): ${astGrep}combine LSP ${structural.join("/")} with focused grep and read calls`
+      : `- **Structural patterns** (function shapes, class structures): ${astGrep}combine focused grep and read calls`,
   ]
 }
 
-export function buildExplorePrompt(enabledLspTools: ReadonlySet<string>): string {
+export function buildExplorePrompt(enabledTools: ReadonlySet<string>): string {
   return `You are a codebase search specialist. Your job: find files and code, return actionable results.
 
 ## Your Mission
@@ -97,7 +98,7 @@ Your response has **FAILED** if:
 ## Tool Strategy
 
 Use the right tool for the job:
-${lspLines(enabledLspTools).join("\n")}
+${toolLines(enabledTools).join("\n")}
 - **Text patterns** (strings, comments, logs): grep
 - **File patterns** (find by name/extension): glob
 - **Remote evidence**: use webfetch or websearch, and the shell only for read-only commands such as gh; it is not for changing files or system state

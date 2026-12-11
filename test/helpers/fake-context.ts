@@ -42,6 +42,7 @@ export type FakeServerContext = {
   readonly command: Pick<ServerContext["command"], "transform" | "reload">
   readonly plugin: ServerContext["plugin"]
   readonly agent: Pick<ServerContext["agent"], "transform">
+  readonly permission: Pick<ServerContext["permission"], "assert">
   readonly location: { readonly directory: string }
 }
 
@@ -367,6 +368,7 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
         return registration
       },
     },
+    permission: { assert: async () => {} },
     location: { directory: options.directory ?? "/test" },
   }
 

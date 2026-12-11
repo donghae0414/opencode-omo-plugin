@@ -22,6 +22,7 @@
     "qa:tui": "bun run qa/tui-visual.ts"
   },
   "dependencies": {
+    "@ast-grep/cli": "0.51.3",
     "jsonc-parser": "^3",
     "strip-ansi": "^7.2.0"
   },

@@ -69,9 +69,9 @@ oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/senpi-task/src/agents/bui
 | senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
 |---|---|---|---|
 | `EXPLORE_AGENT.description` | `src/explore/prompt.ts` | match | 원문 그대로이다. |
-| `EXPLORE_AGENT.prompt` | `src/explore/prompt.ts` | adapted | 도구 이름만 다르고 원문 그대로이다. `find`는 opencode의 `glob`이다. 읽기 전용 bash 브로커 줄은 `webfetch`, `websearch`, 읽기 전용 셸을 안내한다. LSP 두 줄은 등록된 `lsp_*` 도구만 나열한다. 등록된 도구가 없으면 LSP 문구를 뺀다. |
+| `EXPLORE_AGENT.prompt` | `src/explore/prompt.ts` | adapted | 도구 이름만 다르고 원문 그대로이다. `find`는 opencode의 `glob`이다. 읽기 전용 bash 브로커 줄은 `webfetch`, `websearch`, 읽기 전용 셸을 안내한다. LSP 두 줄은 등록된 `lsp_*` 도구만 나열한다. 등록된 도구가 없으면 LSP 문구를 뺀다. 플러그인이 `ast_grep_search`를 등록하면 구조 패턴 줄에 그 도구 이름이 있다. senpi 프롬프트에는 ast-grep 줄이 없다. senpi에서 모델은 도구 검색으로만 ast-grep 도구를 찾는다. |
 | 별도의 `explore` 에이전트 | `src/explore/agent.ts` | adapted | opencode에는 이미 `explore` 서브에이전트가 있다. 플러그인은 두 번째 에이전트를 추가하지 않는다. 기존 에이전트의 설명과 프롬프트를 대체한다. |
-| `tools` 허용 목록(`read`, `find`, `grep`, `ls`, `bash`, `lsp_*`) | `src/explore/agent.ts` | adapted | opencode explore의 grep, glob, read, webfetch, websearch, external_directory 권한은 그대로 둔다. 서브에이전트는 허용하지 않는다. 등록된 `lsp_*` 도구의 허용 규칙은 explore의 전체 거부 규칙 바로 뒤에 둔다. 그래서 사용자 규칙은 여전히 그 뒤에 온다. |
+| `tools` 허용 목록(`read`, `find`, `grep`, `ls`, `bash`, `lsp_*`) | `src/explore/agent.ts` | adapted | opencode explore의 grep, glob, read, webfetch, websearch, external_directory 권한은 그대로 둔다. 서브에이전트는 허용하지 않는다. 등록된 `lsp_*` 도구와 `ast_grep_search`의 허용 규칙은 explore의 전체 거부 규칙 바로 뒤에 둔다. 그래서 사용자 규칙은 여전히 그 뒤에 온다. `ast_grep_rewrite`와 `ast_grep_scan`은 파일을 쓸 수 있다. 전체 거부 규칙이 explore에서 이 두 도구를 막는다. |
 | 읽기 전용 bash 브로커 | `src/explore/agent.ts` | adapted | opencode explore는 모든 셸 명령을 허용한다. 그래서 플러그인은 그 규칙을 `shell` 전체 거부로 대체한다. 그 뒤에 읽기 전용 명령(`ls`, `cat`, `head`, `tail`, `wc`, `rg`, `grep`, `find`, 읽기 전용 `git`·`gh` 하위 명령, ...)을 허용한다. 그 뒤에 이 명령들의 쓰기 형태(모든 `>` 리디렉션, `find -exec`/`-delete`, `rg --pre`, `git --output`, ...)를 거부한다. opencode는 셸 줄의 각 명령을 따로 검사한다. 스캐너가 분석할 수 없는 줄(`eval`, ...)은 거부한다. E2E 시나리오 E15로 확인한다. |
 | `x_search` 거부, `executionMode: "in-process"` | 없음 | skipped | opencode에는 그 도구와 실행 모드가 없다. |
 | 사용자의 에이전트 재정의 | `src/explore/agent.ts` | adapted | opencode는 외부 플러그인 뒤에 사용자 설정의 `agents.explore`를 적용한다. 그래서 사용자의 `system`, `description`, `permissions`가 우선한다. E2E 시나리오 E13으로 확인한다. |
@@ -110,3 +110,20 @@ senpi는 oh-my-openagent의 lsp 데몬에서 LSP 도구를 가져온다. 이 플
 | 편집 후 진단(`post-edit-diagnostics.ts`, lsp-core `post-edit`) | `src/lsp/post-edit.ts` | adapted | opencode 도구 `execute.after` 훅에서 직접 구현한다. `write`, `edit`, `patch`가 성공하면 편집한 각 파일(patch: 추가, 수정, 이동 대상 파일)에 `severity: "error"`로 `lsp_diagnostics`를 실행한다. 오류는 `LSP errors detected in <file>, please fix:` 형태로 결과에 덧붙인다. Code Mode에서는 스크립트가 받는 문자열 출력에도 이 안내를 넣는다. 서버가 설정되지 않은 파일 형식은 세션마다 캐시한다. 설치되지 않은 서버는 한 번만 안내한다. 압축은 이 캐시를 지운다. senpi의 위젯, 설치 결정 안내, 프로젝트 / 임시 / 에이전트 디렉터리 파일 분류는 가져오지 않았다. 그래서 서버 없음 안내는 파일 위치와 관계없이 표시한다. E2E 시나리오 E14로 확인한다. |
 | 도구 검색 노출(`exposure: "search"`) | `src/lsp/register.ts` | adapted | 이 도구들은 opencode의 기본 Code Mode 설정을 유지한다. Code Mode가 켜져 있으면 도구는 Code Mode 카탈로그에 있다. 모델은 `search`로 도구를 찾고 `execute`로 호출한다. 이것은 senpi의 search 노출과 같다. |
 | omo-opencode `disabled_tools` | `src/options.ts`, `src/lsp/register.ts` | adapted | 지정한 도구를 도구 목록에서 제거한다. explore 프롬프트는 없는 `lsp_*` 도구를 뺀다. |
+
+## ast-grep 도구
+
+senpi는 oh-my-openagent의 stdio MCP 서버 `packages/ast-grep-mcp`를 `_ast_grep`으로 등록한다(`packages/omo-senpi/src/components/ast-grep`). senpi는 MCP 도구 이름을 `mcp_<서버>_<도구>`로 만든다. 그래서 senpi에서 모델은 그 도구를 `mcp__ast_grep_search`, `mcp__ast_grep_rewrite`, `mcp__ast_grep_scan`으로 본다. 이 플러그인의 도구 이름은 원본 omo 네이티브 도구와 같은 `ast_grep_*`이다. 이 플러그인은 oh-my-openagent 커밋 `3979885dd1`의 그 서버를 네이티브 도구로 가져왔다. 가져온 파일은 Sustainable Use License 1.0을 유지한다.
+
+| senpi / ast-grep-mcp 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| `search` / `rewrite` / `scan` 입력 스키마, 설명, 상한, 오류 코드(`mcp.ts`) | `src/ast-grep/tools.ts` | match | 매개변수와 상한이 같다. pattern 16 KiB, rewrite와 inlineRules 64 KiB, paths 1-64개, maxMatches 1-500(기본 50), timeoutMs 최대 300000이다. `timeoutMs` 설명은 다르다. 이 플러그인은 권한 응답을 기다린 시간을 기한에 넣지 않으므로, 설명에 그 내용을 적는다. 도구의 텍스트 결과는 같은 JSON 페이로드이다. |
+| 도구 실행기(`tools/search.ts`, `tools/rewrite.ts`, `tools/scan.ts`) | `src/ast-grep/search.ts`, `rewrite.ts`, `scan.ts` | match | 기본 동작은 미리보기이다. apply는 크기를 제한한 JSON 미리보기를 만든다. 그 뒤에 별도의 `--update-all` 실행을 한다. 이 실행은 원래 `paths`를 다시 검색한다. 잘린 미리보기는 파일을 바꾸지 않는다. scan은 `ruleFile`과 `inlineRules` 중 정확히 하나를 받는다. scan은 `sgconfig.yml`을 찾지 않는다. |
+| `sg-runner.ts`, `normalize.ts`, `pattern-hints.ts` | `src/ast-grep/` | match | 바꾸지 않고 가져왔다. 이 파일들에 출력 상한, 시간 초과와 중단, 경로 정규화, 패턴 힌트, 메타변수 사전 검사가 있다. |
+| stdio MCP 서버, 유휴 시간 초과, 부모 프로세스 감시 | `src/ast-grep/register.ts` | adapted | 플러그인은 opencode 네이티브 도구를 등록한다. 별도의 서버 프로세스는 없다. 도구 호출의 중단 신호가 ast-grep을 중지한다. |
+| 5단계 `sg` 탐색기(`@oh-my-opencode/utils`: 환경 변수, omo 런타임 디렉터리, 스킬 캐시, `PATH`, Homebrew) | `src/ast-grep/binary.ts` | adapted | 바이너리는 `@ast-grep/cli` 의존성의 네이티브 패키지에서 온다. 그 패키지의 탐색기가 바이너리를 찾는다. 플러그인은 `--version`으로 바이너리를 확인한다. 플러그인은 `PATH`에서 `sg`를 찾지 않는다. Linux에서 `sg`는 보통 shadow-utils 명령이다. 바이너리가 없으면 `BINARY_NOT_FOUND`를 돌려준다. |
+| `rewrite`의 미리보기 훅 지점(`hooks.onPreviewComplete`) | `src/ast-grep/rewrite.ts`, `scan.ts`, `register.ts` | adapted | senpi에는 opencode 같은 권한 규칙이 없다. 이 플러그인은 upstream의 훅 지점을 두고, scan에도 같은 지점을 둔다. 훅은 미리보기 결과를 받는다. `apply: true`이면 파일을 바꾸기 전에 opencode 쓰기 도구와 같이 권한을 검사한다. location 디렉터리 밖의 파일은 먼저 `external_directory`를 검사하고, 그 다음 `edit`를 검사한다. 거부되면 파일을 바꾸지 않는다. apply 단계는 senpi와 같이 원래 `paths`를 다시 검색한다. 권한 검사는 미리보기 결과만 본다. 그래서 두 단계 사이에 일치하는 파일이 새로 생기면(권한 요청이 열려 있는 동안도 포함한다), 그 파일은 권한 검사 없이 바뀐다. 결과의 개수(`counts`)는 미리보기를 기준으로 한다. 훅에서 기다린 시간(예: `ask` 응답)은 `timeoutMs`에 넣지 않는다. E2E 시나리오 E19로 확인한다. |
+| `OMO_AST_GREP_PROJECT_CWD` 작업 디렉터리 기본값 | `src/ast-grep/tools.ts` | adapted | 기본 작업 디렉터리는 세션 디렉터리이다. 상대 경로 `workdir`은 세션 디렉터리에서 시작한다. |
+| 검색 노출(`exposure: "search"`) | `src/ast-grep/register.ts` | adapted | LSP 도구와 같이, 이 도구들은 opencode의 기본 Code Mode 설정을 유지한다. Code Mode가 켜져 있으면 모델은 `search`로 도구를 찾는다. 모델은 `execute`로 도구를 호출한다. |
+| explore의 읽기 전용 도구 접근 | `src/explore/agent.ts`, `src/explore/prompt.ts` | adapted | explore는 `ast_grep_search`만 호출할 수 있다. E2E 시나리오 E16으로 확인한다. |
+| omo-opencode `disabled_tools` | `src/ast-grep/register.ts` | adapted | `disabled_tools`에 있는 `ast_grep_*` 도구는 등록하지 않는다. `ast_grep_search`가 없으면 explore에는 그 도구의 허용 규칙과 프롬프트 줄이 없다. |
