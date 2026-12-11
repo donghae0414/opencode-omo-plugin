@@ -24,13 +24,23 @@ const READ_ONLY_GH = [
   "run list", "repo view", "release view", "release list", "search",
 ]
 // Flags that make an allowed program write files or run other commands. They come after the allows so they win.
+// 이 목록은 차단 목록이다. 패턴은 명령의 원문과 비교한다. 그래서 따옴표나 역슬래시로 나눈 옵션(`--c''ompress-program`),
+// 변수 확장(`$x`), 묶은 짧은 옵션(`tree -aR`, `file -bC`)은 일치하지 않는다. 부분 문자열 패턴은 같은 문자열이 있는
+// 무해한 인자도 거부한다(예: `sort` 인자의 `--co`).
 const WRITING_FORMS = [
   "*>*", // any output redirect: >, >>, &>, 2>, >|, <>
   "find *-exec*", "find *-ok*", "find *-delete*", "find *-fprint*", "find *-fls*",
-  "rg *--pre*",
+  // `--pre COMMAND`와 `--hostname-bin COMMAND`는 다른 프로그램을 실행한다. ripgrep은 긴 옵션의 약어를 받지 않는다.
+  "rg *--pre*", "rg *--hostname-bin*",
   "git *--output*", "git *--ext-diff*", "git grep *-O*", "git grep *--open-files-in-pager*",
-  "sort *-o*", "sort *--output*",
-  "tree *-o*",
+  // GNU getopt는 긴 옵션의 약어를 받는다. `--co`는 `--compress-program PROG`(PROG 실행)의 가장 짧은 약어이다.
+  "sort *-o*", "sort *--output*", "sort *--co*",
+  // `uniq IN OUT`은 OUT 파일을 쓴다. 인자가 두 개 이상이면 거부한다. 끝의 " *"는 opencode에서 생략 가능하므로 "?*"로 끝낸다. 그래서 `uniq -c FILE`도 거부한다.
+  "uniq * ?*",
+  // `-o FILE`은 FILE을 쓴다. `-R`은 각 디렉터리에 `00Tree.html`을 쓴다.
+  "tree *-o*", "tree *-R*",
+  // `-C`, `--compile`(약어 `--co`)은 `.mgc` 파일을 쓴다.
+  "file *-C*", "file *--co*",
 ]
 
 const shell = (effect: Rule["effect"]) => (resource: string): Rule => ({ action: "shell", resource, effect })

@@ -68,7 +68,7 @@
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
 | 서브에이전트 | `explore` (설명, 시스템 프롬프트) | `omoa:packages/senpi-task/src/agents/builtin/explore.ts` | 완료 | #2 | `src/explore/agent.ts`, `src/explore/prompt.ts` | opencode 내장 explore를 덮어씀; 프롬프트는 SUL-1.0 |
-| 서브에이전트 | `explore` 읽기 전용 셸 권한 | `omoa:packages/senpi-task/src/agents/builtin/explore.ts` | 완료 | #2 | `src/explore/agent.ts` | 읽기 명령만 허용, 쓰기 형태 거부 |
+| 서브에이전트 | `explore` 읽기 전용 셸 권한 | `omoa:packages/senpi-task/src/agents/builtin/explore.ts` | 완료 | #2, #6 | `src/explore/agent.ts` | 읽기 명령만 허용; 알려진 쓰기·실행 옵션은 차단 목록으로 거부(따옴표·변수·묶은 옵션 표기는 거부하지 않음) |
 | 서브에이전트 | `explore`의 `lsp_*` 도구 허용 | `omoa:packages/senpi-task/src/agents/builtin/explore.ts` | 완료 | #2 | `src/explore/agent.ts` | 등록된 `lsp_*`만 프롬프트에 노출 |
 | 서브에이전트 | `explore`의 `ast_grep_search` 허용 | `omoa:packages/senpi-task/src/agents/builtin/explore.ts` | 완료 | #5 | `src/explore/agent.ts`, `src/explore/prompt.ts` | 파일을 쓸 수 있는 `ast_grep_rewrite`·`ast_grep_scan`은 거부 |
 
