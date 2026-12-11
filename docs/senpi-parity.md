@@ -25,7 +25,7 @@
 | `todo-ask.ts` `captureListAsk` | `src/todo/ask.ts` | adapted | opencode 사용자 메시지를 읽는다. 첫 목록은 첫 요청에 연결한다. 이후 목록은 가장 새 요청에 연결한다. 목록은 플러그인 저장소에 있다. 그래서 압축 후 복원 요청은 필요 없다. |
 | `todo-storage.ts`(브랜치 엔트리) | `src/todo/reader.ts` | adapted | 목록은 assistant 메시지마다 플러그인 저장소에 저장한다. 그래서 되돌리기, 포크, 압축 후에도 목록이 일관된다. |
 | `first-turn.ts` `FIRST_TURN_REMINDER` | `src/todo/first-turn.ts` | match | 원문 그대로이다. |
-| `first-turn.ts` 게이트(첫 입력 요청, 질문·감탄문이 아님, 합성 입력 뒤가 아님) | `src/todo/first-turn.ts` | adapted | `context` 훅이 세션의 모든 요청에서 첫 요청 바로 뒤에 리마인더를 둔다. 이것은 senpi에서 저장된 리마인더가 기록에 남는 방식과 같다. |
+| `first-turn.ts` 게이트(첫 입력 요청, 질문·감탄문이 아님, 합성 입력 뒤가 아님) | `src/todo/first-turn.ts` | adapted | `context` 훅이 세션의 모든 요청에서 첫 요청 바로 뒤에 리마인더를 둔다. 이것은 senpi에서 저장된 리마인더가 기록에 남는 방식과 같다. 무장 결정은 `ctx.storage`의 `first-turn:<sessionID>`에 둔다. 그래서 senpi처럼 서버를 다시 시작해도 리마인더가 남는다. 세션을 지우면 키도 지운다. |
 | `first-turn.ts` 강제 `tool_choice` | 없음 | skipped | opencode 2.5.1 요청 옵션에는 tool choice가 없다. 그래서 리마인더만 모델을 유도한다. |
 | `todo.firstTurnPlan` 설정, print/json 모드 게이트 | 없음 | skipped | opencode에는 이것을 위한 플러그인 설정과 실행 모드 신호가 없다. |
 | `commands.ts` `/todo` view, append, start, done, drop, rm, help | `src/todo/command.ts` | adapted | 출력은 TUI 토스트이다. 사용자가 목록을 편집하면 senpi의 숨은 모델 안내를 합성 메시지로 남긴다. 이 메시지는 다음 턴까지 기다린다. |

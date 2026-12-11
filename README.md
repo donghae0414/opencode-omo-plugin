@@ -299,8 +299,8 @@ bun run qa:tui       # TUI screenshots
 The plugin keeps each state for the same time that omo keeps it:
 
 1. Work state that the agent reads or edits (plans, ledgers, loop state) goes in files under `.omo/`, as in omo.
-2. Plugin state that must stay after a server restart goes in `ctx.storage` under the key `"<feature>:<sessionID>"` (for example `goal:<sessionID>` in `src/goal/store.ts`).
-3. State that omo keeps in memory (state that a restart removes) goes in an in-memory Map or Set with the session ID as the key. The plugin removes it at the same time as omo, for example at a compaction (for example the "already reminded" record of the todo fan-out reminder in `src/todo/fanout-reminder.ts`, and `src/todo/first-turn.ts`).
+2. Plugin state that must stay after a server restart goes in `ctx.storage` under the key `"<feature>:<sessionID>"` (for example `goal:<sessionID>` in `src/goal/store.ts`, and `first-turn:<sessionID>` in `src/todo/first-turn.ts`, because senpi keeps the first-turn reminder in the session history).
+3. State that omo keeps in memory (state that a restart removes) goes in an in-memory Map or Set with the session ID as the key. The plugin removes it at the same time as omo, for example at a compaction (for example the "already reminded" record of the todo fan-out reminder in `src/todo/fanout-reminder.ts`).
 4. A value that the plugin can find directly from the conversation is not stored. The plugin finds it again from the message history for each request (for example whether ultrawork is armed, in `src/ultrawork/inject.ts`).
 
 ## License

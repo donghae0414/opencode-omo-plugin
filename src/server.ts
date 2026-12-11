@@ -22,7 +22,7 @@ import type { TodoSnapshot } from "./rpc.ts"
 import { registerBundledSkills } from "./skills/register.ts"
 import { registerTodoCommand } from "./todo/command.ts"
 import { registerTodoFanoutReminder } from "./todo/fanout-reminder.ts"
-import { createFirstTurnReminder } from "./todo/first-turn.ts"
+import { registerFirstTurnReminder } from "./todo/first-turn.ts"
 import { createTodoReader } from "./todo/reader.ts"
 import { addTaskSection } from "./todo/system.ts"
 import { registerTodoTool } from "./todo/tool.ts"
@@ -72,7 +72,7 @@ export async function setupTodo(ctx: TodoContext, options: SetupOptions = { boot
   await registerTodoCommand(ctx.command, { reader, session: ctx.session, notify, changed })
   const add = safeHook(options.warn, addTaskSection)
   await ctx.session.hook("context", add)
-  await ctx.session.hook("context", safeHook(options.warn, createFirstTurnReminder(ctx.session)))
+  await registerFirstTurnReminder(ctx, options.warn)
   await ctx.session.hook("generate", add)
   await ctx.session.hook("compaction", add)
   /** Publishes the session's current snapshot, e.g. after its goal changed. */

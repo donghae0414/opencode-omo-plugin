@@ -33,7 +33,7 @@
 | 도구 | `todo` | `builtin/todotools/tools/todo.ts`, `builtin/todotools/todo-operations.ts` | 완료 | #1 | `src/todo/tool.ts`, `src/todo/operations.ts`, `src/todo/rendering.ts` | 단계별 목록, `Ask:`/`Now:`/`Next:` 머리말 |
 | 훅 | `tool.execute.before`: todo 인자 정규화 | `builtin/todotools/normalize.ts` | 완료 | #1 | `src/todo/tool.ts`, `src/todo/normalize.ts`, `src/todo/fuzzy.ts` | op 추론, 별칭, 근사 일치 |
 | 훅 | `session.context`·`generate`·`compaction`: 작업 관리 섹션 주입 | `builtin/todotools/prompt.ts` | 완료 | #1 | `src/todo/system.ts`, `src/todo/prompt.ts` | 도구 목록에 `todo`가 있는 요청마다 |
-| 훅 | `session.context`: 첫 턴 계획 리마인더 | `builtin/todotools/first-turn.ts` | 완료 | #1 | `src/todo/first-turn.ts` | 질문·감탄문에는 붙지 않음 |
+| 훅 | `session.context`: 첫 턴 계획 리마인더 | `builtin/todotools/first-turn.ts` | 완료 | #1 | `src/todo/first-turn.ts` | 질문·감탄문에는 붙지 않음. 무장 결정은 `ctx.storage`에 두어 서버 재시작 뒤에도 유지함(#12) |
 | 훅 | `session.fork`: 포크 시 목록 복사 | `builtin/todotools/todo-storage.ts` | 완료 | #1 | `src/todo/reader.ts` | 되돌리기·압축도 같은 저장 방식으로 처리 |
 | 명령 | `/todo` (view, append, start, done, drop, rm) | `builtin/todotools/commands.ts` | 완료 | #1 | `src/todo/command.ts`, `src/todo/markdown.ts` | 결과는 TUI 토스트 |
 | TUI | 사이드바 Todo 블록 | `builtin/todotools/todo-widget.ts` | 완료 | #1 | `src/tui/sidebar.tsx`, `src/tui/rows.ts` | 활성 단계와 그 작업 |
