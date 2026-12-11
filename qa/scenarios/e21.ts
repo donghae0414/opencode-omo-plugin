@@ -1,6 +1,6 @@
 import { check, isRecord, tools } from "../lib/e2e-host.ts"
 import type { QaHost } from "../lib/e2e-host.ts"
-import { ULTRAWORK_DIRECTIVES, ULTRAWORK_REMINDER } from "../../src/ultrawork/directive.ts"
+import { ULTRAWORK_DIRECTIVE, ULTRAWORK_REMINDER } from "../../src/ultrawork/directive.ts"
 
 const CHILD_PROMPT = "ulw list the file names in the current directory, then end your turn."
 
@@ -31,6 +31,6 @@ export async function e21(host: QaHost) {
   host.observations.childInjected = injected
   check(injected.length === 0, "the child session got the ultrawork directive or reminder")
   const parentRequests = await host.contexts(session, "parentRequests")
-  check(!parentRequests.flatMap((request) => request.messages).some((message) => message.length === ULTRAWORK_DIRECTIVES.gpt.length),
+  check(!parentRequests.flatMap((request) => request.messages).some((message) => message.length === ULTRAWORK_DIRECTIVE.length),
     "the parent got the directive although its keyword was quoted")
 }

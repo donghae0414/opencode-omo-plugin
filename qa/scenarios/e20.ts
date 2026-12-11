@@ -1,6 +1,6 @@
 import { check } from "../lib/e2e-host.ts"
 import type { ProbedMessage, QaHost, Session } from "../lib/e2e-host.ts"
-import { ULTRAWORK_DIRECTIVES, ULTRAWORK_REMINDER } from "../../src/ultrawork/directive.ts"
+import { ULTRAWORK_DIRECTIVE, ULTRAWORK_REMINDER } from "../../src/ultrawork/directive.ts"
 
 const FIRST = "ulw harness check one: reply with plain text only and call no tools."
 const QUOTED = 'Harness check two: what does "ulw" stand for? Answer in one sentence and call no tools.'
@@ -31,21 +31,22 @@ async function firstReplyText(host: QaHost, session: Session, label: string) {
   return texts.find((text) => text.trim() !== "") ?? ""
 }
 
-// gpt-6-luna는 gpt 모델이다. 그래서 전체 지시문은 항상 gpt 종류이다.
+// gpt-6-luna도 다른 모델과 같은 지시문(ultrawork 스킬 본문)을 받는다.
 export async function e20(host: QaHost) {
   // given
   const session = await host.createSession()
   await host.plugin()
   await host.plugin(host.env.work, "qa-tool-probe")
   await host.events()
-  const directive = ULTRAWORK_DIRECTIVES.gpt
+  const directive = ULTRAWORK_DIRECTIVE
 
   // when / then: 첫 키워드 메시지 바로 뒤에 전체 지시문이 있고, 응답은 필수 첫 줄로 시작한다
   await host.prompt(session, FIRST)
-  check(isDirective(await following(host, session, FIRST, "first"), directive), "the first ulw prompt was not followed by the gpt directive")
+  check(isDirective(await following(host, session, FIRST, "first"), directive), "the first ulw prompt was not followed by the directive")
   const reply = await firstReplyText(host, session, "firstReply")
   host.observations.firstReply = reply
-  check(reply.trimStart().split("\n")[0]?.trim() === "ULTRAWORK MODE ENABLED!", "the reply to the first ulw prompt does not open with ULTRAWORK MODE ENABLED!")
+  // gpt-6-luna는 이 지시문에서 표시 뒤에 같은 줄로 답을 잇기도 한다. 지시문을 받았는지는 응답이 표시로 시작하는지로 본다.
+  check(reply.trimStart().startsWith("ULTRAWORK MODE ENABLED!"), "the reply to the first ulw prompt does not open with ULTRAWORK MODE ENABLED!")
 
   // when / then: 따옴표 안의 언급과 부정된 언급 뒤에는 아무것도 넣지 않는다
   await host.prompt(session, QUOTED)

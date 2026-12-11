@@ -5,7 +5,7 @@ import type { Plugin } from "@opencode/plugin"
 type SkillEditor = Parameters<Parameters<Plugin.Context["skill"]["transform"]>[0]>[0]
 type SkillInfo = Parameters<SkillEditor["add"]>[0]
 
-export const BUNDLED_SKILLS = ["ast-grep", "ulw-loop", "ulw-execute"] as const
+export const BUNDLED_SKILLS = ["ast-grep", "ulw-loop", "ulw-execute", "ultrawork"] as const
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/
 

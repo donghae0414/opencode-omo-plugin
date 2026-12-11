@@ -7,7 +7,7 @@ import { currentBoot } from "../../src/goal/store"
 import { readSettings } from "../../src/options"
 import { setupPlugin } from "../../src/server"
 import { isUltraworkInput } from "../../src/ultrawork/classify"
-import { ULTRAWORK_DIRECTIVES, ULTRAWORK_REMINDER } from "../../src/ultrawork/directive"
+import { ULTRAWORK_DIRECTIVE, ULTRAWORK_REMINDER } from "../../src/ultrawork/directive"
 import { ULTRAWORK_MARK } from "../../src/ultrawork/inject"
 import { createFakeServerContext } from "../helpers/fake-context"
 import type { SessionHookInput, SessionInfo } from "../helpers/fake-context"
@@ -132,17 +132,59 @@ describe("ultrawork injection", () => {
     ])
 
     // then
-    expect(texts).toEqual(["ulw fix it", ULTRAWORK_DIRECTIVES.default, "done", "plain follow-up", "ulw again", ULTRAWORK_REMINDER])
+    expect(texts).toEqual(["ulw fix it", ULTRAWORK_DIRECTIVE, "done", "plain follow-up", "ulw again", ULTRAWORK_REMINDER])
   })
 
-  test("a gpt or DeepSeek V4.1 Flash model gets the gpt directive", async () => {
+  test.each(["gpt-6-luna", "deepseek/deepseek-v4.1-flash", "claude-opus"])("model %p gets the one directive", async (model) => {
     // given
     const host = await plugin()
 
     // then
-    expect((await context(host, "gpt-6-luna", [user("ulw", trigger)]))[1]).toBe(ULTRAWORK_DIRECTIVES.gpt)
-    expect((await context(host, "deepseek/deepseek-v4.1-flash", [user("ulw", trigger)]))[1]).toBe(ULTRAWORK_DIRECTIVES.gpt)
-    expect((await context(host, "claude-opus", [user("ulw", trigger)]))[1]).toBe(ULTRAWORK_DIRECTIVES.default)
+    expect((await context(host, model, [user("ulw", trigger)]))[1]).toBe(ULTRAWORK_DIRECTIVE)
+  })
+
+  test("a loaded ultrawork skill counts as armed, so the next trigger gets only the reminder", async () => {
+    // given
+    const host = await plugin()
+    const skillCall = { role: "assistant", content: [{ type: "tool-call", id: "c1", name: "skill", input: { id: "ultrawork" } }] }
+    const skillResult = {
+      role: "tool",
+      content: [{ type: "tool-result", id: "c1", name: "skill", result: { type: "text", value: `<skill_content name="ultrawork">\n${ULTRAWORK_DIRECTIVE}</skill_content>` } }],
+    }
+
+    // when
+    const texts = await context(host, "claude-opus", [user("load the skill"), skillCall, skillResult, user("ulw go", trigger)])
+
+    // then
+    expect(texts.at(-1)).toBe(ULTRAWORK_REMINDER)
+    expect(texts.filter((text) => text === ULTRAWORK_DIRECTIVE)).toEqual([])
+  })
+
+  test("a trigger whose own message attaches the ultrawork skill gets nothing, and a later one gets the reminder", async () => {
+    // given
+    const host = await plugin()
+    const attached = {
+      role: "user",
+      content: [{ type: "text", text: `<skill_content name="ultrawork">\n${ULTRAWORK_DIRECTIVE}</skill_content>` }, { type: "text", text: "ulw go" }],
+      metadata: trigger,
+    }
+
+    // when
+    const texts = await context(host, "claude-opus", [attached, reply("done"), user("ulw again", trigger)])
+
+    // then
+    expect(texts.slice(1)).toEqual(["done", "ulw again", ULTRAWORK_REMINDER])
+  })
+
+  test("another skill's content does not count as armed", async () => {
+    // given
+    const host = await plugin()
+
+    // when
+    const texts = await context(host, "claude-opus", [user('<skill_content name="ulw-loop">x</skill_content>'), user("ulw", trigger)])
+
+    // then
+    expect(texts.at(-1)).toBe(ULTRAWORK_DIRECTIVE)
   })
 
   test("a pasted directive counts as armed, so the next trigger gets only the reminder", async () => {
@@ -164,20 +206,18 @@ describe("ultrawork injection", () => {
     const texts = await context(host, "claude-opus", [user("summary of earlier work"), user("ulw continue", trigger)])
 
     // then
-    expect(texts).toEqual(["summary of earlier work", "ulw continue", ULTRAWORK_DIRECTIVES.default])
+    expect(texts).toEqual(["summary of earlier work", "ulw continue", ULTRAWORK_DIRECTIVE])
   })
 })
 
 describe("ultrawork directive text", () => {
-  test.each(["default", "gpt"] as const)("the %s directive is one tagged block with the mandatory first line", (variant) => {
-    // given
-    const directive = ULTRAWORK_DIRECTIVES[variant]
-
+  test("the directive is the ultrawork skill body: one tagged block with the mandatory first line", () => {
     // then
-    expect(directive.startsWith("<ultrawork-mode>\n")).toBe(true)
-    expect(directive.trimEnd().endsWith("</ultrawork-mode>")).toBe(true)
-    expect(directive).toContain("`ULTRAWORK MODE ENABLED!`")
-    expect(isUltraworkInput(directive)).toBe(false)
+    expect(ULTRAWORK_DIRECTIVE.startsWith("<ultrawork-mode>\n")).toBe(true)
+    expect(ULTRAWORK_DIRECTIVE.endsWith("</ultrawork-mode>\n")).toBe(true)
+    expect(ULTRAWORK_DIRECTIVE.split("<ultrawork-mode>").length).toBe(2)
+    expect(ULTRAWORK_DIRECTIVE).toContain("`ULTRAWORK MODE ENABLED!`")
+    expect(isUltraworkInput(ULTRAWORK_DIRECTIVE)).toBe(false)
   })
 })
 
@@ -205,14 +245,17 @@ describe("gate-reviewer agent", () => {
 })
 
 describe("bundled skills", () => {
-  test("registers ast-grep, ulw-loop and ulw-execute with their SKILL.md body and description", async () => {
+  test("registers ast-grep, ulw-loop, ulw-execute and ultrawork with their SKILL.md body and description", async () => {
     // given
     const host = await plugin()
     const skills = host.skills()
     const astGrep = skills.find((skill) => skill.id === "ast-grep")!
+    const ultrawork = skills.find((skill) => skill.id === "ultrawork")!
 
     // then
-    expect(skills.map((skill) => String(skill.id))).toEqual(["ast-grep", "ulw-loop", "ulw-execute"])
+    expect(skills.map((skill) => String(skill.id))).toEqual(["ast-grep", "ulw-loop", "ulw-execute", "ultrawork"])
+    expect(ultrawork.description).toStartWith("The binding ultrawork-mode directive.")
+    expect(ultrawork.content.trim()).toBe(ULTRAWORK_DIRECTIVE.trim())
     expect(astGrep.path).toEndWith("/skills/ast-grep/SKILL.md")
     expect(astGrep.description).toStartWith("Searches and rewrites code by AST shape")
     expect(readFileSync(astGrep.path, "utf8").endsWith(astGrep.content)).toBe(true)

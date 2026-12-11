@@ -1,3 +1,10 @@
+---
+name: ultrawork
+description: "The binding ultrawork-mode directive. This file IS the directive; read it only when ultrawork mode is requested and the directive is not already in the conversation."
+metadata:
+  short-description: Binding ultrawork mode directive
+---
+
 <ultrawork-mode>
 
 **MANDATORY**: First user-visible line this turn MUST be exactly:
