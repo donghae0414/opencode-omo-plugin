@@ -201,16 +201,17 @@ oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/omo-senpi/src/components/
 
 | senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
 |---|---|---|---|
-| `tool_result` 훅이 todo 결과의 content 끝에 리마인더를 붙임 | `src/todo/fanout-reminder.ts`, `src/server.ts` | adapted | `session.context` 훅이 요청마다 활성 기록의 그 todo `tool-result` 파트 끝에 리마인더를 붙인다. 모델이 보는 결과는 senpi와 같다. 세션에 저장한 도구 출력과 TUI에는 리마인더가 없다. |
+| `tool_result` 훅이 todo 결과의 content 끝에 별도 text 블록을 붙임 | `src/todo/fanout-reminder.ts`, `src/server.ts` | match | tool `execute.after` 훅이 성공한 todo 결과의 content를 "원래 블록 + 별도 `text` 블록 하나"로 바꾼다. 문자열 결과는 opencode가 저장할 때와 같이(`normalizeContent`) text 블록 하나로 바꾼다. 그래서 원래 텍스트는 바이트 단위로 같다. content가 없는 결과는 opencode처럼 `output`을 문자열로 바꾼 블록을 쓴다. opencode는 바꾼 결과를 세션에 저장하고 TUI에 보여 준다. 블록이 두 개 이상이므로 모델 요청에서는 `content` 형식의 결과가 되고, 리마인더는 별도 블록으로 간다. E2E E24로 두 곳을 확인한다. |
 | `TASK_ADDING_OPS`(`init`, `append`) | `src/todo/fanout-reminder.ts` | match | `prepareTodoArguments`로 고친 입력의 `op`를 본다. senpi도 `prepareArguments` 뒤의 입력을 본다. |
-| `isError`인 결과는 제외 | `src/todo/fanout-reminder.ts` | match | 결과 형식이 `error`인 todo 결과는 세지 않는다. |
-| `sharedSessionArming().isArmed(sessionId)` | `src/ultrawork/inject.ts`, `src/todo/fanout-reminder.ts` | adapted | 지시문 주입과 같은 함수 `ultraworkArming`으로 기록에서 처음 무장한 메시지를 찾는다. 그 메시지보다 뒤의 todo 결과만 센다. senpi에서도 무장 전의 todo 결과는 리마인더를 받지 않는다. |
-| `remindedSessionIds`(세션마다 한 번) | `src/todo/fanout-reminder.ts` | adapted | 메모리에 기록하지 않는다. 요청마다 무장한 메시지 뒤의 첫 성공 `init`·`append` 결과를 다시 찾는다. 그래서 리마인더는 그 결과 하나에만 있다. 서버를 다시 시작해도 결과가 같다. E2E E24로 확인한다. |
-| `session_compact`에서 기록 초기화 | `src/todo/fanout-reminder.ts` | adapted | 압축이 리마인더를 받은 결과를 요약으로 바꾸면, 무장한 메시지 뒤의 다음 `init`·`append` 결과가 리마인더를 받는다. 압축이 무장한 메시지도 없애면, 다음 키워드까지 세션은 무장하지 않은 것으로 본다(지시문 주입과 같다). |
-| `session_shutdown`에서 기록 초기화 | 없음 | skipped | 메모리에 기록이 없다. 그래서 지울 것이 없다. |
-| `omo-senpi-todo-fanout-reminder-disabled` 플래그 | `src/server.ts` | adapted | 따로운 플래그가 없다. `keyword_detector`로 ultrawork를 끄면 이 훅도 등록하지 않는다. |
-| `ctx.logger.info` 주입 기록 | 없음 | skipped | 이 플러그인은 경고만 기록한다. 리마인더는 요청마다 들어가므로 기록하면 같은 줄이 계속 나온다. |
-| 실제 실행 | `qa/scenarios/e24.ts`, `qa/scenarios/e25.ts`, `qa/probe/index.ts` | adapted | E24: ulw 세션에서 todo `init` 뒤 `append`를 부르면 마지막 요청에서 첫 todo 결과 하나만 리마인더를 가진다. E25: ulw가 아닌 세션의 todo 결과는 리마인더를 가지지 않는다. 프로브는 도구 결과마다 도구 이름과 끝부분을 기록한다. |
+| `isError`인 결과는 제외 | `src/todo/fanout-reminder.ts` | match | `execute.after`의 `status`가 `error`인 todo 호출은 세지 않는다. |
+| `sharedSessionArming().isArmed(sessionId)` | `src/ultrawork/inject.ts`, `src/todo/fanout-reminder.ts` | adapted | 무장 원장을 두지 않는다. `session.context`로 읽은 저장 메시지에서 지시문 주입과 같은 규칙(`storedUltraworkArming`: 키워드 표시 또는 전체 지시문 본문)로 도출한다. 두 키워드 사이의 무장 전 todo 결과는 senpi에서도 리마인더를 받지 않는다. 압축이 무장한 메시지를 요약으로 바꾸면 다음 키워드까지 무장하지 않은 것으로 본다(지시문 주입과 같다). senpi는 압축 뒤에도 무장을 유지한다. |
+| `remindedSessionIds`(세션마다 한 번) | `src/todo/fanout-reminder.ts` | match | senpi처럼 메모리의 `Set`에 sessionID를 둔다. 서버를 다시 시작하면 `Set`이 비므로, 다시 시작한 뒤의 첫 `init`·`append`가 리마인더를 다시 받는다(senpi 재시작과 같다). 같은 세션의 동시 todo 호출은 무장을 읽은 뒤 `Set`을 다시 본다. |
+| `session_compact`에서 기록 초기화(`accepted === false`이면 제외) | `src/todo/fanout-reminder.ts` | adapted | `session.compaction.ended` 이벤트(압축 결과를 실제로 쓴 경우)에서 그 세션의 기록을 지운다. `session.compaction.failed`에서는 지우지 않는다. senpi의 거부된 압축 제외와 같다. `compaction` 세션 훅은 요약 요청 전에 실행되어 성공 여부를 모르므로 쓰지 않는다. 압축이 리마인더를 받은 결과를 꼬리(`keep`)에 남겨도 다음 `init`·`append`는 리마인더를 다시 받는다(senpi와 같다). |
+| `session_shutdown`에서 기록 초기화(세션 전환·재개 때 다시 등록) | `src/todo/fanout-reminder.ts` | adapted | opencode는 서버 하나가 여러 세션을 맡는다. 플러그인에는 세션 전환·재개 이벤트가 없다. 그래서 서버를 다시 시작하지 않고 세션을 바꾸거나 다시 열면 리마인더를 다시 주지 않는다. 이것은 opencode 구조 때문에 생기는 차이이다. 서버를 끝내면 기록이 없어진다. 세션을 지우면(`session.deleted`) 그 세션의 기록도 지운다. |
+| goal 확장의 stale-goal 리마인더와의 순서 | `src/todo/fanout-reminder.ts`, `src/todo/tool.ts` | adapted | senpi의 todo 결과는 todo 텍스트, stale-goal 리마인더 블록, fan-out 리마인더 블록 순서이다. 이 플러그인의 todo 도구는 stale-goal 리마인더를 결과 문자열 안에 붙인다(`afterApply`). `execute.after`는 도구 실행 뒤에 실행되므로 fan-out 블록은 항상 마지막에 온다. 순서는 senpi와 같고, stale-goal 리마인더가 별도 블록이 아닌 것만 다르다. |
+| `omo-senpi-todo-fanout-reminder-disabled` 플래그 | `src/server.ts` | adapted | 따로 플래그가 없다. `keyword_detector`로 ultrawork를 끄면 이 훅도 등록하지 않는다. |
+| `ctx.logger.info` 주입 기록 | 없음 | skipped | 이 플러그인은 경고만 기록한다(`console.warn`). 정보 기록 경로가 없다. |
+| 실제 실행 | `qa/scenarios/e24.ts`, `qa/scenarios/e25.ts`, `qa/probe/index.ts` | adapted | E24: ulw 세션에서 todo `init` 뒤 `append`를 부르면, 세션에 저장한 todo 결과와 마지막 모델 요청의 todo 결과 모두에서 첫 결과 하나만 리마인더를 마지막 별도 블록으로 가진다. E25: ulw가 아닌 세션의 todo 결과는 리마인더를 가지지 않는다. 프로브는 도구 결과마다 도구 이름, 결과 형식, 블록마다의 끝부분을 기록한다. |
 
 ## Gate reviewer
 
