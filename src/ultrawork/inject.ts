@@ -30,6 +30,17 @@ const carriesDirectiveBody = (message: RequestMessage) =>
   message.content.some((part) => partTexts(part).some((text) => text.includes(DIRECTIVE_BODY)))
 
 /**
+ * 메시지가 이 세션을 ultrawork로 무장하는 방법이다. `body`는 메시지가 전체 지시문 본문을 담는다는 뜻이다.
+ * `trigger`와 `pasted`는 prompt 훅이 남긴 표시이다. 무장하지 않는 메시지는 `undefined`이다.
+ * 지시문 주입과 todo fan-out 리마인더가 이 함수 하나로 무장을 판단한다.
+ */
+export function ultraworkArming(message: RequestMessage): "body" | Mark | undefined {
+  if (carriesDirectiveBody(message)) return "body"
+  const mark = message.metadata?.[ULTRAWORK_MARK]
+  return mark === "trigger" || mark === "pasted" ? mark : undefined
+}
+
+/**
  * prompt 훅이다. 최상위 세션의 사용자 프롬프트에 키워드가 있으면 그 메시지의 메타데이터에 표시를 남긴다.
  * opencode는 이 메타데이터를 메시지와 함께 저장하고 context 훅의 메시지에 다시 보여 준다. 서브에이전트의
  * 프롬프트는 부모가 쓴 텍스트이다. 그래서 자식 세션(parentID가 있는 세션)에는 표시를 남기지 않는다.
@@ -55,14 +66,9 @@ export function createUltraworkMarker(session: Session) {
 export function injectUltrawork(event: SessionContext) {
   let armed = false
   for (let index = 0; index < event.messages.length; index++) {
-    const message = event.messages[index]!
-    if (carriesDirectiveBody(message)) {
-      armed = true
-      continue
-    }
-    const mark = message.metadata?.[ULTRAWORK_MARK]
-    if (mark !== "trigger" && mark !== "pasted") continue
-    if (mark === "trigger") {
+    const arming = ultraworkArming(event.messages[index]!)
+    if (arming === undefined) continue
+    if (arming === "trigger") {
       const text = armed ? ULTRAWORK_REMINDER : ULTRAWORK_DIRECTIVE
       event.messages.splice(index, 0, { role: "user", content: [{ type: "text", text }] })
       index++

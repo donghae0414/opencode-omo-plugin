@@ -20,6 +20,7 @@ import { todoRpc } from "./rpc.ts"
 import type { TodoSnapshot } from "./rpc.ts"
 import { registerBundledSkills } from "./skills/register.ts"
 import { registerTodoCommand } from "./todo/command.ts"
+import { addTodoFanoutReminder } from "./todo/fanout-reminder.ts"
 import { createFirstTurnReminder } from "./todo/first-turn.ts"
 import { createTodoReader } from "./todo/reader.ts"
 import { addTaskSection } from "./todo/system.ts"
@@ -119,6 +120,7 @@ export async function setupPlugin(ctx: PluginContext, options: Options = { boot:
   if (settings.ultrawork) {
     await ctx.session.hook("prompt", safeHook(options.warn, createUltraworkMarker(ctx.session)))
     await ctx.session.hook("context", safeHook(options.warn, injectUltrawork))
+    await ctx.session.hook("context", safeHook(options.warn, addTodoFanoutReminder))
   }
   if (research) {
     await registerRemoteResearchTool(ctx.tool, ctx.location.directory)
