@@ -262,18 +262,18 @@ The `gate-reviewer` subagent is the reviewer that the directive's verification g
 
 ## Comment checker
 
-After opencode's `write`, `edit` or `patch` tool succeeds, the plugin checks each edited file with the [comment-checker](https://github.com/code-yeongyu/go-claude-code-comment-checker) binary, as omo does. When the checker finds comments that are not necessary, the plugin appends its warning to the tool result as `comment-checker found issues in <file>:`. The edit itself is not blocked, and no model is used. A file is reported at most once per assistant message. For a patch, each added, updated or moved file is checked; deleted files are not.
+After opencode's `write`, `edit` or `patch` tool succeeds, the plugin checks each edited file with the [comment-checker](https://github.com/code-yeongyu/go-claude-code-comment-checker) binary, as omo does. When the checker finds comments that are not necessary, the plugin appends its warning to the tool result as a separate text block for each file, which starts with `comment-checker found issues in <file>:`. In Code Mode, a string result gets each warning after a blank line. The edit itself is not blocked, and no model is used. A file is reported at most once per assistant message. For a patch, each added, updated or moved file is checked; deleted files are not.
 
 The plugin finds the binary in this order:
 
 1. `OMO_COMMENT_CHECKER_BIN`, if it is an absolute path to an existing file.
 2. The `@code-yeongyu/comment-checker` dependency (version 0.8.2). Its platform package (`@code-yeongyu/comment-checker-<os>-<cpu>`) is an optional dependency that contains the native binary.
 3. `comment-checker` on `PATH`.
-4. omo's shared cache: `~/.cache/oh-my-opencode/bin/comment-checker` (`$XDG_CACHE_HOME` when set, `%LOCALAPPDATA%\oh-my-opencode\bin` on Windows).
+4. omo's shared cache: `~/.cache/oh-my-opencode/bin/comment-checker` (`$XDG_CACHE_HOME` when set, `%LOCALAPPDATA%\oh-my-opencode\bin` on Windows). The plugin uses it only when the `comment-checker.version` file next to it contains `0.8.0`, the version that omo writes.
 
 The plugin never downloads the binary. If no binary is found, or the binary cannot start, the plugin writes one line to the opencode log and stops checking until the plugin reloads. Edits continue normally.
 
-Closed networks: a package manager installs only the platform package of the machine that runs the install. Build the bundle on the same OS and CPU as the target machine, or add the target platform package to the bundle explicitly (for example `@code-yeongyu/comment-checker-linux-x64@0.8.2`). If the platform package is missing, the package's postinstall script tries to download the binary from GitHub, and that fails without network access. You can also put the binary on the target machine yourself and set `OMO_COMMENT_CHECKER_BIN` to its path.
+For a closed network, see [docs/comment-checker-closed-network.md](docs/comment-checker-closed-network.md) (Korean).
 
 ## Limitations
 
