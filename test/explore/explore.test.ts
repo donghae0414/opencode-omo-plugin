@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test"
+import { curatedPermissions } from "../../src/agents/curated"
+import { REMOTE_RESEARCH } from "../../src/agents/remote-research"
 import { registerExploreAgent } from "../../src/explore/agent"
 import { EXPLORE_DESCRIPTION, buildExplorePrompt } from "../../src/explore/prompt"
 import { currentBoot } from "../../src/goal/store"
 import { setupPlugin } from "../../src/server"
 import { createFakeServerContext } from "../helpers/fake-context"
+import type { PermissionEvaluation } from "../helpers/fake-context"
 
 const ALL_LSP = ["lsp_diagnostics", "lsp_goto_definition", "lsp_find_references", "lsp_symbols"]
-const READ_ONLY = [...ALL_LSP, "ast_grep_search"]
+const EXPLORE_TOOLS = [...ALL_LSP, "ast_grep_search", REMOTE_RESEARCH]
 
 async function plugin(pluginOptions?: Record<string, unknown>) {
   const host = createFakeServerContext()
@@ -58,22 +61,55 @@ describe("explore prompt", () => {
   })
 })
 
+describe("explore prompt remote evidence", () => {
+  test("names remote_research as the only remote path when it is registered", () => {
+    // when
+    const prompt = buildExplorePrompt(new Set([REMOTE_RESEARCH]))
+
+    // then
+    expect(prompt).toContain("- **Remote evidence**: use remote_research only for supported gh or HTTPS retrieval requests; it is not a general shell")
+    expect(prompt).not.toMatch(/webfetch|websearch|shell for/)
+  })
+
+  test("has no remote evidence line when remote_research is disabled", () => {
+    // when
+    const prompt = buildExplorePrompt(new Set(ALL_LSP))
+
+    // then
+    expect(prompt).not.toContain("Remote evidence")
+  })
+})
+
 describe("explore agent", () => {
-  test("replaces description and system and allows the read-only tools right after the built-in deny-all", async () => {
+  test("is a curated read-only agent like senpi's: no shell, the read-only tools and the gh/curl broker", async () => {
     // when
     const { explore, tools } = await plugin()
 
     // then
     expect(tools.filter((name) => name.startsWith("lsp_"))).toEqual(ALL_LSP)
+    expect(tools).toContain(REMOTE_RESEARCH)
     expect(explore.description).toBe(EXPLORE_DESCRIPTION)
-    expect(explore.system).toBe(buildExplorePrompt(new Set(READ_ONLY)))
-    expect(explore.permissions.slice(0, 6)).toEqual([
-      { action: "*", resource: "*", effect: "deny" },
-      ...READ_ONLY.map((action) => ({ action, resource: "*", effect: "allow" as const })),
-    ])
-    expect(explore.permissions.slice(-2)).toEqual([
-      { action: "subagent", resource: "*", effect: "deny" },
-      { action: "remote_research", resource: "*", effect: "deny" },
+    expect(explore.system).toBe(buildExplorePrompt(new Set(EXPLORE_TOOLS)))
+    expect(explore.permissions).toEqual(curatedPermissions(["grep", "glob", "read", ...EXPLORE_TOOLS]))
+    expect(explore.permissions.map((rule) => rule.action)).not.toEqual(expect.arrayContaining(["shell"]))
+    expect(explore.permissions.map((rule) => rule.action)).not.toEqual(expect.arrayContaining(["webfetch"]))
+  })
+
+  test("stays read-only under a global allow: shell and edits are denied, its own tools keep their result", async () => {
+    // given
+    const host = createFakeServerContext()
+    const setup = await setupPlugin(host.context, { boot: currentBoot(), warn: () => {}, clock: host.clock })
+    await setup.stopLsp?.()
+    const evaluate = (action: string) =>
+      host.evaluate({ sessionID: "ses_1", agent: "explore", action, resources: ["*"], effect: "allow" } as unknown as PermissionEvaluation)
+
+    // when
+    const results = await Promise.all(["shell", "edit", "execute", REMOTE_RESEARCH, "ast_grep_search", "grep"].map(evaluate))
+
+    // then
+    expect(results.map((result) => [result.action, result.effect])).toEqual([
+      ["shell", "deny"], ["edit", "deny"], ["execute", "deny"],
+      [REMOTE_RESEARCH, "allow"], ["ast_grep_search", "allow"], ["grep", "allow"],
     ])
   })
 
@@ -83,66 +119,10 @@ describe("explore agent", () => {
     await host.context.agent.transform((editor) => editor.remove("explore"))
 
     // when
-    await registerExploreAgent(host.context.agent, ALL_LSP)
+    await registerExploreAgent(host.context, ALL_LSP)
 
     // then
     expect(host.agents().has("explore")).toBe(false)
-  })
-})
-
-// opencode 2.5.1's Wildcard.match (packages/core/src/util/wildcard.ts, MIT) and its last-match-wins rule lookup.
-function wildcard(input: string, pattern: string) {
-  let escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")
-  if (escaped.endsWith(" .*")) escaped = escaped.slice(0, -3) + "( .*)?"
-  return new RegExp("^" + escaped + "$", "s").test(input)
-}
-
-function shellEffect(rules: readonly { action: string; resource: string; effect: string }[], command: string) {
-  return rules.findLast((rule) => wildcard("shell", rule.action) && wildcard(command, rule.resource))?.effect ?? "ask"
-}
-
-describe("explore shell", () => {
-  test("allows read-only commands", async () => {
-    // given
-    const { explore } = await plugin()
-
-    // when
-    const commands = ["git log --oneline -3", "git status", "git diff HEAD~1", "git branch", "ls", "ls -la src",
-      "cat README.md", "rg -n foo src", "find . -name '*.ts'", "gh pr view 2", "wc -l src/server.ts",
-      "sort -k2 -n notes.txt", "uniq -c", "uniq notes.txt", "tree -L 2 src", "file -b README.md",
-      "rg --hidden -g '*.ts' foo"]
-
-    // then
-    expect(commands.map((command) => [command, shellEffect(explore.permissions, command)]))
-      .toEqual(commands.map((command) => [command, "allow"]))
-  })
-
-  test("denies commands that write, delete or run other programs", async () => {
-    // given
-    const { explore } = await plugin()
-
-    // when
-    const commands = ["touch x", "rm -rf src", "mkdir out", "git commit -m x", "git branch -D main", "git push",
-      "ls > out.txt", "cat a >> b", "find . -name x -delete", "find . -exec rm {} \\;", "rg --pre sh foo",
-      "git diff --output=patch.txt", "sort -o out.txt in.txt", "bash -c 'ls'", "sed -i s/a/b/ f", "gh pr merge 2",
-      "sort --compress-program=sh in.txt", "sort -S 1 --compress-program sh in.txt", "sort --co=sh in.txt",
-      "rg --hostname-bin=sh foo", "rg --hostname-bin sh foo", "rg --pre=sh foo", "uniq in.txt out.txt",
-      "uniq -c in.txt out.txt", "tree -R src", "tree -o out.txt src", "file -C -m magic", "file --compile -m magic",
-      "file --co -m magic"]
-
-    // then
-    expect(commands.map((command) => [command, shellEffect(explore.permissions, command)]))
-      .toEqual(commands.map((command) => [command, "deny"]))
-  })
-
-  test("replaces the built-in allow-all shell rule and keeps a later user rule winning", async () => {
-    // given
-    const { explore } = await plugin()
-    const user = [...explore.permissions, { action: "shell", resource: "touch *", effect: "allow" }]
-
-    // then
-    expect(explore.permissions).not.toContainEqual({ action: "shell", resource: "*", effect: "allow" })
-    expect(shellEffect(user, "touch x")).toBe("allow")
   })
 })
 

@@ -2,8 +2,8 @@
 // This file, unlike the rest of this package (MIT), is licensed under the Sustainable Use License 1.0:
 // see LICENSES/SUL-1.0.md. Copyright (c) Yeongyu Kim and senpi contributors.
 // Source: code-yeongyu/oh-my-openagent packages/senpi-task/src/agents/builtin/explore.ts (commit 3979885dd1).
-// 수정: 도구 이름을 opencode에 맞게 바꾸었다(find -> glob, 읽기 전용 bash 브로커 -> 읽기 전용 셸, webfetch와
-// websearch). lsp_*와 ast_grep_search 줄은 이 플러그인이 실제로 등록한 읽기 전용 도구로 만든다.
+// 수정: 도구 이름을 opencode에 맞게 바꾸었다(find -> glob, 읽기 전용 bash 브로커 -> remote_research).
+// lsp_*, ast_grep_search, remote_research 줄은 이 플러그인이 실제로 등록한 읽기 전용 도구로 만든다.
 
 import type { LspToolName } from "../lsp/tools.ts"
 
@@ -101,7 +101,6 @@ Use the right tool for the job:
 ${toolLines(enabledTools).join("\n")}
 - **Text patterns** (strings, comments, logs): grep
 - **File patterns** (find by name/extension): glob
-- **Remote evidence**: use webfetch or websearch, and the shell only for read-only commands such as gh; it is not for changing files or system state
-
+${enabledTools.has("remote_research") ? "- **Remote evidence**: use remote_research only for supported gh or HTTPS retrieval requests; it is not a general shell\n" : ""}
 Flood with parallel calls. Cross-validate findings across multiple tools.`
 }

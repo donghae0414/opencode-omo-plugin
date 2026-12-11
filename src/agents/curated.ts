@@ -8,28 +8,49 @@ export type CuratedAgent = {
   readonly id: string
   /** 에이전트가 사용할 수 있는 도구의 이름이다. 각 도구는 모든 리소스에서 허용한다. */
   readonly tools: readonly string[]
-  /** 허용 뒤에 붙는 리소스 규칙이다. 예: `read`의 `*.env` ask, `external_directory` allow. */
-  readonly rules?: readonly Rule[]
+  /** true이면 이미 있는 에이전트만 바꾼다. 다른 플러그인이 지운 내장 에이전트는 다시 만들지 않는다. */
+  readonly existingOnly?: boolean
   /** 권한 외의 필드(이름, 설명, 프롬프트, mode)를 설정한다. */
   readonly configure: (item: AgentItem) => void
 }
 
+// opencode explore 에이전트의 읽기 규칙이다. 셸, webfetch, websearch는 뺀다. 원격 읽기는 브로커만 사용한다.
+const READ_ONLY_RULES: readonly Rule[] = [
+  { action: "read", resource: "*.env", effect: "ask" },
+  { action: "read", resource: "*.env.*", effect: "ask" },
+  { action: "read", resource: "*.env.example", effect: "allow" },
+  { action: "subagent", resource: "*", effect: "deny" },
+  { action: "external_directory", resource: "*", effect: "allow" },
+]
+
 const allow = (action: string): Rule => ({ action, resource: "*", effect: "allow" })
 
-// opencode 규칙은 마지막으로 일치한 규칙이 이긴다. 그래서 전체 거부를 먼저 두고, 그 뒤에 허용과 추가 규칙을 둔다.
+// opencode 규칙은 마지막으로 일치한 규칙이 이긴다. 그래서 전체 거부를 먼저 두고, 그 뒤에 허용과 읽기 규칙을 둔다.
 // opencode는 전부 거부된 도구를 직접 도구 목록과 Code Mode에서 모두 뺀다. 그래서 목록 밖의 도구는 이 에이전트에 보이지 않는다.
-export function curatedPermissions(tools: readonly string[], rules: readonly Rule[] = []): Rule[] {
-  return [{ action: "*", resource: "*", effect: "deny" }, ...tools.map(allow), ...rules]
+export function curatedPermissions(tools: readonly string[]): Rule[] {
+  return [{ action: "*", resource: "*", effect: "deny" }, ...tools.map(allow), ...READ_ONLY_RULES]
 }
 
-// 플러그인이 정의하는 큐레이션 서브에이전트를 등록한다. 제한은 opencode 권한 규칙만으로 적용한다.
-// opencode는 사용자 설정의 전역 `permission`과 `agents.<id>` 규칙을 이 규칙 뒤에 붙인다. 그래서 사용자 설정의 allow가
-// 이 제한을 덮어쓴다. 이것은 의도한 동작이다.
-export async function registerCuratedAgent(agent: Pick<Plugin.Context["agent"], "transform">, spec: CuratedAgent) {
-  await agent.transform((editor) => {
+// 플러그인의 큐레이션 서브에이전트를 등록한다. senpi처럼 에이전트는 목록의 도구만 사용할 수 있다.
+// opencode는 사용자 설정의 전역 `permission`과 `agents.<id>` 규칙을 이 규칙 뒤에 붙인다. 그래서 규칙만으로는
+// 전역 `"permission": "allow"`가 셸과 편집 도구를 다시 허용한다. `permission.evaluate` 훅은 모든 규칙을 평가한 뒤에
+// 실행된다. 훅은 목록에 없는 동작(`shell`, `edit`, `write`, ...)의 권한 확인을 항상 거부한다. 권한을 확인하지 않는
+// 도구(Code Mode `execute`, `todo`)는 이 훅을 거치지 않는다. `execute`가 부르는 도구는 각각 다시 확인한다.
+export async function registerCuratedAgent(
+  ctx: { readonly agent: Pick<Plugin.Context["agent"], "transform">; readonly permission: Pick<Plugin.Context["permission"], "hook"> },
+  spec: CuratedAgent,
+) {
+  await ctx.agent.transform((editor) => {
+    if (spec.existingOnly && !editor.get(spec.id)) return
     editor.update(spec.id, (item) => {
       spec.configure(item)
-      item.permissions = curatedPermissions(spec.tools, spec.rules)
+      item.permissions = curatedPermissions(spec.tools)
     })
+  })
+  const permitted = new Set([...spec.tools, ...READ_ONLY_RULES.filter((rule) => rule.effect !== "deny").map((rule) => rule.action)])
+  await ctx.permission.hook("evaluate", (event) => {
+    if (event.agent !== spec.id || event.effect === "deny" || permitted.has(event.action)) return
+    event.effect = "deny"
+    event.message = `The ${spec.id} agent is read-only and cannot use ${event.action}.`
   })
 }

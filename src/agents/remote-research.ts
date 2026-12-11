@@ -2,7 +2,8 @@ import { execFile } from "node:child_process"
 import type { Plugin } from "@opencode/plugin"
 
 export const REMOTE_RESEARCH = "remote_research"
-export const LIBRARIAN = "librarian"
+// senpi는 큐레이션된 읽기 전용 에이전트에게 셸 대신 이 브로커를 준다. 이 플러그인의 큐레이션 에이전트는 이 두 개이다.
+export const REMOTE_RESEARCH_AGENTS: ReadonlySet<string> = new Set(["explore", "librarian"])
 
 export type ReadonlyCommand = { readonly program: "curl" | "gh"; readonly args: readonly string[] }
 export type Executor = (command: ReadonlyCommand, cwd: string, timeoutSeconds: number, signal: AbortSignal) => Promise<string>
@@ -161,6 +162,15 @@ export const runReadonlyCommand: Executor = (command, cwd, timeoutSeconds, signa
     })
   })
 
+// opencode는 전부 거부된 도구를 에이전트의 도구 목록에서 뺀다. 그래서 다른 에이전트는 브로커를 보지 못한다.
+export async function hideRemoteResearch(agent: Pick<Plugin.Context["agent"], "transform">) {
+  await agent.transform((editor) => {
+    for (const other of editor.list()) {
+      if (!REMOTE_RESEARCH_AGENTS.has(other.id)) other.permissions.push({ action: REMOTE_RESEARCH, resource: "*", effect: "deny" })
+    }
+  })
+}
+
 export async function registerRemoteResearchTool(
   tool: Pick<Plugin.Context["tool"], "transform">,
   directory: string,
@@ -172,9 +182,9 @@ export async function registerRemoteResearchTool(
       description: "Run a structured read-only gh or curl request directly, without a shell or filesystem-writing flags. Structured read-only remote research through gh or curl; arbitrary shell commands are unavailable.",
       input: REMOTE_RESEARCH_INPUT,
       async execute(input, context) {
-        // 다른 에이전트에는 이 도구를 거부한다. 사용자 규칙이 다시 허용할 수 있다. 그래서 브로커도 librarian만 받는다.
-        if (context.agent !== LIBRARIAN)
-          throw new ReadonlyCommandError(`The ${REMOTE_RESEARCH} tool is available to the ${LIBRARIAN} agent only.`)
+        // 다른 에이전트에는 이 도구를 거부한다. 사용자 규칙이 다시 허용할 수 있다. 그래서 브로커도 큐레이션 에이전트의 호출만 받는다.
+        if (!REMOTE_RESEARCH_AGENTS.has(context.agent))
+          throw new ReadonlyCommandError(`The ${REMOTE_RESEARCH} tool is available to the explore and librarian agents only.`)
         // OpenCode는 execute 전에 JSON Schema를 검사한다. Promise 바인딩은 디코딩한 입력의 타입을 unknown으로 둔다.
         const request = input as { readonly program: unknown; readonly args: unknown; readonly timeout_seconds?: number }
         const command = planReadonlyCommand(request)

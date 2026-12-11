@@ -10,8 +10,8 @@ import { createNotifier, goalSnapshot, publishGoalWrites } from "./goal/notice.t
 import { createGoalStore, currentBoot } from "./goal/store.ts"
 import { registerGoalTools } from "./goal/tools.ts"
 import { safeHook } from "./hooks.ts"
+import { REMOTE_RESEARCH, hideRemoteResearch, registerRemoteResearchTool } from "./agents/remote-research.ts"
 import { registerLibrarianAgent } from "./librarian/agent.ts"
-import { REMOTE_RESEARCH, registerRemoteResearchTool } from "./librarian/broker.ts"
 import type { Warn } from "./hooks.ts"
 import { enabledLspTools, postEditDiagnosticsEnabled, registerLspTools, removeDisabledTools } from "./lsp/register.ts"
 import { readSettings } from "./options.ts"
@@ -42,7 +42,7 @@ type TodoContext = Omit<Parameters<typeof createTodoReader>[0], "session"> & Pic
 }
 type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick<Plugin.Context, "options">> & {
   readonly agent: Pick<Plugin.Context["agent"], "transform">
-  readonly permission: Pick<Plugin.Context["permission"], "assert">
+  readonly permission: Pick<Plugin.Context["permission"], "assert" | "hook">
   readonly location: { readonly directory: string }
 }
 
@@ -103,13 +103,17 @@ export async function setupPlugin(ctx: PluginContext, options: Options = { boot:
   const lspNames = lspTools.map((tool) => tool.name)
   const astGrepTools = enabledAstGrepTools(settings)
   await registerAstGrepTools(ctx.tool, ctx.permission, ctx.location.directory, astGrepTools)
-  await registerExploreAgent(ctx.agent, [
+  const research = !settings.disabledTools.has(REMOTE_RESEARCH)
+  await registerExploreAgent(ctx, [
     ...lspNames,
     ...astGrepTools.filter((tool) => tool.name === READ_ONLY_AST_GREP_TOOL).map((tool) => tool.name),
+    ...(research ? [REMOTE_RESEARCH] : []),
   ])
-  const research = !settings.disabledTools.has(REMOTE_RESEARCH)
-  if (research) await registerRemoteResearchTool(ctx.tool, ctx.location.directory)
-  await registerLibrarianAgent(ctx.agent, lspNames, research)
+  await registerLibrarianAgent(ctx, lspNames, research)
+  if (research) {
+    await registerRemoteResearchTool(ctx.tool, ctx.location.directory)
+    await hideRemoteResearch(ctx.agent)
+  }
   await removeDisabledTools(ctx.tool, settings.disabledTools)
   return { ...todo, store, stopLsp }
 }

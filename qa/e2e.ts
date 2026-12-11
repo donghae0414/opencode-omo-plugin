@@ -78,14 +78,8 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
     env = await createQaEnv(
       id === "E12" ? { pluginSpec: lspOff, plugins: ["-opencode.goal", lspOff, probe] } :
       id === "E13" ? { pluginSpec, config: { agents: { explore: { system: USER_EXPLORE_SYSTEM } } } } :
-      // opencode appends global permissions to every agent after its own rules, so the QA-wide `permission: "allow"`
-      // would allow explore's shell too; only the parent agent gets the allow-all here. The explore prompt asks for
-      // read-only commands, so the model skips the write instead of trying it; a neutral prompt leaves the refusal to
-      // the permission rules under test.
-      id === "E15" ? { pluginSpec, config: { permission: {}, agents: {
-        build: { permissions: [{ action: "*", resource: "*", effect: "allow" }] },
-        explore: { system: E15_EXPLORE_SYSTEM },
-      } } } :
+      // E15는 QA 기본 전역 `permission: "allow"`를 그대로 둔다. explore는 이 설정에서도 읽기 전용이어야 한다.
+      id === "E15" ? { pluginSpec, config: { agents: { explore: { system: E15_EXPLORE_SYSTEM } } } } :
       // librarian도 같은 방식으로 나눈다. 읽기 전용 규칙 뒤에 전역 전체 허용 규칙을 추가하지 않는다.
       // E18은 도구 프로브 플러그인도 로드한다. 그래서 서버에 셸과 automation 도구가 있는지 확인할 수 있다.
       id === "E17" || id === "E18" ? { pluginSpec, ...(id === "E18" ? { plugins: ["-opencode.goal", pluginSpec, probe] } : {}),

@@ -12,7 +12,7 @@ Built for opencode 2.5.1. Six features so far, all following senpi:
 
 - **todo**: a phased `todo` tool for the agent, plus a `/todo` command for you.
 - **goal**: a goal the agent keeps working on until it is really done, with `/goal`.
-- **explore**: opencode's built-in `explore` subagent gets senpi's explore prompt.
+- **explore**: opencode's built-in `explore` subagent gets senpi's explore prompt and senpi's read-only tool set: no shell, and the `gh`/`curl` broker for remote reads.
 - **LSP tools**: `lsp_diagnostics`, `lsp_goto_definition`, `lsp_find_references` and `lsp_symbols` as native tools.
 - **librarian**: a read-only `librarian` subagent for remote research. It has senpi's prompt and a `gh`/`curl` broker tool that uses no shell.
 - **ast-grep tools**: `ast_grep_search`, `ast_grep_rewrite` and `ast_grep_scan` for structural code search and rewrites.
@@ -152,15 +152,20 @@ With no goal, or a complete one, a turn that ends with open todos and doesn't as
 
 ## Explore agent
 
-opencode's built-in `explore` subagent keeps its name and its read-only permissions, but gets senpi's description and system prompt: state the intent first, launch several searches at once, and end with a `<results>` block of absolute paths, the answer and next steps. The prompt uses opencode tool names: `glob`, `grep`, the read-only shell, `webfetch`, `websearch`, the LSP tools and `ast_grep_search`. Explore can call the registered `lsp_*` tools and `ast_grep_search`. Explore cannot call `ast_grep_rewrite` or `ast_grep_scan`, because these tools can write files.
+opencode's built-in `explore` subagent keeps its name, but gets senpi's description and system prompt: state the intent first, launch several searches at once, and end with a `<results>` block of absolute paths, the answer and next steps. The prompt uses opencode tool names: `glob`, `grep`, the LSP tools, `ast_grep_search` and `remote_research`.
 
-Your own config still wins. opencode applies `agents.explore` from `opencode.json` (or `.opencode/agents/explore.md`) after this plugin, so a `system`, `description` or `permissions` you set there replaces or extends what the plugin set. Fields you don't set keep the plugin's value.
+As in senpi, explore is a curated read-only agent with the same rules as the librarian (see below). It can call `read`, `glob`, `grep`, the registered `lsp_*` tools, `ast_grep_search` and `remote_research`. It has no shell, no `webfetch` or `websearch`, no `edit`, `write` or `patch`, no Code Mode `execute`, and no subagents. It cannot call `ast_grep_rewrite` or `ast_grep_scan`, because these tools can write files. Remote reads, such as a GitHub pull request or a docs page, go through the `remote_research` broker.
+
+opencode applies `agents.explore` from `opencode.json` (or `.opencode/agents/explore.md`) after this plugin, so a `system` or `description` you set there replaces what the plugin set. Fields you don't set keep the plugin's value. Your `permissions` cannot give explore a tool outside its list: see the librarian section.
 
 ## Librarian agent
 
 The plugin adds a `librarian` subagent. It answers questions about other repositories, library internals and official docs. It has senpi's librarian prompt: classify the request, pin a commit SHA, and cite permalinks. It has no model of its own, so it runs on the model of the agent that calls it. It can read local files with `read`, `glob`, `grep` and the registered `lsp_*` tools. It has no shell, no `edit`, `write` or `patch`, no Code Mode `execute`, and no subagents.
 
-These limits are opencode permission rules only. The plugin gives the librarian a rule that denies everything, then one allow rule for each tool in its list. opencode removes every tool that a rule denies completely, both from the tool list and from Code Mode, so the librarian does not see the other tools. opencode puts your config rules after the plugin's rules, and the last matching rule wins. Thus a global `"permission": "allow"` or an allow for one tool in your config (global or in `agents.librarian`) overrides these limits. This is intentional: if you set such an allow, the librarian gets that tool too.
+The plugin applies these limits in two steps, for the librarian and for explore:
+
+1. Permission rules. The plugin gives the agent a rule that denies everything, then one allow rule for each tool in its list. opencode removes every tool that a rule denies completely, both from the tool list and from Code Mode, so with the default config the agent does not see the other tools.
+2. A `permission.evaluate` hook. opencode puts your config rules after the plugin's rules, and the last matching rule wins. Thus a global `"permission": "allow"`, or an allow in your config, makes the shell and the edit tools visible again. The hook runs after all rules and denies each permission check for an action that is not in the agent's list (for example `shell`, `edit` or `write`). Tools that never ask for permission, such as Code Mode `execute` and `todo`, can then appear for the agent, but they cannot reach the shell or the edit tools: a call from Code Mode goes through the same permission check. The agent stays read-only with any config.
 
 Remote reads go through the `remote_research` tool. The tool takes `{ program: "gh" | "curl", args: [...] }` and runs that program directly, without a shell. Only these read-only forms pass:
 
@@ -170,7 +175,7 @@ Remote reads go through the `remote_research` tool. The tool takes `{ program: "
 
 The broker refuses all other requests before they run. Examples are shell syntax, clones, redirects, output files, uploads and request bodies. A call can take up to 120 seconds (default 30). The tool keeps only the first 50 KB or 2,000 lines of output. `gh` uses your existing login or `GH_TOKEN`.
 
-Only the librarian gets `remote_research`. Every other agent gets a deny rule that hides the tool. The tool also refuses calls from other agents. Thus opencode's shell permissions and later allow rules cannot give the tool to another agent. To remove the tool, put `remote_research` in `disabled_tools`. The librarian's prompt then says that remote retrieval is not available. As with explore, opencode applies your `agents.librarian` config after the plugin, so your config wins.
+Only explore and the librarian get `remote_research`. Every other agent gets a deny rule that hides the tool. The tool also refuses calls from other agents. Thus later allow rules cannot give the tool to another agent. To remove the tool, put `remote_research` in `disabled_tools`. The librarian's prompt then says that remote retrieval is not available. As with explore, opencode applies your `agents.librarian` config after the plugin, so your config wins.
 
 ## LSP tools
 

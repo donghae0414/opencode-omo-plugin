@@ -18,7 +18,7 @@
 
 | 상태 | 개수 |
 |---|---|
-| 완료 | 45 |
+| 완료 | 47 |
 | 진행 중 | 0 |
 | 예정 | 5 |
 | 미정 | 6 |
@@ -68,7 +68,8 @@
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
 | 서브에이전트 | `explore` (설명, 시스템 프롬프트) | `omoa:packages/senpi-task/src/agents/builtin/explore.ts` | 완료 | #2 | `src/explore/agent.ts`, `src/explore/prompt.ts` | opencode 내장 explore를 덮어씀; 프롬프트는 SUL-1.0 |
-| 서브에이전트 | `explore` 읽기 전용 셸 권한 | `omoa:packages/senpi-task/src/agents/builtin/explore.ts` | 완료 | #2, #6 | `src/explore/agent.ts` | 읽기 명령만 허용; 알려진 쓰기·실행 옵션은 차단 목록으로 거부(따옴표·변수·묶은 옵션 표기는 거부하지 않음) |
+| 서브에이전트 | `explore` 큐레이션 읽기 전용 도구 세트(셸 없음) | `omoa:packages/senpi-task/src/agents/builtin/explore.ts`, `omoa:packages/senpi-task/src/runners/in-process/child-options.ts` | 완료 | #2, #6, #8 | `src/explore/agent.ts`, `src/agents/curated.ts` | `read`·`glob`·`grep`, 등록된 `lsp_*`, `ast_grep_search`, `remote_research`만 허용; 셸·`webfetch`·`websearch`·편집·Code Mode·서브에이전트 거부; #6의 셸 허용·차단 목록은 #8에서 삭제 |
+| 서브에이전트 | `explore`의 `remote_research` 사용 | `omoa:packages/senpi-task/src/runners/in-process/child-options.ts` | 완료 | #8 | `src/explore/agent.ts`, `src/explore/prompt.ts`, `src/agents/remote-research.ts` | 원격 읽기는 구조화된 `gh`/`curl` 브로커만 사용; `disabled_tools`로 끄면 허용 규칙과 프롬프트 줄도 뺀다 |
 | 서브에이전트 | `explore`의 `lsp_*` 도구 허용 | `omoa:packages/senpi-task/src/agents/builtin/explore.ts` | 완료 | #2 | `src/explore/agent.ts` | 등록된 `lsp_*`만 프롬프트에 노출 |
 | 서브에이전트 | `explore`의 `ast_grep_search` 허용 | `omoa:packages/senpi-task/src/agents/builtin/explore.ts` | 완료 | #5 | `src/explore/agent.ts`, `src/explore/prompt.ts` | 파일을 쓸 수 있는 `ast_grep_rewrite`·`ast_grep_scan`은 거부 |
 
@@ -103,8 +104,9 @@
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
 | 서브에이전트 | `librarian` (설명, 시스템 프롬프트) | `omoa:packages/senpi-task/src/agents/builtin/librarian.ts` | 완료 | #4 | `src/librarian/agent.ts`, `src/librarian/prompt.ts` | 외부 라이브러리·문서 조사; 모델 없음(호출한 에이전트의 모델); 프롬프트는 SUL-1.0 |
-| 서브에이전트 | `librarian` 읽기 전용 권한(`lsp_*` 허용 포함) | `omoa:packages/senpi-task/src/agents/builtin/librarian.ts` | 완료 | #4 | `src/librarian/agent.ts`, `src/agents/curated.ts` | `read`·`glob`·`grep`, 등록된 `lsp_*`, `remote_research`만 허용; 셸·편집·Code Mode·서브에이전트 거부; opencode 권한 규칙만 사용하므로 사용자 설정의 전역 `allow`나 도구별 allow가 제한을 덮어씀(의도한 동작) |
-| 도구 | `remote_research` (librarian 읽기 전용 `gh`/`curl` 브로커) | `omoa:packages/senpi-task/src/runners/in-process/curated-readonly-bash.ts` | 완료 | #4 | `src/librarian/broker.ts`, `src/librarian/agent.ts`, `src/server.ts` | 셸 없이 `execFile`로 실행; librarian 외 에이전트는 거부 |
+| 서브에이전트 | `librarian` 읽기 전용 권한(`lsp_*` 허용 포함) | `omoa:packages/senpi-task/src/agents/builtin/librarian.ts` | 완료 | #4, #8 | `src/librarian/agent.ts`, `src/agents/curated.ts` | `read`·`glob`·`grep`, 등록된 `lsp_*`, `remote_research`만 허용; 셸·편집·Code Mode·서브에이전트 거부; #8부터 사용자 설정의 전역 `allow`도 제한을 덮어쓰지 못함 |
+| 훅 | `permission.evaluate`: 큐레이션 에이전트의 목록 밖 동작 거부 | `omoa:packages/senpi-task/src/runners/in-process/child-options.ts` | 완료 | #8 | `src/agents/curated.ts` | explore·librarian; 전역 `"permission": "allow"`에서도 `shell`·`edit`·`write` 등 목록 밖 동작의 권한 확인을 거부 |
+| 도구 | `remote_research` (explore·librarian 읽기 전용 `gh`/`curl` 브로커) | `omoa:packages/senpi-task/src/runners/in-process/curated-readonly-bash.ts` | 완료 | #4, #8 | `src/agents/remote-research.ts`, `src/server.ts` | 셸 없이 `execFile`로 실행; explore·librarian 외 에이전트는 거부 |
 | 옵션 | `disabled_tools`의 `remote_research` | — | 완료 | #4 | `src/server.ts` | 도구, 허용 규칙, 프롬프트 줄을 뺀다 |
 
 ## ultrawork
