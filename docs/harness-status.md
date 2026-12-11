@@ -20,11 +20,11 @@
 
 | 상태 | 개수 |
 |---|---|
-| 완료 | 61 |
+| 완료 | 62 |
 | 진행 중 | 2 |
 | 예정 | 3 |
-| 미정 | 52 |
-| 제외 | 9 |
+| 미정 | 49 |
+| 제외 | 11 |
 
 ## todo
 
@@ -160,7 +160,7 @@ omo ulw 개발 세션에서 동작하는 omo-senpi 컴포넌트 중 위 표에 �
 | 훅 | 승인 질문을 필수로 함(question-gates) | `components/question-gates/` | 미정 | — | — | 대체됨: `opencode:packages/core/src/tool/plugin/question.ts`, `opencode:packages/core/src/form.ts`. 질문에 시간 제한이 없고, 사용자가 닫으면 도구가 실패함 | 제외: opencode 질문은 답이 없으면 진행하지 않음 | 머리말이 `Approval`·`승인` 등이면 `required: true`를 넣음 |
 | 훅 | 근거 없는 완료 주장 기록(claim-receipt) | `components/claim-receipt/` | 미정 | — | — | 없음 | 보류: 기본값은 기록만 하는 shadow 모드임. 모델에 보이는 안내는 플래그로만 켬 | 검사 없이 "통과"를 말한 문장을 찾음 |
 | 훅 | 편집 뒤 주석 검사(comment-checker) | `components/comment-checker/` | 완료 | #13 | `src/comment-checker/hook.ts`, `src/comment-checker/runner.ts`, `src/comment-checker/resolver.ts`, `src/server.ts` | 없음 | 이식: 편집 결과 훅 하나이고 외부 바이너리를 그대로 씀 | `write`·`edit`·`patch` 뒤 경고를 결과에 붙임. 바이너리는 `@code-yeongyu/comment-checker` 0.8.2 의존성에서 옴. 실행 중 다운로드는 없음. 폐쇄망 준비는 `docs/comment-checker-closed-network.md`. senpi-parity Comment checker 참고 |
-| 훅 | 편집 뒤 포매터 실행 | `components/formatter/formatter.ts`, `components/lsp/index.ts` | 미정 | — | — | 대체됨: `opencode:packages/core/src/formatter.ts`, `opencode:packages/core/src/formatter/builtins.ts`, `opencode:packages/core/src/file-write.ts` | 제외: opencode가 파일을 쓴 뒤 포매터를 실행함 | biome, prettier, rustfmt, gofmt, ruff 등 |
+| 훅 | 편집 뒤 포매터 실행 | `components/formatter/formatter.ts`, `components/lsp/index.ts` | 제외 | — | — | 대체됨: `opencode:packages/core/src/formatter.ts`, `opencode:packages/core/src/formatter/builtins.ts`, `opencode:packages/core/src/file-write.ts` | 제외: opencode가 파일을 쓴 뒤 포매터를 실행함 | biome, prettier, rustfmt, gofmt, ruff 등 |
 | 훅 | git 스킬에 커밋 꼬리말 지시 붙임(git-master) | `components/git-master/` | 미정 | — | — | 없음 | 보류: git 스킬을 옮긴 뒤 정함. 기본 꼬리말은 omo 링크임 | git 스킬 `read` 결과에 붙음 |
 | 훅 | `gh` 실행 뒤 github 스킬 리마인더 | `components/github-cli-reminder/` | 미정 | — | — | 없음 | 보류: github 스킬을 옮기는지에 따름 | 에이전트 실행마다 최대 한 번 |
 | 훅 | 모델 거부 뒤 architect 위임 지시(fallback-architect) | `components/fallback-architect/` | 미정 | — | — | 없음: `opencode:packages/core/src/model-retry.ts`는 같은 모델로 재시도만 함 | 보류: category 라우팅(미정)과 모델 fallback이 먼저 필요함 | 숨은 메시지로 넣음 |
@@ -176,8 +176,8 @@ senpi가 모든 세션에서 켜는 builtin 확장 중 ulw 세션의 동작을 �
 |---|---|---|---|---|---|---|---|---|
 | 훅 | 규칙 파일 정적 주입(rules, static) | `builtin/rules/` | 미정 | — | — | 일부만: `opencode:packages/core/src/instruction-discovery.ts`, `opencode:packages/core/src/config/plugin/instruction.ts`(AGENTS.md, CLAUDE.md, 설정의 `instructions`) | 보류: opencode 지시문으로 대부분 됨. senpi 규칙 파일 형식이 필요한지 먼저 정함 | `pi-rules-mode` 기본값 `both` |
 | 훅 | 규칙 파일 동적 주입(rules, dynamic) | `builtin/rules/`, `builtin/rule-activation/` | 미정 | — | — | 없음: opencode 지시문은 세션 단위이고 도구가 다룬 경로로 고르지 않음 | 보류: 정적 주입을 정한 뒤 | 도구가 다룬 경로에 맞는 규칙을 live context에 넣음 |
-| 훅 | 하위 디렉터리 AGENTS.md 주입(nested-agents-md) | `builtin/nested-agents-md/` | 미정 | — | — | 일부만: `opencode:packages/core/src/instruction-discovery.ts`는 세션의 프로젝트 경로에서 찾음. `read`한 파일의 디렉터리는 보지 않음 | 이식: 하위 디렉터리 규칙이 편집 전에 보임 | `read` 결과 뒤에 붙음 |
-| 훅 | 같은 도구 호출 반복 감지(loop-guard) | `builtin/loop-guard/` | 미정 | — | — | 없음: `doom_loop` 권한 키는 `opencode:packages/core/src/v1/config/permission.ts`(v1 설정)에만 있음. v2 core에는 감지기가 없음 | 이식: 반복 호출을 리마인더와 차단으로 끊음 | 같은 호출이 계속되면 차단함 |
+| 훅 | 하위 디렉터리 AGENTS.md 주입(nested-agents-md) | `builtin/nested-agents-md/` | 제외 | — | — | 대체됨: `opencode:packages/core/src/tool/plugin/read.ts`가 `read` 뒤에 `opencode:packages/core/src/session/instructions.ts`로 파일 디렉터리부터 위로 AGENTS.md(없으면 CLAUDE.md)를 찾아 synthetic 메시지로 세션마다 한 번 넣음 | 제외: opencode 기본 기능이 같은 일을 함(오너 결정) | 주입 위치·자르기·CLAUDE.md 대체가 omo와 다름. senpi-parity Nested AGENTS.md 참고. E31로 확인 |
+| 훅 | 같은 도구 호출 반복 감지(loop-guard) | `builtin/loop-guard/` | 완료 | #PRNUM | `src/loop-guard/hook.ts`, `src/loop-guard/detectors.ts`, `src/loop-guard/escalation.ts`, `src/loop-guard/notice.ts`, `src/loop-guard/policy.ts`, `src/loop-guard/similarity.ts`, `src/loop-guard/tracker.ts`, `src/server.ts` | 없음: `doom_loop` 권한 키는 `opencode:packages/core/src/v1/config/permission.ts`(v1 설정)에만 있음. v2 core에는 감지기가 없음 | 이식: 반복 호출을 리마인더와 차단으로 끊음 | tool `execute.before`에서 리마인더(steer synthetic), 차단(훅 오류), 턴 끊기(`session.interrupt`)와 회복 메시지. 기준과 텍스트는 senpi와 같음. senpi-parity Loop guard 참고 |
 | 훅 | 스트림 규칙 감지와 재시도(ttsr) | `builtin/ttsr/` | 미정 | — | — | 없음 | 보류: opencode 플러그인 훅에 스트림을 끊는 지점이 있는지 먼저 확인함 | 출력 붕괴, 제어 토큰 누출 |
 | 옵션 | 설정 기반 명령 훅(hooks, PreToolUse 등) | `builtin/hooks/` | 미정 | — | — | 일부만: opencode에는 플러그인 훅 API(`opencode:packages/plugin/src/`)만 있음. 설정 파일의 명령 훅은 없음 | 제외: opencode 사용자는 플러그인으로 같은 일을 함 | 프로젝트 훅은 신뢰 해시로 확인함 |
 | 도구 | `look_at`(비전 모델에 위임) | `builtin/look-at/` | 미정 | — | — | 없음 | 보류: 이미지 입력을 받지 않는 모델에서만 필요함 | |

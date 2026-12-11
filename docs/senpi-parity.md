@@ -262,3 +262,44 @@ oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/omo-senpi/src/components/
 | `reportToolHookStatus` "(OmO) Checking Comments" | 없음 | skipped | opencode에는 도구 훅 상태 표시 API가 없다. |
 | comment-checker-core `runner.ts`, `stdin-delivery.ts`(종료 코드 0/2, 시간 초과 30초와 종료 유예 1초, stdin 오류 처리, `failure`) | `src/comment-checker/runner.ts` | match | 프로토콜과 한도가 같다. 실행 전에 바이너리가 있는지 본다. 없어졌으면 빈 결과이고 훅은 켜진 채로 있다. `--prompt` 인자와 Bun FileSink stdin 경로는 쓰지 않아서 뺐다. 출력은 Node 스트림에서 직접 읽는다. |
 | 실제 실행 | `qa/scenarios/e26.ts`, `qa/scenarios/e27.ts` | adapted | E26: 모델이 불필요한 주석이 있는 파일을 `write`로 쓰면 그 결과에 경고가 있고 파일 내용은 그대로이다. E27: comment-checker 패키지가 없는 플러그인 사본에서 두 번의 `write`가 성공하고, 결과에 경고가 없고, 서버 로그에 비활성 로그가 한 줄만 있다. |
+
+## Loop guard
+
+senpi 커밋 `fd94da8ccd`의 `packages/coding-agent/src/core/extensions/builtin/loop-guard/`와 비교한다.
+
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| `policy.ts` 기준값(창 64, 같은 호출 3회, 리마인더 2번 뒤 차단, 차단 3번에 턴 끊기, 거의 같은 호출 5회와 유사도 0.85, 주기 2~6과 반복 3회, 두 배마다 다시 알림) | `src/loop-guard/policy.ts` | match | 값이 같다. |
+| `tracker.ts`, `similarity.ts`, `detectors.ts`(정규화한 인자 서명, bigram Dice, 대상 필드 표, 감지 순서 identical·cycle·similar, NoticeGate) | `src/loop-guard/tracker.ts`, `src/loop-guard/similarity.ts`, `src/loop-guard/detectors.ts` | match | 규칙이 같다. 대상 필드 표는 senpi 도구 이름을 그대로 둔다. opencode `read`는 senpi와 같이 `path`를 쓴다. |
+| `notice.ts` 리마인더, 차단 이유, 턴 끊기 경고, 회복 메시지 텍스트 | `src/loop-guard/notice.ts` | match | 모델이 받는 텍스트가 원문과 같다. |
+| `escalation.ts` 단계(리마인더 2번 뒤 다음 같은 호출은 실행, 그 뒤 차단, 차단 3번째에 턴 끊기, 같은 반복의 다음 턴 끊기는 알리지 않음, 다른 호출이면 처음부터) | `src/loop-guard/escalation.ts` | adapted | 규칙은 같다. senpi는 `tool_execution_start`에서 호출을 기록하고 `tool_call`에서 호출 ID로 결정을 찾는다. opencode는 두 단계가 같은 `execute.before` 훅에 있다. 그래서 호출 ID 표와 `turn_end` 정리 없이 기록을 바로 넘긴다. |
+| `index.ts` `tool_execution_start`·`tool_call` 이벤트 | `src/loop-guard/hook.ts`, `src/server.ts` | adapted | opencode tool `execute.before` 훅 하나를 쓴다. 차단은 훅이 던진 오류이다. opencode는 그 호출만 실패시키고 오류 메시지(차단 이유)를 도구 결과로 보인다. senpi의 `block` 결과와 같다. |
+| 리마인더·escalation 메시지(`sendMessage` steer, `triggerTurn: false`, 표시함) | `src/loop-guard/hook.ts` | adapted | `session.synthetic`(`delivery` 기본값 steer, `resume: false`)이다. 모델은 다음 모델 호출 전에 받는다. senpi 렌더러는 알림 상자에 제목, 이유, 펼친 줄을 그린다. opencode TUI는 synthetic 메시지의 `description` 한 줄만 보인다. 그래서 렌더러 제목만 `description`으로 쓴다. |
+| 턴 끊기 `ctx.abort("system")`, `agent_settled`의 회복 메시지(`triggerTurn: true`, 표시 안 함) | `src/loop-guard/hook.ts` | adapted | `session.interrupt` 뒤 `session.wait`가 끝나면 회복 메시지를 `session.synthetic`(새 턴을 시작함)으로 보낸다. opencode synthetic 메시지는 숨길 수 없다. 그래서 회복 메시지는 TUI에 빈 알림 줄로 보인다. |
+| 턴 끊기 UI 토스트(`ctx.ui.notify`) | 없음 | skipped | 서버 플러그인에는 토스트 API가 없다. escalation 메시지의 알림 줄(`! Loop guard · turn interrupted (<tool>)`)이 같은 정보를 보인다. |
+| wake source·continuation hold 이벤트(`WAKE_SOURCE_STATE_EVENT`, `CONTINUATION_HOLD_STATE_EVENT`) | 없음 | skipped | senpi 세션 활성 감시기와 goal 계속 진행이 읽는 내부 이벤트이다. opencode에서는 끊긴 실행 뒤 `experimental.idle`이 실행되지 않는다. 그래서 이 플러그인의 goal 계속 진행은 끊긴 턴 뒤에 시작하지 않는다. |
+| 상태 초기화(`session_start`, `session_shutdown`, 확장이 아닌 사용자 입력) | `src/loop-guard/hook.ts` | adapted | 상태는 메모리의 세션별 Map이다(상태 저장 규칙 3). 사용자 프롬프트(`prompt` 훅)와 세션 삭제(`session.deleted`)에서 그 세션의 상태를 지운다. synthetic 메시지는 `prompt` 훅을 실행하지 않는다. 그래서 senpi처럼 확장 메시지는 상태를 지우지 않는다. |
+| 추적 대상 호출 | `src/loop-guard/hook.ts` | adapted | 최상위 호출만 센다(Code Mode `execute` 호출 포함). senpi eval 안의 호출은 `tool_execution_start`를 내지 않는다. 그래서 Code Mode 안의 호출(`codemode: true`)은 세지 않는다. |
+| 실제 실행 | `qa/scenarios/e30.ts` | adapted | E30: 모델이 한 응답에서 같은 `read` 호출 10개를 병렬로 하면, identical 리마인더 두 개(×3, ×6), 차단 오류(`Loop guard blocked repeated call 1`~`4`), escalation 메시지, 턴 끊기, 회복 메시지와 새 턴이 순서대로 생긴다. 차례로 호출하는 모델은 첫 리마인더에서 멈춘다. |
+
+## Nested AGENTS.md
+
+senpi 커밋 `fd94da8ccd`의 `packages/coding-agent/src/core/extensions/builtin/nested-agents-md/`(oh-my-openagent `packages/agents-md-core/`)와 비교한다. 오너 결정으로 옮기지 않았다. opencode 2.5.1 `read` 도구(`packages/core/src/tool/plugin/read.ts`, `packages/core/src/session/instructions.ts`)가 같은 일을 한다.
+
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| `read` 뒤 하위 디렉터리 AGENTS.md 주입(`index.ts`, `core/`) | 없음 | skipped | opencode `read`가 읽은 파일의 디렉터리부터 위로 AGENTS.md를 찾아 세션마다 한 번 넣는다. 플러그인을 더하면 같은 파일이 두 번 들어간다. 오너 결정이다. 아래 행은 opencode 동작과 omo의 차이이다. E2E E31로 opencode 동작을 확인한다. |
+| 주입 위치: `read` 결과 뒤에 `[Directory Context: <경로>]` 블록 | 없음 | skipped | opencode는 `read` 결과를 바꾸지 않고 별도 synthetic 메시지(`Instructions from: <경로>`)로 넣는다. |
+| 자르기: 파일당 32KB, 읽기당 128KB, 자른 파일에 안내문 | 없음 | skipped | opencode는 자르지 않는다. 512KB보다 큰 파일은 넣지 않는다. |
+| 파일 이름: AGENTS.md만 | 없음 | skipped | opencode는 AGENTS.md가 없는 디렉터리에서 CLAUDE.md를 읽는다. |
+| 범위: 세션 디렉터리(루트)는 빼고, 루트 밖 파일은 넣지 않음 | 없음 | skipped | opencode는 세션의 현재 디렉터리와 프로젝트 위치와 그 위를 뺀다(이미 시작 지시문에 있다). 로컬 프로젝트 밖의 파일은 넣지 않는다. |
+| 압축 뒤 캐시 지움, `--no-nested-agents` 플래그, `/nested-agents` 명령과 상태 표시 | 없음 | skipped | opencode는 세션 기록에서 이미 넣은 파일을 찾는다. 압축으로 기록에서 빠진 파일은 다시 넣는다. 끄는 플래그와 명령은 없다. |
+| 실제 실행 | `qa/scenarios/e31.ts` | adapted | E31: 하위 디렉터리 `nested/AGENTS.md`가 있고 모델이 그 디렉터리의 파일 두 개를 `read`하면, 그 AGENTS.md가 `Instructions from: <경로>`로 시작하는 synthetic 메시지로 한 번만 들어간다. |
+
+## 포매터
+
+oh-my-openagent 커밋 `3979885dd1`의 `packages/omo-senpi/src/components/formatter/formatter.ts`, `components/lsp/index.ts`와 비교한다.
+
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| 편집 뒤 포매터 실행(biome, prettier, rustfmt, gofmt, ruff 등) | 없음 | skipped | opencode가 파일을 쓴 뒤 포매터를 실행한다(`opencode:packages/core/src/formatter.ts`, `opencode:packages/core/src/formatter/builtins.ts`, `opencode:packages/core/src/file-write.ts`). |
