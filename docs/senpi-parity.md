@@ -204,7 +204,7 @@ oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/senpi-task/src/agents/bui
 | senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
 |---|---|---|---|
 | `shared-skills/skills/ast-grep/` | `skills/ast-grep/`, `src/skills/register.ts` | match | 모든 파일을 바꾸지 않고 실었다(upstream `code-yeongyu/ast-grep-skill` `3148c69`). opencode `skill.transform`으로 등록한다. |
-| `omo-senpi/skills/ulw-loop/`(SKILL.md, `references/`) | `skills/ulw-loop/SKILL.md` | adapted | 초안이다. 이름과 설명은 원문이다. 본문은 opencode 도구(`create_goal`, `todo`, `subagent`, `gate-reviewer`)로 쓴 짧은 절차이다. loop SDK, 상태 파일, `references/`는 없다. **원문을 되돌리거나 구현해야 한다.** |
-| `shared-skills/skills/ulw-execute/` | `skills/ulw-execute/SKILL.md` | adapted | 초안이다. 이름과 설명은 원문이다. 본문은 오케스트레이터 규칙과 짧은 절차이다. Boulder 상태, 계속 진행 훅, 단계별 게이트, `--make-pr`·`--ship`·`--light` 옵션은 없다. **원문을 되돌리거나 구현해야 한다.** |
+| `omo-senpi/skills/ulw-loop/`(SKILL.md, `references/`) | `skills/ulw-loop/SKILL.md` | adapted | 초안이다. 이식이 진행 중이어서 초안을 싣는다. frontmatter(`name`, `description`, `argument-hint`, `metadata`)는 원문 그대로이다. 본문은 opencode 도구(`create_goal`, `todo`, `subagent`, `gate-reviewer`)로 쓴 짧은 절차이다. loop SDK, 상태 파일, `references/`는 없다. **원문을 되돌리거나 구현해야 한다.** |
+| `shared-skills/skills/ulw-execute/` | `skills/ulw-execute/SKILL.md` | adapted | 초안이다. 이식이 진행 중이어서 초안을 싣는다. frontmatter(`name`, `description`, `argument-hint`)는 원문 그대로이다. 원문에는 `metadata`가 없다. 본문은 오케스트레이터 규칙과 짧은 절차이다. `argument-hint`의 옵션은 초안이 아직 처리하지 않는다. Boulder 상태, 계속 진행 훅, 단계별 게이트, `--make-pr`·`--ship`·`--light` 옵션은 없다. **원문을 되돌리거나 구현해야 한다.** |
 | 지시문의 ulw-loop·ulw-execute 조건 문단 | `skills/ultrawork/SKILL.md` | match | 원문 그대로이다. |
 | `omo-senpi/skills/ultrawork/SKILL.md` | `skills/ultrawork/SKILL.md`, `src/skills/register.ts`, `src/ultrawork/directive.ts` | adapted | senpi처럼 스킬로 싣는다. frontmatter(`name`, `description`, `metadata`)는 원문 그대로이다. 본문은 위 Ultrawork 절의 지시문 줄 표대로 바꾼 지시문이다. 키워드 훅은 이 본문을 지시문으로 넣는다. 스킬을 불러온 기록에는 다시 넣지 않는다(Ultrawork 동작 표). `references/gpt.md`는 싣지 않는다. |

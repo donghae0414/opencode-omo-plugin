@@ -21,8 +21,8 @@
 | 상태 | 개수 |
 |---|---|
 | 완료 | 58 |
-| 진행 중 | 0 |
-| 예정 | 5 |
+| 진행 중 | 2 |
+| 예정 | 3 |
 | 미정 | 53 |
 | 제외 | 9 |
 
@@ -189,8 +189,8 @@ omo-senpi가 싣는 스킬이다. `omoa:packages/omo-senpi/skills/`의 스킬과
 |---|---|---|---|---|---|---|---|---|
 | 스킬 | `ultrawork` | `senpi-skills/ultrawork/` | 완료 | #11 | `skills/ultrawork/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: senpi처럼 스킬 본문이 지시문이고 키워드 훅도 같은 본문을 넣음 | 스킬을 불러온 기록에는 키워드 훅이 다시 넣지 않음. senpi-parity 참고 |
 | 스킬 | `ulw-plan` | `senpi-skills/ulw-plan/` | 미정 | — | — | 없음 | 이식: plan-consultant·plan-reviewer(예정)와 한 묶음임 | |
-| 스킬 | `ulw-execute` | `shared-skills/ulw-execute/` | 예정 | #11 | `skills/ulw-execute/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: ulw-plan 계획을 실행하는 짝임 | #11은 초안만 실음. **원문 복원 또는 구현 필요** |
-| 스킬 | `ulw-loop` | `senpi-skills/ulw-loop/` | 예정 | #11 | `skills/ulw-loop/SKILL.md`, `src/skills/register.ts` | 일부만: `opencode:packages/core/src/plugin/goal.ts`(내장 `/goal`) | 이식: gate-reviewer(#11)와 한 묶음임 | #11은 초안만 실음. **원문 복원 또는 구현 필요** |
+| 스킬 | `ulw-execute` | `shared-skills/ulw-execute/` | 진행 중 | #11 | `skills/ulw-execute/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: ulw-plan 계획을 실행하는 짝임 | 이식 중이어서 #11은 초안을 실음. frontmatter는 원문 그대로. **원문 복원 또는 구현 필요** |
+| 스킬 | `ulw-loop` | `senpi-skills/ulw-loop/` | 진행 중 | #11 | `skills/ulw-loop/SKILL.md`, `src/skills/register.ts` | 일부만: `opencode:packages/core/src/plugin/goal.ts`(내장 `/goal`) | 이식: gate-reviewer(#11)와 한 묶음임 | 이식 중이어서 #11은 초안을 실음. frontmatter는 원문 그대로. **원문 복원 또는 구현 필요** |
 | 스킬 | `review-work` | `shared-skills/review-work/` | 미정 | — | — | 없음 | 이식: gate-reviewer(예정)를 쓰는 검토 절차임 | |
 | 스킬 | `mass-ulw` | `senpi-skills/mass-ulw/` | 미정 | — | — | 없음 | 보류: 의존하는 workflow 도구가 없음 | |
 | 스킬 | `ulw-research` | `senpi-skills/ulw-research/` | 미정 | — | — | 없음 | 보류: team 도구(미정)가 필요함 | |
