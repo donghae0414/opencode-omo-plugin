@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@ast-grep/cli": "0.51.3",
+    "@code-yeongyu/comment-checker": "0.8.2",
     "jsonc-parser": "^3",
     "strip-ansi": "^7.2.0"
   },
