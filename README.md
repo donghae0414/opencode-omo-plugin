@@ -253,7 +253,7 @@ When a prompt you type contains `ulw` or `ultrawork` as a word of its own, the p
 - The keyword does not trigger the directive when it is in quotes, in a code span or block, in a quoted reply (`>`), in a URL, part of a name or path (`mass-ulw`, `.omo/ulw/`, `ulw-plan.md`), or forbidden ("do not use ulw", "avoid ulw").
 - The directive is a hidden message right after your prompt. It is not stored in the session. The plugin adds it again to each request of the session.
 - The first keyword in a session gets the full directive. A later keyword gets only a short reminder, because the directive is still in the context. After a compaction removes the first keyword prompt, the next keyword gets the full directive again.
-- GPT models and DeepSeek V4.1 Flash get senpi's GPT version of the directive. Other models get the default version.
+- Every model gets the same directive. senpi's GPT version of the directive is not ported (see [docs/senpi-parity.md](docs/senpi-parity.md)).
 - A subagent's prompt never triggers the directive, also when it contains the keyword.
 
 The directive names opencode's tools (`subagent`, `cancel`, `question`, shell `background`, Code Mode `execute`) instead of senpi's tools. [docs/senpi-parity.md](docs/senpi-parity.md) lists each changed or removed line with its original text.

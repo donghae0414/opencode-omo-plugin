@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-SUL-1.0
-// This file, unlike the rest of this package (MIT), is licensed under the Sustainable Use License 1.0:
-// see LICENSES/SUL-1.0.md. Copyright (c) Yeongyu Kim and senpi contributors.
-// Source: code-yeongyu/oh-my-openagent packages/senpi-task/src/agents/builtin/gate-reviewer.ts (commit 3979885dd1).
+// 이 파일은 이 패키지의 MIT 파일과 다르게 Sustainable Use License 1.0을 따른다.
+// LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
+// 출처: code-yeongyu/oh-my-openagent packages/senpi-task/src/agents/builtin/gate-reviewer.ts (커밋 3979885dd1).
 // 수정: 명령 실행 줄은 eval 셀과 bash 대신 Code Mode `execute`와 `shell`을 안내한다. 보고서 경로 줄은 ulw-loop의
 // attempt 디렉터리 조회를 빼고 senpi의 대체 경로(`.omo/evidence/<goal>-gate-review.md`)만 둔다. ulw-loop를 옮기면 되돌린다.
 
