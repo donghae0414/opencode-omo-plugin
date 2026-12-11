@@ -39,6 +39,14 @@ Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, n
 
 `src/ultrawork/inject.ts` (the prompt and context hooks) is this package's own MIT code.
 
+## senpi comment-checker (Sustainable Use License 1.0)
+
+Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 3979885dd1, `packages/omo-senpi/src/components/comment-checker/` and `packages/comment-checker-core/src/`: the hook, the binary lookup, the checker runner and the patch parser in `src/comment-checker/` (`hook.ts`, `resolver.ts`, `runner.ts`). Modified: an opencode `execute.after` hook instead of a senpi `tool_result` handler, no binary download, and patch edits sent with their content. Each file's header names its changes.
+
+## comment-checker
+
+Copyright (c) YeonGyu Kim. MIT License. The `@code-yeongyu/comment-checker` dependency provides the `comment-checker` binary; it is installed from npm, not copied into this package.
+
 ## ast-grep skill
 
 Copyright (c) 2026 Yeongyu Kim. MIT License (`skills/ast-grep/LICENSE`). Upstream code-yeongyu/ast-grep-skill commit 3148c69, vendored through code-yeongyu/oh-my-openagent commit 3979885dd1 `packages/shared-skills/skills/ast-grep/`: every file in `skills/ast-grep/`, unchanged.
