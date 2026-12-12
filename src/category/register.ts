@@ -6,7 +6,11 @@ import type { CategorySettings } from "../options.ts"
 import { CATEGORIES, LEGACY_CATEGORY_ALIASES } from "./definitions.ts"
 import type { CategoryDefinition } from "./definitions.ts"
 
-/** opencode `subagent` 도구가 새 자식 세션의 첫 프롬프트 맨 앞에 붙이는 줄이다(core/src/tool/plugin/subagent.ts). */
+/**
+ * opencode `subagent` 도구가 새 자식 세션의 첫 프롬프트 맨 앞에 붙이는 줄이다(core/src/tool/plugin/subagent.ts).
+ * 첫 프롬프트 판정은 이 opencode 문장에 의존한다. opencode가 문장을 바꾸면 category 문구가 조용히 붙지 않는다.
+ * 단위 테스트는 같은 상수를 쓰므로 이 변화를 잡지 못한다. 실제 서버의 E2E E33만 잡는다.
+ */
 export const SPAWN_LINE = "You are a subagent spawned by another session."
 
 /**

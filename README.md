@@ -89,7 +89,7 @@ Three more settings are recommended:
 | `disabled_tools` | `[]` | Tool names to remove, such as `lsp_symbols` or `todo`. Built-in opencode tools can be named too. |
 | `keyword_detector` | `{}` | The same keys as omo's `keyword_detector`. `{ "disabled_keywords": ["ultrawork"] }`, or an `enabled_expansions` list without `"ultrawork"`, turns off the ultrawork keyword. |
 | `todo_fanout_reminder` | `true` | `false` turns off only the fan-out reminder on the first todo list of an ultrawork session (omo's `omo-senpi-todo-fanout-reminder-disabled`). |
-| `categories` | `{}` | Settings for each category agent, with the keys of omo's `categories.<name>`. See [Category agents](#category-agents). |
+| `categories` | `{}` | Settings for each category agent, with a subset of the keys of omo's `categories.<name>`. See [Category agents](#category-agents). |
 
 The explore prompt only names the LSP tools that are registered, so with `lsp.enabled: false` or an `lsp_*` name in `disabled_tools` it never tells the model to call a missing tool. A malformed option is reported in the server log and its default is used.
 
@@ -115,11 +115,11 @@ A category subagent runs on the model you set for it in `categories`. Without a 
 | Key | Effect |
 |-----|--------|
 | `model` | The model, as `"<provider>/<model>"`. |
-| `variant` | The variant of `model`. Use it instead of omo's `reasoningEffort`. |
+| `variant` | The variant of `model`. Use it instead of omo's `reasoning` or `reasoningEffort`. |
 | `prompt_append` | Text added after senpi's category text. |
 | `disable` | `true` removes the category agent. |
 | `description` | Replaces senpi's description. The caller guidance stays. |
-| `tools` | opencode tool names, each `true` (allow) or `false` (deny). A deny also wins over a global `permission` allow. |
+| `tools` | opencode permission action names, such as `shell`, `edit` and `webfetch`, each `true` (allow) or `false` (deny). They are not tool names: opencode checks a `write` as `edit`, so `edit: false` blocks writes and `write: false` does not. A deny also wins over a global `permission` allow. |
 
 Other omo keys, such as `temperature`, `reasoningEffort` and `fallback_models`, have no opencode agent field. The plugin reports them in the server log and ignores them. A setting in opencode's own `agents.<category>` wins over the same setting in `categories`.
 
