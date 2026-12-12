@@ -20,10 +20,10 @@
 
 | 상태 | 개수 |
 |---|---|
-| 완료 | 63 |
+| 완료 | 64 |
 | 진행 중 | 2 |
 | 예정 | 3 |
-| 미정 | 49 |
+| 미정 | 48 |
 | 제외 | 11 |
 
 ## todo
@@ -142,7 +142,7 @@
 | 도구 | `monitor` | `builtin/terminal/` | 미정 | — | — | 명령·파일·세션 변화 구독. #11의 ultrawork 지시문은 대신 셸 `background: true`의 until 게이트를 안내함. 없는 기능(줄 필터 이벤트, 다른 세션 감시, persistent)은 senpi-parity Ultrawork 참고 |
 | 훅 | notepad(작업 메모 파일 규약) | `omoa:packages/omo-senpi/src/components/ultrawork/` | 완료 | #11 | `skills/ultrawork/SKILL.md` | 지시문의 규칙으로만 있음. 전용 도구는 없음 |
 | 도구 | team (`team_create` 등) | `omoa:packages/senpi-task/src/tools/team/` | 미정 | — | — | #11의 ultrawork 지시문에서 team 문단을 뺌. 다른 에이전트가 필요한 기능을 만들 때 위임 방식을 다시 정함 |
-| 옵션 | category 라우팅 | `omoa:packages/senpi-task/src/tools/task/` | 미정 | — | — | 작업 종류별 모델 선택. #11의 ultrawork 지시문에서 category 문장을 뺌. 다른 에이전트가 필요한 기능을 만들 때 위임 방식을 다시 정함 |
+| 옵션 | category 라우팅(category 서브에이전트 9개, `categories` 옵션) | `omoa:packages/senpi-task/src/category/`, `omoa:packages/senpi-task/src/tools/task/description.ts` | 완료 | #16 | `src/category/definitions.ts`, `src/category/register.ts`, `src/options.ts`, `src/server.ts`, `skills/ultrawork/SKILL.md`, `src/ultrawork/directive.ts` | senpi category마다 opencode 서브에이전트 하나(설명 + callerGuidance). 모델은 `categories.<이름>.model`, 없으면 메인 세션 모델. 모델 게이트와 fallback 체인은 없음. 새 자식의 첫 프롬프트에 senpi의 일반 category 문구와 `prompt_append`를 붙임. `disable`, `description`, `tools`도 받음. ultrawork 지시문과 fan-out 리마인더의 category 문장을 되돌림. senpi-parity Category 라우팅 참고 |
 | 도구 | `eval` | `senpi:packages/senpi-codemode/src/` | 미정 | — | — | opencode에는 자체 Code Mode가 있음. README의 Install 절은 opencode 실험 플래그 `full_codemode`·`codemode_repl`을 켜도록 권장함 |
 
 ## ulw 세션: omo 훅·도구
@@ -164,7 +164,7 @@ omo ulw 개발 세션에서 동작하는 omo-senpi 컴포넌트 중 위 표에 �
 | 훅 | 편집 뒤 포매터 실행 | `components/formatter/formatter.ts`, `components/lsp/index.ts` | 제외 | — | — | 대체됨: `opencode:packages/core/src/formatter.ts`, `opencode:packages/core/src/formatter/builtins.ts`, `opencode:packages/core/src/file-write.ts` | 제외: opencode가 파일을 쓴 뒤 포매터를 실행함 | biome, prettier, rustfmt, gofmt, ruff 등 |
 | 훅 | git 스킬에 커밋 꼬리말 지시 붙임(git-master) | `components/git-master/` | 미정 | — | — | 없음 | 보류: git 스킬을 옮긴 뒤 정함. 기본 꼬리말은 omo 링크임 | git 스킬 `read` 결과에 붙음 |
 | 훅 | `gh` 실행 뒤 github 스킬 리마인더 | `components/github-cli-reminder/` | 미정 | — | — | 없음 | 보류: github 스킬을 옮기는지에 따름 | 에이전트 실행마다 최대 한 번 |
-| 훅 | 모델 거부 뒤 architect 위임 지시(fallback-architect) | `components/fallback-architect/` | 미정 | — | — | 없음: `opencode:packages/core/src/model-retry.ts`는 같은 모델로 재시도만 함 | 보류: category 라우팅(미정)과 모델 fallback이 먼저 필요함 | 숨은 메시지로 넣음 |
+| 훅 | 모델 거부 뒤 architect 위임 지시(fallback-architect) | `components/fallback-architect/` | 미정 | — | — | 없음: `opencode:packages/core/src/model-retry.ts`는 같은 모델로 재시도만 함 | 보류: category 라우팅(#16)에는 모델 fallback이 없음. 모델 fallback이 먼저 필요함 | 숨은 메시지로 넣음 |
 | 도구 | 내장 MCP 서버(`context7`, `grep_app`) | `components/builtin-mcps/` | 미정 | — | — | 일부만: `opencode:packages/core/src/mcp/`는 설정한 원격 MCP를 연결함. 기본 서버는 없음 | 이식: 플러그인 설정 훅에서 서버 두 개를 추가하면 됨 | 처음 호출할 때 연결함 |
 | 훅 | init-deep 실행 제안(init-deep-advisor) | `components/init-deep-advisor/` | 미정 | — | — | 일부만: `opencode:packages/core/src/plugin/command.ts`의 `/init`(AGENTS.md 설정 안내) | 보류: init-deep 스킬을 정한 뒤 | 첫 프롬프트에서 AGENTS.md와 코드의 차이를 보고 제안함 |
 | 도구 | JS 커널 `process.exit` 보호(js-kernel-guard) | `components/js-kernel-guard/` | 미정 | — | — | 없음 | 제외: senpi `eval` JS 커널 전용이고 opencode Code Mode에는 이 커널이 없음 | eval 전용 도구의 prelude |
