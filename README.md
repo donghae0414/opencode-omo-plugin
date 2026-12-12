@@ -8,7 +8,7 @@ An [opencode](https://github.com/anomalyco/opencode) v2 plugin that brings omo-s
 
 ## Status
 
-Built for opencode 2.5.1. Ten features so far, all following senpi:
+Built for opencode 2.5.1. Eleven features so far, all following senpi:
 
 - **todo**: a phased `todo` tool for the agent, plus a `/todo` command for you.
 - **goal**: a goal the agent keeps working on until it is really done, with `/goal`.
@@ -20,6 +20,7 @@ Built for opencode 2.5.1. Ten features so far, all following senpi:
 - **gate-reviewer**: a `gate-reviewer` subagent that audits finished work against its success criteria and writes a report.
 - **bundled skills**: the `ast-grep` and `ultrawork` skills, and draft `ulw-loop` and `ulw-execute` skills, loaded with opencode's `skill` tool.
 - **loop guard**: when the agent repeats the same tool call, it gets senpi's loop-guard reminder; when it keeps going, the call is blocked and then the turn is stopped.
+- **plan gate**: the `plan-consultant` and `plan-reviewer` subagents (not shipped yet) can start only after you ask for the `ulw-plan` workflow yourself and the session touched a `.omo/plans/*.md` file, and never after the `ulw-execute` skill was loaded.
 
 The todo and goal code started from [opencode-todo-goal](https://github.com/donghae0414/opencode-todo-goal) v0.2.0 and was then brought up to senpi's latest behavior. [docs/senpi-parity.md](docs/senpi-parity.md) (Korean) lists, item by item, what matches senpi, what was adapted for opencode, and what was left out and why. [docs/harness-status.md](docs/harness-status.md) (Korean) tracks every hook, subagent, tool, command, option and TUI piece: done, in progress, planned or undecided.
 
@@ -327,4 +328,4 @@ In-memory state that only keeps the processing order or a cache, and that has no
 
 ## License
 
-MIT, except the files that start with `SPDX-License-Identifier: LicenseRef-SUL-1.0`: `src/explore/prompt.ts` and `src/librarian/prompt.ts` (senpi's explore and librarian prompts) the ported ast-grep tools in `src/ast-grep/` (all but `binary.ts` and `register.ts`), the ultrawork files `src/ultrawork/classify.ts`, `src/ultrawork/directive.ts` and the `ultrawork` skill `skills/ultrawork/`, the gate-reviewer prompt `src/gate-reviewer/prompt.ts`, the comment checker `src/comment-checker/`, and the draft skills `skills/ulw-loop/` and `skills/ulw-execute/` are under the Sustainable Use License 1.0 ([LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md)), which allows free non-commercial and internal use. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.
+MIT, except the files that start with `SPDX-License-Identifier: LicenseRef-SUL-1.0`: `src/explore/prompt.ts` and `src/librarian/prompt.ts` (senpi's explore and librarian prompts) the ported ast-grep tools in `src/ast-grep/` (all but `binary.ts` and `register.ts`), the ultrawork files `src/ultrawork/classify.ts`, `src/ultrawork/directive.ts` and the `ultrawork` skill `skills/ultrawork/`, the gate-reviewer prompt `src/gate-reviewer/prompt.ts`, the comment checker `src/comment-checker/`, the plan gate rules `src/plan-gate/guard.ts` and `src/plan-gate/tracker.ts`, and the draft skills `skills/ulw-loop/` and `skills/ulw-execute/` are under the Sustainable Use License 1.0 ([LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md)), which allows free non-commercial and internal use. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions.

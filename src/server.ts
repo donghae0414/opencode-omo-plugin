@@ -18,6 +18,7 @@ import type { Log, Warn } from "./hooks.ts"
 import { registerLoopGuard } from "./loop-guard/hook.ts"
 import { enabledLspTools, postEditDiagnosticsEnabled, registerLspTools, removeDisabledTools } from "./lsp/register.ts"
 import { readSettings } from "./options.ts"
+import { registerPlanGate } from "./plan-gate/register.ts"
 import { todoRpc } from "./rpc.ts"
 import type { TodoSnapshot } from "./rpc.ts"
 import { registerBundledSkills } from "./skills/register.ts"
@@ -113,6 +114,7 @@ export async function setupPlugin(ctx: PluginContext, options: Options & { reado
   await ctx.tool.hook("execute.after", safeHook(options.warn, commentChecker.after))
   await ctx.session.hook("experimental.idle", safeHook(options.warn, ({ sessionID }) => commentChecker.reset(sessionID)))
   await registerLoopGuard(ctx, options.warn)
+  const planGate = await registerPlanGate(ctx, options.warn)
   const lspNames = lspTools.map((tool) => tool.name)
   const astGrepTools = enabledAstGrepTools(settings)
   await registerAstGrepTools(ctx.tool, ctx.permission, ctx.location.directory, astGrepTools)
@@ -135,7 +137,7 @@ export async function setupPlugin(ctx: PluginContext, options: Options & { reado
     await hideRemoteResearch(ctx.agent)
   }
   await removeDisabledTools(ctx.tool, settings.disabledTools)
-  return { ...todo, store, stopLsp }
+  return { ...todo, store, stopLsp, planGate }
 }
 
 export default Plugin.define({

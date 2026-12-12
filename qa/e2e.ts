@@ -34,11 +34,12 @@ import { e28 } from "./scenarios/e28.ts"
 import { e29 } from "./scenarios/e29.ts"
 import { e30 } from "./scenarios/e30.ts"
 import { e31 } from "./scenarios/e31.ts"
+import { E32_AGENT, E32_AGENT_CONFIG, e32 } from "./scenarios/e32.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
   E20: e20, E21: e21, E22: e22, E23: e23, E24: e24, E25: e25, E26: e26, E27: e27, E28: e28, E29: e29,
-  E30: e30, E31: e31,
+  E30: e30, E31: e31, E32: e32,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12 runs a subset; the default is every scenario.
@@ -95,6 +96,8 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
     env = await createQaEnv(
       id === "E12" ? { pluginSpec: lspOff, plugins: ["-opencode.goal", lspOff, probe] } :
       id === "E13" ? { pluginSpec, config: { agents: { explore: { system: USER_EXPLORE_SYSTEM } } } } :
+      // E32는 plan 게이트를 확인할 임시 plan-reviewer 서브에이전트를 만든다.
+      id === "E32" ? { pluginSpec, config: { agents: { [E32_AGENT]: E32_AGENT_CONFIG } } } :
       // E15는 QA 기본 전역 `permission: "allow"`를 그대로 둔다. explore는 이 설정에서도 읽기 전용이어야 한다.
       id === "E15" ? { pluginSpec, config: { agents: { explore: { system: E15_EXPLORE_SYSTEM } } } } :
       // librarian도 같은 방식으로 나눈다. 읽기 전용 규칙 뒤에 전역 전체 허용 규칙을 추가하지 않는다.

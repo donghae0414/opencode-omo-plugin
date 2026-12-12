@@ -330,7 +330,17 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
       get: (input: SessionGetInput) =>
         guard("session.get", () => {
           const session = sessions.get(input.sessionID)
-          if (!session) throw new Error(`fake session not found: ${input.sessionID}`)
+          // opencode 2.5.1 플러그인의 `session.get`은 core `Session.get`을 바로 부른다(`packages/core/src/plugin/host.ts`).
+          // 없는 세션에는 core 오류 `NotFoundError`(`packages/core/src/session/error.ts`)를 낸다. 실제 서버에서 본 이 오류는
+          // `Error`이고 `name`과 `_tag`가 `Session.NotFoundError`, `sessionID`가 그 id, `message`가 빈 문자열이다.
+          // `SessionNotFoundError`는 HTTP 응답에만 쓰는 protocol 오류이다.
+          if (!session) {
+            throw Object.assign(new Error(), {
+              name: "Session.NotFoundError",
+              _tag: "Session.NotFoundError",
+              sessionID: input.sessionID,
+            })
+          }
           return session
         }),
       context: (input: SessionContextInput) =>

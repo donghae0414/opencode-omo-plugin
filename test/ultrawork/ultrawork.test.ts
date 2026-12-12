@@ -271,7 +271,7 @@ describe("gate-reviewer agent", () => {
 
     // when
     const evaluated = await Promise.all(["websearch", "subagent", "external_directory"].map((action) =>
-      host.evaluate({ agent: GATE_REVIEWER, action, effect: "allow" } as never)))
+      host.evaluate({ sessionID: "ses_1", agent: GATE_REVIEWER, action, resources: ["*"], effect: "allow" } as never)))
 
     // then
     expect(agent.mode).toBe("subagent")

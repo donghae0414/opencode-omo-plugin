@@ -44,6 +44,10 @@ Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, n
 
 Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 3979885dd1, `packages/omo-senpi/src/components/comment-checker/` and `packages/comment-checker-core/src/`: the hook, the binary lookup, the checker runner and the patch parser in `src/comment-checker/` (`hook.ts`, `resolver.ts`, `runner.ts`). Modified: an opencode `execute.after` hook instead of a senpi `tool_result` handler, no binary download, and patch edits sent with their content. Each file's header names its changes.
 
+## senpi plan gate (Sustainable Use License 1.0)
+
+Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 428ec99350, `packages/senpi-task/src/agents/invocation-guard.ts` and `packages/omo-senpi/src/components/task/skill-invocation-tracker.ts`: the plan-gated agent conditions, the verdict and its denial messages in `src/plan-gate/guard.ts`, and the session state and observation rules in `src/plan-gate/tracker.ts`. Modified: opencode `execute.after` results and prompt skill attachments instead of senpi `tool_result` and `input` events. Each file's header names its changes. `src/plan-gate/register.ts` (the hooks) is this package's own MIT code.
+
 ## comment-checker
 
 Copyright (c) YeonGyu Kim. MIT License. The `@code-yeongyu/comment-checker` dependency provides the `comment-checker` binary; it is installed from npm, not copied into this package.
