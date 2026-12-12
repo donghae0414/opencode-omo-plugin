@@ -8,7 +8,7 @@ Copyright (c) 2026 Dongwuk Yang. MIT License. Upstream v0.2.0 (commit 3291146): 
 
 ## senpi
 
-Copyright (c) 2025 Mario Zechner (upstream pi-mono), Copyright (c) 2026 Yeongyu Kim and senpi contributors. MIT License. Upstream commit fd94da8ccd: todo tool prompt, schema, input normalization, fuzzy matching, Ask/Now/Next format, first-turn reminder, `/todo` command, and goal prompts and rules.
+Copyright (c) 2025 Mario Zechner (upstream pi-mono), Copyright (c) 2026 Yeongyu Kim and senpi contributors. MIT License. Upstream commit fd94da8ccd: todo tool prompt, schema, input normalization, fuzzy matching, Ask/Now/Next format, first-turn reminder, `/todo` command, goal prompts and rules, and the loop guard (`packages/coding-agent/src/core/extensions/builtin/loop-guard/`: thresholds, detectors, escalation and texts in `src/loop-guard/`; modified for opencode's `execute.before` hook, as each file's header says).
 
 ## pi-todotools
 

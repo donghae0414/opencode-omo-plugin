@@ -15,6 +15,7 @@ import { REMOTE_RESEARCH, hideRemoteResearch, registerRemoteResearchTool } from 
 import { registerGateReviewerAgent } from "./gate-reviewer/agent.ts"
 import { registerLibrarianAgent } from "./librarian/agent.ts"
 import type { Log, Warn } from "./hooks.ts"
+import { registerLoopGuard } from "./loop-guard/hook.ts"
 import { enabledLspTools, postEditDiagnosticsEnabled, registerLspTools, removeDisabledTools } from "./lsp/register.ts"
 import { readSettings } from "./options.ts"
 import { todoRpc } from "./rpc.ts"
@@ -51,6 +52,7 @@ type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick
   readonly agent: Pick<Plugin.Context["agent"], "transform">
   readonly permission: Pick<Plugin.Context["permission"], "assert" | "hook">
   readonly location: { readonly directory: string }
+  readonly session: Pick<Plugin.Context["session"], "interrupt" | "wait">
 }
 
 export async function setupTodo(ctx: TodoContext, options: SetupOptions = { boot: currentBoot(), warn, clock }) {
@@ -110,6 +112,7 @@ export async function setupPlugin(ctx: PluginContext, options: Options & { reado
   const commentChecker = createCommentChecker(ctx.location.directory, { warn: options.warn })
   await ctx.tool.hook("execute.after", safeHook(options.warn, commentChecker.after))
   await ctx.session.hook("experimental.idle", safeHook(options.warn, ({ sessionID }) => commentChecker.reset(sessionID)))
+  await registerLoopGuard(ctx, options.warn)
   const lspNames = lspTools.map((tool) => tool.name)
   const astGrepTools = enabledAstGrepTools(settings)
   await registerAstGrepTools(ctx.tool, ctx.permission, ctx.location.directory, astGrepTools)

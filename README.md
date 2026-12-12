@@ -8,7 +8,7 @@ An [opencode](https://github.com/anomalyco/opencode) v2 plugin that brings omo-s
 
 ## Status
 
-Built for opencode 2.5.1. Nine features so far, all following senpi:
+Built for opencode 2.5.1. Ten features so far, all following senpi:
 
 - **todo**: a phased `todo` tool for the agent, plus a `/todo` command for you.
 - **goal**: a goal the agent keeps working on until it is really done, with `/goal`.
@@ -19,6 +19,7 @@ Built for opencode 2.5.1. Nine features so far, all following senpi:
 - **ultrawork**: type `ulw` or `ultrawork` in a prompt and the agent gets senpi's ultrawork directive as a hidden message. The directive is the body of the bundled `ultrawork` skill. A session that already loaded the skill gets only a short reminder.
 - **gate-reviewer**: a `gate-reviewer` subagent that audits finished work against its success criteria and writes a report.
 - **bundled skills**: the `ast-grep` and `ultrawork` skills, and draft `ulw-loop` and `ulw-execute` skills, loaded with opencode's `skill` tool.
+- **loop guard**: when the agent repeats the same tool call, it gets senpi's loop-guard reminder; when it keeps going, the call is blocked and then the turn is stopped.
 
 The todo and goal code started from [opencode-todo-goal](https://github.com/donghae0414/opencode-todo-goal) v0.2.0 and was then brought up to senpi's latest behavior. [docs/senpi-parity.md](docs/senpi-parity.md) (Korean) lists, item by item, what matches senpi, what was adapted for opencode, and what was left out and why. [docs/harness-status.md](docs/harness-status.md) (Korean) tracks every hook, subagent, tool, command, option and TUI piece: done, in progress, planned or undecided.
 
@@ -276,6 +277,24 @@ The plugin finds the binary in this order:
 The plugin never downloads the binary. If no binary is found, or the binary cannot start, the plugin writes one line to the opencode log and stops checking until the plugin reloads. Edits continue normally.
 
 For a closed network, see [docs/comment-checker-closed-network.md](docs/comment-checker-closed-network.md) (Korean).
+
+## Loop guard
+
+The plugin watches the top-level tool calls of each session, as senpi's loop guard does, with the same thresholds and texts:
+
+- 3 identical calls in a row (same tool, same arguments), 5 near-identical calls to one tool (argument similarity 85% or more), or a rotation of 2 to 6 calls repeated 3 times: the agent gets a `<system-reminder>` as a steer message. The TUI shows it as a notice line such as `◈ ⚠ Loop guard · identical calls ×3 (read)`. A growing pattern gets the next reminder only when its count doubles.
+- After two identical-call reminders, the next identical call still runs. Each identical call after it fails with `Loop guard blocked repeated call <n> to <tool> ...`. In the TUI, a failed call is a red tool row. Click the row to show its error. With the TUI's default verbosity (`low`), the tool calls of a turn are folded into one row such as `+ 10 reads, 1 tool`. To see each call, set `session.verbosity` to `high` and `session.grouping` to `none` in the TUI settings file `cli.json` in the opencode config directory.
+- At the third blocked call, the plugin stops the turn. As in senpi, that call fails with `Operation aborted` instead of the block reason. The TUI shows the notice line `◈ ! Loop guard · turn interrupted (read)`. When the session is idle, the plugin sends a recovery message that starts a new turn. The recovery message has no notice line (senpi also hides it), so the new turn starts directly under the interrupted line. Until the interrupted turn ends, every other call of that session, also a call inside a Code Mode script, fails with `Operation aborted` and is not counted, as senpi does not run the rest of a batch after it stops the turn.
+
+The TUI after 10 identical parallel `read` calls in one response (captured with `bun run qa:tui-loop-guard`):
+
+| Reminders (default verbosity) | Blocked calls, errors open (`verbosity: high`) | New turn after the recovery message |
+| --- | --- | --- |
+| <img src="docs/images/loop-guard-reminder.png" alt="The folded row + 10 reads, 1 tool, the interrupted turn footer, and the notice lines Loop guard identical calls x3 (read) and x6 (read)" width="300"> | <img src="docs/images/loop-guard-blocked.png" alt="Ten Read loop.txt rows, the failed ones in red, two of them open with the errors Loop guard blocked repeated call 1 and 2, then the reminder lines and the line Loop guard turn interrupted (read)" width="300"> | <img src="docs/images/loop-guard-recovery.png" alt="The line Loop guard turn interrupted (read) followed directly by the new turn: the reply DONE and the turn footer" width="300"> |
+
+A different call starts the count again. Your next prompt clears the history of the session. Calls inside Code Mode scripts are not counted; the Code Mode `execute` call itself is.
+
+The plugin does not add nested `AGENTS.md` files to `read` results: opencode 2.5.1 already loads the `AGENTS.md` (or `CLAUDE.md`) of the directory of a file that the agent reads, as a separate message.
 
 ## Limitations
 

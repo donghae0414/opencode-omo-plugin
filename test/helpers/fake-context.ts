@@ -24,6 +24,8 @@ type SessionGetInput = Parameters<ServerContext["session"]["get"]>[0]
 type SessionSyntheticInput = Parameters<ServerContext["session"]["synthetic"]>[0]
 type SessionPromptInput = Parameters<ServerContext["session"]["prompt"]>[0]
 type SessionUpdateInput = Parameters<ServerContext["session"]["update"]>[0]
+type SessionInterruptInput = Parameters<ServerContext["session"]["interrupt"]>[0]
+type SessionWaitInput = Parameters<ServerContext["session"]["wait"]>[0]
 type SessionContextInput = Parameters<ServerContext["session"]["context"]>[0]
 export type SessionInfo = Awaited<ReturnType<ServerContext["session"]["get"]>>
 export type SessionMessages = Awaited<ReturnType<ServerContext["session"]["context"]>>
@@ -38,7 +40,7 @@ export type PermissionEvaluation = Parameters<Parameters<ServerContext["permissi
 
 export type FakeServerContext = {
   readonly tool: ServerContext["tool"]
-  readonly session: Pick<ServerContext["session"], "hook" | "get" | "context" | "synthetic" | "prompt" | "update">
+  readonly session: Pick<ServerContext["session"], "hook" | "get" | "context" | "synthetic" | "prompt" | "update" | "interrupt" | "wait">
   readonly storage: ServerContext["storage"]
   readonly event: ServerContext["event"]
   readonly rpc: Pick<ServerContext["rpc"], "register">
@@ -61,6 +63,7 @@ export type FailableOperation =
   | "session.synthetic"
   | "session.prompt"
   | "session.update"
+  | "session.interrupt"
   | "rpc.emit"
 
 export interface FakeClock {
@@ -104,6 +107,8 @@ export interface FakeServerHarness {
   readonly synthetic: SessionSyntheticInput[]
   readonly prompts: SessionPromptInput[]
   readonly updates: SessionUpdateInput[]
+  readonly interrupts: SessionInterruptInput[]
+  readonly waits: SessionWaitInput[]
   readonly rpcDefinitions: Rpc.PortableDefinition[]
   readonly rpcEmits: RecordedRpcEmit[]
   /** Invokes a handler registered with `rpc.register` by its method name. */
@@ -193,6 +198,8 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
   const synthetic: SessionSyntheticInput[] = []
   const prompts: SessionPromptInput[] = []
   const updates: SessionUpdateInput[] = []
+  const interrupts: SessionInterruptInput[] = []
+  const waits: SessionWaitInput[] = []
   const tools = new Map<string, ToolInfo>()
   const commands: CommandDefinition[] = []
   const hooks = new Map<string, Array<(input: never) => Promise<void> | void>>()
@@ -342,6 +349,14 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
         guard("session.update", () => {
           updates.push(input)
         }),
+      interrupt: (input: SessionInterruptInput) =>
+        guard("session.interrupt", () => {
+          interrupts.push(input)
+          return { interrupted: true }
+        }),
+      wait: async (input: SessionWaitInput) => {
+        waits.push(input)
+      },
     },
     storage: {
       get: (key) => guard("storage.get", () => store.get(key)),
@@ -409,6 +424,8 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
     synthetic,
     prompts,
     updates,
+    interrupts,
+    waits,
     rpcDefinitions,
     rpcEmits,
     tools: () => [...tools.values()],

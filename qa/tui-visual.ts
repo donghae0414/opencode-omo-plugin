@@ -6,20 +6,19 @@
 //   QA_TUI_DISABLE=1 bun run qa:tui   removes the plugin's TUI part; exits 1 with "todo block missing" and writes the same
 //                                     files to .omo/evidence/tui/disabled
 //   QA_PLUGIN_SPEC=<spec>             the plugin spec under test (default: this checkout)
-import { Terminal } from "@xterm/xterm"
 import { Database } from "bun:sqlite"
 import { writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { sessionEvent } from "./lib/e2e-events.ts"
 import { QaHost, check, isRecord } from "./lib/e2e-host.ts"
 import { createQaEnv, writeEvidence } from "./lib/qa-env.ts"
-import { shotArgument } from "./lib/screenshot.ts"
 import type { CellRect } from "./lib/screenshot.ts"
+import { Screen, openTui as openScreen, plain, render as renderShots } from "./lib/tui.ts"
+import type { Env } from "./lib/tui.ts"
 
 const COLS = 160
 const ROWS = 48
 const FULL = { left: 0, top: 0, width: COLS, height: ROWS } as const satisfies CellRect
-const SCREEN_CAP_MS = 60_000
 const RUN_CAP_MS = 300_000
 const TODO_PROMPT = 'Use the todo tool once with these ops in order: init three phases - Plan with tasks "Read the brief" and "Sketch the layout"; Build with tasks "Add the goal rows", "Forward the goal in the feed", "Draw the goal block" and "Write the tests"; Ship with tasks "Capture the sidebar" and "Open the PR" - then done "Read the brief", done "Sketch the layout", done "Add the goal rows", start "Forward the goal in the feed". Do not do the tasks and do not change the todos again; reply with one short sentence.'
 const GOAL_OBJECTIVE = "Show the active goal in the sidebar above the todo list"
@@ -46,79 +45,7 @@ const tuiPartLoaded = process.env.QA_TUI_DISABLE !== "1"
 const spec = process.env.QA_PLUGIN_SPEC ?? resolve(import.meta.dir, "..")
 const evidence = resolve(import.meta.dir, "../.omo/evidence/tui", tuiPartLoaded ? "" : "disabled")
 
-type Env = Awaited<ReturnType<typeof createQaEnv>>
 type Phases = Awaited<ReturnType<QaHost["todo"]>>["phases"]
-
-/** The TUI's screen: every chunk of the PTY stream goes into a headless xterm.js terminal, whose cells are read. */
-class Screen {
-  readonly #terminal = new Terminal({ cols: COLS, rows: ROWS, scrollback: 0 })
-  // Mutable recording: the chunks parsed so far, a prefix of which reproduces any screen that was read.
-  readonly #parsed: Uint8Array[] = []
-  readonly #watchers = new Set<() => void>()
-  #bytes = 0
-
-  /** How many bytes of the stream the cells reflect. */
-  get bytes() {
-    return this.#bytes
-  }
-
-  write(chunk: Uint8Array) {
-    const copy = chunk.slice()
-    this.#terminal.write(copy, () => {
-      this.#parsed.push(copy)
-      this.#bytes += copy.length
-      for (const watch of this.#watchers) watch()
-    })
-  }
-
-  /** The first `bytes` bytes of the stream. */
-  stream(bytes: number) {
-    return Buffer.concat(this.#parsed).subarray(0, bytes)
-  }
-
-  /** The cell text of a rectangle, one string per row. The TUI paints every cell, so trailing blanks are dropped here. */
-  text({ left, top, width, height }: CellRect): string[] {
-    const buffer = this.#terminal.buffer.active
-    return Array.from({ length: height }, (_, y) =>
-      buffer.getLine(top + y)?.translateToString(false, left, left + width).trimEnd() ?? "")
-  }
-
-  /** The background of every cell in a row, one comparable number per cell. */
-  backgrounds(y: number): number[] {
-    const line = this.#terminal.buffer.active.getLine(y)
-    return Array.from({ length: COLS }, (_, x) => {
-      const cell = line?.getCell(x)
-      return cell ? cell.getBgColorMode() + cell.getBgColor() : 0
-    })
-  }
-
-  /**
-   * Reads the screen now and after every parsed chunk, and resolves with the latest reading once `done` accepts it.
-   * When the cap passes first it resolves with the latest reading there was, which may be none.
-   */
-  until<T>(read: () => T | undefined, done: (reading: T) => boolean = () => true): Promise<T | undefined> {
-    const { promise, resolve } = Promise.withResolvers<T | undefined>()
-    let latest: T | undefined
-    const settle = () => {
-      clearTimeout(timer)
-      this.#watchers.delete(watch)
-      resolve(latest)
-    }
-    const watch = () => {
-      latest = read() ?? latest
-      if (latest !== undefined && done(latest)) settle()
-    }
-    const timer = setTimeout(settle, SCREEN_CAP_MS)
-    this.#watchers.add(watch)
-    watch()
-    return promise
-  }
-}
-
-/** Cell rows as running text, without box edges and line wrapping. */
-function plain(rows: readonly string[]): string {
-  return rows.join(" ").replaceAll("┃", " ").replace(/\s+/g, " ")
-}
 
 /**
  * The regions of the session screen, found from its cells. The sidebar is a borderless pane with a background of its
@@ -211,43 +138,9 @@ function seedGoal(env: Env, sessionID: string, fields: Readonly<Record<string, u
   }
 }
 
-/** Starts the TUI against the run's server, optionally on one session, and waits for its prompt. */
-async function openTui(env: Env, args: readonly string[] = []) {
-  const screen = new Screen()
-  const terminal = new Bun.Terminal({ cols: COLS, rows: ROWS, data: (_terminal, chunk) => screen.write(chunk) })
-  const tui = env.track(Bun.spawn(["opencode", "--server", env.url, ...args], {
-    cwd: env.work, env: { ...env.env, TERM: "xterm-256color", COLORTERM: "truecolor" }, terminal,
-  }))
-  const type = async (keys: string, shown = keys) => {
-    terminal.write(keys)
-    const echoed = await screen.until(() => plain(screen.text(FULL)).includes(shown) || undefined)
-    check(echoed, `the TUI did not show ${JSON.stringify(shown)}`)
-  }
-  // The row above the prompt box's bottom edge names the agent and the model once the TUI has loaded them.
-  check(await screen.until(() => screen.text(FULL).some((row, y, rows) =>
-    /^\s*╹▀+$/.test(row) && rows[y - 1]?.includes(" · ")) || undefined), "the TUI did not show its prompt")
-  return {
-    screen, terminal, type,
-    async [Symbol.asyncDispose]() {
-      tui.kill()
-      await tui.exited
-      await terminal[Symbol.asyncDispose]()
-    },
-  }
-}
-
-/** Renders the stream up to one asserted screen in a browser and writes a PNG of each rectangle. */
-async function render(env: Env, screen: Screen, view: { bytes: number; screen: readonly string[] }, shots: Record<string, CellRect>) {
-  const stream = join(env.root, `stream-${view.bytes}.ansi`)
-  await Bun.write(stream, screen.stream(view.bytes))
-  const child = env.track(Bun.spawn([
-    process.execPath, join(import.meta.dir, "lib/screenshot.ts"), stream, String(COLS), String(ROWS),
-    ...Object.entries(shots).map(([name, rect]) => shotArgument(join(evidence, `${name}.png`), rect)),
-  ], { env: env.env, stdin: "ignore", stdout: "pipe", stderr: "inherit", timeout: SCREEN_CAP_MS }))
-  const [rendered, code] = await Promise.all([new Response(child.stdout).text(), child.exited])
-  check(code === 0, "the screenshot child failed")
-  check(rendered === `${view.screen.join("\n")}\n`, "the browser rendered another screen than the asserted one")
-}
+const openTui = (env: Env, args: readonly string[] = []) => openScreen(env, { cols: COLS, rows: ROWS }, args)
+const render = (env: Env, screen: Screen, view: { bytes: number; screen: readonly string[] }, shots: Record<string, CellRect>) =>
+  renderShots(env, screen, view, evidence, shots)
 
 /**
  * Types a todo prompt and a `/goal` command into the TUI and captures the screen that shows both results, then moves
