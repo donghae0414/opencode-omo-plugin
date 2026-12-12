@@ -1,5 +1,6 @@
 import { Plugin } from "@opencode/plugin"
 import { READ_ONLY_AST_GREP_TOOL, enabledAstGrepTools, registerAstGrepTools } from "./ast-grep/register.ts"
+import { registerCategoryAgents } from "./category/register.ts"
 import { createCommentChecker } from "./comment-checker/hook.ts"
 import { registerExploreAgent } from "./explore/agent.ts"
 import { createBuiltinGoalDetector } from "./goal/builtin.ts"
@@ -126,6 +127,7 @@ export async function setupPlugin(ctx: PluginContext, options: Options & { reado
   ])
   await registerLibrarianAgent(ctx, lspNames, research)
   await registerGateReviewerAgent(ctx, lspNames)
+  await registerCategoryAgents(ctx, settings.categories)
   await registerBundledSkills(ctx.skill)
   if (settings.ultrawork) {
     await ctx.session.hook("prompt", safeHook(options.warn, createUltraworkMarker(ctx.session)))

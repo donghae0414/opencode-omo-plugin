@@ -1,4 +1,11 @@
 import type { PluginOptions } from "@opencode/plugin"
+import { CATEGORIES } from "./category/definitions.ts"
+
+/** omo.json `categories.<이름>`의 키 중 이 플러그인이 읽는 키이다. */
+export type CategorySettings = {
+  readonly model?: { readonly providerID: string; readonly id: string; readonly variant?: string }
+  readonly promptAppend?: string
+}
 
 export type Settings = {
   readonly lsp: { readonly enabled: boolean; readonly diagnostics: boolean }
@@ -7,6 +14,8 @@ export type Settings = {
   readonly ultrawork: boolean
   /** false이면 todo fan-out 리마인더만 끈다. omo의 `omo-senpi-todo-fanout-reminder-disabled` 플래그와 같다. */
   readonly todoFanoutReminder: boolean
+  /** category 이름별 설정이다. 설정이 없는 category는 키가 없다. */
+  readonly categories: Readonly<Record<string, CategorySettings>>
 }
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -31,8 +40,46 @@ function readUltrawork(detector: unknown, report: (problem: string) => void): bo
   return enabled === undefined || enabled.includes("ultrawork")
 }
 
+const CATEGORY_NAMES = new Set(CATEGORIES.map((category) => category.name))
+const MODEL = /^([^/]+)\/(.+)$/
+
 /**
- * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`, `todo_fanout_reminder`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
+ * omo.json의 `categories`와 같은 모양이다. `model`은 `"<provider>/<model>"`이고 `variant`는 그 모델의 variant이다.
+ * 잘못된 항목은 보고하고 그 category에는 설정이 없는 것으로 한다.
+ */
+function readCategories(value: unknown, report: (problem: string) => void): Record<string, CategorySettings> {
+  if (value === undefined) return {}
+  if (!isRecord(value)) {
+    report('option "categories" must be an object like { "quick": { "model": "openai/gpt-6-luna" } }')
+    return {}
+  }
+  const result: Record<string, CategorySettings> = {}
+  for (const [name, entry] of Object.entries(value)) {
+    if (!CATEGORY_NAMES.has(name)) {
+      report(`option "categories" has an unknown category "${name}"`)
+      continue
+    }
+    const fields = isRecord(entry) ? entry : {}
+    const model = typeof fields.model === "string" ? MODEL.exec(fields.model) : null
+    const variant = typeof fields.variant === "string" ? fields.variant : undefined
+    const promptAppend = typeof fields.prompt_append === "string" ? fields.prompt_append : undefined
+    const valid = isRecord(entry) && (fields.model === undefined || model !== null)
+      && (fields.variant === undefined || (variant !== undefined && model !== null))
+      && (fields.prompt_append === undefined || promptAppend !== undefined)
+    if (!valid) {
+      report(`option "categories.${name}" must be an object like { "model": "<provider>/<model>", "variant": "high", "prompt_append": "..." }`)
+      continue
+    }
+    result[name] = {
+      ...(model ? { model: { providerID: model[1]!, id: model[2]!, ...(variant !== undefined ? { variant } : {}) } } : {}),
+      ...(promptAppend !== undefined ? { promptAppend } : {}),
+    }
+  }
+  return result
+}
+
+/**
+ * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`, `todo_fanout_reminder`, `categories`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
  */
 export function readSettings(options: PluginOptions | undefined, report: (problem: string) => void): Settings {
   const lsp = options?.lsp
@@ -59,5 +106,6 @@ export function readSettings(options: PluginOptions | undefined, report: (proble
     disabledTools: new Set(disabledTools),
     ultrawork: readUltrawork(options?.keyword_detector, report),
     todoFanoutReminder: fanout !== false,
+    categories: readCategories(options?.categories, report),
   }
 }
