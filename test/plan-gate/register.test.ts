@@ -66,15 +66,22 @@ describe("plan gate on subagent spawns", () => {
     expect((await spawn(host, "top", "plan-reviewer")).effect).toBe("allow")
   })
 
-  test("child-session, automation and goal prompts and failed plan writes do not open the gate", async () => {
+  test("child-session, automation and goal prompts do not open the gate", async () => {
     const { host } = await plugin()
     await prompt(host, "child", "ulw-plan please")
     await prompt(host, "top", "ulw-plan please", { metadata: { automation: { id: "auto_1" } } })
     await prompt(host, "top", "ulw-plan please", { metadata: { source: "goal" } })
-    await toolDone(host, "top", "write", { path: ".omo/plans/a.md" }, "error")
+    await toolDone(host, "top", "write", { path: ".omo/plans/a.md" })
     await toolDone(host, "child", "write", { path: ".omo/plans/a.md" })
     expect((await spawn(host, "top", "plan-reviewer")).message).toContain("no such request was made")
     expect((await spawn(host, "child", "plan-reviewer")).message).toContain("no such request was made")
+  })
+
+  test("a failed plan write does not count as a plan artifact", async () => {
+    const { host } = await plugin()
+    await prompt(host, "top", "ulw-plan: add the export command")
+    await toolDone(host, "top", "write", { path: ".omo/plans/a.md" }, "error")
+    expect((await spawn(host, "top", "plan-reviewer")).message).toContain("no plan artifact")
   })
 
   test("a deleted session loses its gate state", async () => {

@@ -156,6 +156,23 @@ describe("storage", () => {
     expect(state.hasInvoked("ulw-execute")).toBe(true)
   })
 
+  test("stateFor sees an update queued before it that has not been written yet", async () => {
+    const host = createFakeServerContext()
+    const write = Promise.withResolvers<void>()
+    const gate = createPlanGateTracker({
+      ...host.context.storage,
+      set: async (key, value) => {
+        await write.promise
+        await host.context.storage.set(key, value)
+      },
+    })
+    const observed = gate.observeToolCall(A, { tool: "write", input: { path: ".omo/plans/a.md" } })
+    const state = gate.stateFor(A)
+    write.resolve()
+    await observed
+    expect((await state).planArtifactReferences()).toEqual([{ path: ".omo/plans/a.md", count: 1, lastTouchedAt: 1 }])
+  })
+
   test("a new tracker on the same storage keeps the state, as after a restart or a plugin reload", async () => {
     const gate = tracker()
     await gate.observeUserPrompt(A, prompt("ulw-plan"))
