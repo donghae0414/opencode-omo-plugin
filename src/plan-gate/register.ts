@@ -7,10 +7,10 @@ import type { Plugin } from "@opencode/plugin"
 import type { SessionPrompt } from "@opencode/plugin/promise/session"
 import type { Warn } from "../hooks.ts"
 import { safeHook } from "../hooks.ts"
-import { evaluateInvocationGuard } from "./guard.ts"
+import { PLAN_GATED_AGENT_NAMES, evaluateInvocationGuard } from "./guard.ts"
 import { createPlanGateTracker } from "./tracker.ts"
 
-type Context = Pick<Plugin.Context, "tool" | "event"> & {
+type Context = Pick<Plugin.Context, "tool" | "event" | "storage"> & {
   readonly session: Pick<Plugin.Context["session"], "hook" | "get">
   readonly permission: Pick<Plugin.Context["permission"], "hook">
 }
@@ -28,23 +28,26 @@ async function isUserPrompt(session: Context["session"], event: SessionPrompt) {
 
 /** plan 게이트를 등록하고 세션별 상태를 돌려준다. ulw-execute는 `stateFor(...).planArtifactReferences()`로 계획을 고른다. */
 export async function registerPlanGate(ctx: Context, warn: Warn) {
-  const tracker = createPlanGateTracker()
+  const tracker = createPlanGateTracker(ctx.storage)
 
   await ctx.session.hook("prompt", safeHook(warn, async (event) => {
     if (!(await isUserPrompt(ctx.session, event))) return
-    tracker.observeUserPrompt(event.sessionID, {
+    await tracker.observeUserPrompt(event.sessionID, {
       text: event.prompt.text,
       skills: (event.prompt.skills ?? []).map((skill) => skill.id),
     })
   }))
-  await ctx.tool.hook("execute.after", (event) => {
-    if (event.status === "completed") tracker.observeToolCall(event.sessionID, { tool: event.tool, input: event.input })
-  })
-  // 이 훅은 safeHook으로 감싸지 않는다. 판정은 순수 함수이고, 거부는 event를 바꿔서만 할 수 있다.
-  await ctx.permission.hook("evaluate", (event) => {
+  await ctx.tool.hook("execute.after", safeHook(warn, async (event) => {
+    if (event.status === "completed") await tracker.observeToolCall(event.sessionID, { tool: event.tool, input: event.input })
+  }))
+  // 이 훅은 safeHook으로 감싸지 않는다. 상태를 읽지 못하면 오류가 권한 확인을 실패시킨다. 그래서 게이트는 닫힌 쪽으로 간다.
+  await ctx.permission.hook("evaluate", async (event) => {
     if (event.action !== SUBAGENT_ACTION || event.effect === "deny") return
-    for (const agent of event.resources) {
-      const verdict = evaluateInvocationGuard(agent, tracker.stateFor(event.sessionID))
+    const gated = event.resources.filter((agent) => PLAN_GATED_AGENT_NAMES.has(agent))
+    if (gated.length === 0) return
+    const state = await tracker.stateFor(event.sessionID)
+    for (const agent of gated) {
+      const verdict = evaluateInvocationGuard(agent, state)
       if (verdict.kind === "allow") continue
       event.effect = "deny"
       event.message = verdict.message
@@ -53,7 +56,7 @@ export async function registerPlanGate(ctx: Context, warn: Warn) {
   })
   const events = ctx.event.subscribe({ types: ["session.deleted"] })
   void (async () => {
-    for await (const event of events) tracker.forget(event.data.sessionID)
+    for await (const event of events) await tracker.forget(event.data.sessionID)
   })().catch(warn)
   return { stateFor: tracker.stateFor }
 }

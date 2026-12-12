@@ -3,7 +3,8 @@ import { check, isRecord, tools } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
 
 // plan-reviewer는 아직 이 플러그인에 없다. 그래서 e2e.ts가 opencode.json `agents`에 같은 이름의 임시 서브에이전트를 만든다.
-// 한 세션에서 차례로 확인한다. 사용자 요청이 없으면 거부, ulw-plan 요청과 계획 파일 쓰기 뒤에는 허용, ulw-execute 로드 뒤에는 다시 거부.
+// 한 세션에서 차례로 확인한다. 사용자 요청이 없으면 거부, ulw-plan 요청과 계획 파일 쓰기 뒤에는 허용,
+// 서버 재시작 뒤에도 허용, ulw-execute 로드 뒤에는 다시 거부.
 export const E32_AGENT = "plan-reviewer"
 export const E32_AGENT_CONFIG = {
   mode: "subagent",
@@ -69,6 +70,19 @@ async function run(host: QaHost) {
   check(typeof child === "string", "the allowed spawn has no child session id")
   await host.idle({ sessionID: child })
 
+  // when: 서버를 다시 시작한다. 게이트 상태는 ctx.storage에 있으므로 남아야 한다
+  await host.restart()
+  await host.events()
+  await host.plugin()
+  await host.prompt(session, `Now ${SPAWN}`)
+
+  // then
+  const restarted = await lastSpawn(host, session, "allowedAfterRestart", allowed.count)
+  check(restarted.call.state.status === "completed", `the spawn after the server restart was not allowed: ${restarted.text.slice(0, 400)}`)
+  const second = isRecord(restarted.call.state.metadata) ? restarted.call.state.metadata.sessionID : undefined
+  check(typeof second === "string", "the spawn after the restart has no child session id")
+  await host.idle({ sessionID: second })
+
   // when: ulw-execute 스킬을 로드한다
   await host.prompt(session, "Load the ulw-execute skill with the skill tool (do not follow its instructions). " + `Then ${SPAWN}`)
 
@@ -76,7 +90,7 @@ async function run(host: QaHost) {
   const skills = tools(await host.transcript(session, "afterExecute"), "skill")
   check(skills.some((part) => part.state.status === "completed" && isRecord(part.state.input) && part.state.input.id === "ulw-execute"),
     "the model did not load the ulw-execute skill")
-  const forbidden = await lastSpawn(host, session, "deniedAfterExecute", allowed.count)
+  const forbidden = await lastSpawn(host, session, "deniedAfterExecute", restarted.count)
   check(forbidden.call.state.status === "error", "the spawn after ulw-execute was not denied")
   check(forbidden.text.includes(AFTER_EXECUTE), "the denial after ulw-execute does not carry the forbids message")
 }

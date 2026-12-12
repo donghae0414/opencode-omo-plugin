@@ -6,6 +6,7 @@
 // 수정: senpi `tool_result` 이벤트 대신 opencode 도구 `execute.after` 훅의 결과를 받는다. senpi `apply_patch`의 `input`은
 // opencode `patch`의 `patchText`이다. 스킬 로드는 SKILL.md 읽기 외에 opencode `skill` 도구(`id`)도 센다.
 // senpi `/skill:<이름>`과 펼친 `<skill name="...">` 블록은 opencode 프롬프트의 스킬 첨부(`prompt.skills`)이다.
+// senpi는 상태를 메모리에 두고 기록 재생과 reload handoff로 되살린다. 이 플러그인은 `ctx.storage`에 둔다.
 //
 // 세 관찰 경로는 신뢰 수준이 달라서 따로 둔다.
 // - invoked: 스킬 로드와 사용자 스킬 첨부이다. 금지 조건(ulw-execute)에만 쓴다. 필요 조건에는 쓰지 않는다.
@@ -15,15 +16,20 @@
 // - plan artifact: 성공한 read, write, edit 호출의 경로가 `.omo/plans/*.md`(어느 루트이든)이거나, patch 본문이 그 경로를
 //   건드린 것이다. 경로별로 횟수와 순번을 센다. 역슬래시는 슬래시로 바꾸고, 루트가 다른 경로는 따로 센다.
 
+import type { Plugin } from "@opencode/plugin"
 import type { PlanArtifactReference, SkillInvocationState } from "./guard.ts"
 
-type PlanTouch = { count: number; lastTouchedAt: number }
+type Storage = Pick<Plugin.Context["storage"], "get" | "set" | "remove">
 
+/** `plan-gate:<sessionID>` 키의 값이다. `sequence`는 세션의 마지막 계획 파일 접촉 순번이다. */
 type SessionRecord = {
-  readonly invoked: Set<string>
-  readonly requested: Set<string>
-  readonly planTouches: Map<string, PlanTouch>
+  invoked: string[]
+  requested: string[]
+  planTouches: PlanArtifactReference[]
+  sequence: number
 }
+
+const KEY_PREFIX = "plan-gate:"
 
 /** 사용자 프롬프트에서 tracker가 보는 부분이다. `skills`는 사용자가 첨부한 스킬의 id이다. */
 export type UserPrompt = {
@@ -95,57 +101,100 @@ function skillLoaded(call: ToolCall): string | undefined {
 
 export type PlanGateTracker = ReturnType<typeof createPlanGateTracker>
 
-/** 세션별 plan 게이트 상태이다. 관찰 함수는 이미 걸러진 입력만 받는다. 어떤 입력을 넣을지는 훅 등록 쪽이 정한다. */
-export function createPlanGateTracker() {
-  const sessions = new Map<string, SessionRecord>()
-  let planTouchSequence = 0
+const strings = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [])
 
-  const record = (sessionID: string) => {
-    let existing = sessions.get(sessionID)
-    if (!existing) {
-      existing = { invoked: new Set(), requested: new Set(), planTouches: new Map() }
-      sessions.set(sessionID, existing)
-    }
-    return existing
+function isTouch(value: unknown): value is PlanArtifactReference {
+  return isRecord(value) && typeof value["path"] === "string" && typeof value["count"] === "number" &&
+    typeof value["lastTouchedAt"] === "number"
+}
+
+/** 저장한 값을 읽는다. 값이 없거나 모양이 다르면 빈 기록이다. 그래서 게이트는 닫힌 쪽으로 간다. */
+function decodeRecord(value: unknown): SessionRecord {
+  if (!isRecord(value)) return { invoked: [], requested: [], planTouches: [], sequence: 0 }
+  const planTouches = Array.isArray(value["planTouches"]) ? value["planTouches"].filter(isTouch) : []
+  const sequence = typeof value["sequence"] === "number" ? value["sequence"] : 0
+  return { invoked: strings(value["invoked"]), requested: strings(value["requested"]), planTouches, sequence }
+}
+
+const addTo = (list: string[], items: readonly string[]) => {
+  const added = items.filter((item) => !list.includes(item))
+  list.push(...added)
+  return added.length > 0
+}
+
+function requestedSkills(text: string): string[] {
+  const visible = stripInjectedBlocks(text)
+  const skills = Object.entries(USER_REQUEST_PATTERNS).flatMap(([skill, pattern]) => (pattern.test(visible) ? [skill] : []))
+  if (OWN_WORDS_PLAN_REQUEST_PATTERNS.some((pattern) => pattern.test(visible))) skills.push("ulw-plan")
+  return skills
+}
+
+/**
+ * 세션별 plan 게이트 상태이다. 관찰 함수는 이미 걸러진 입력만 받는다. 어떤 입력을 넣을지는 훅 등록 쪽이 정한다.
+ * 상태는 `ctx.storage`의 `plan-gate:<sessionID>` 키에 둔다(오너 결정). 그래서 서버 재시작, 플러그인 다시 로드, 압축 뒤에도 남는다.
+ * 한 세션의 읽기와 읽고-고치고-쓰기는 세션별 대기열에서 차례로 실행한다. 그래서 동시에 들어온 도구 결과도 빠지지 않고,
+ * 판정은 먼저 들어온 기록을 모두 본다.
+ */
+export function createPlanGateTracker(storage: Storage) {
+  const tails = new Map<string, Promise<void>>()
+  const key = (sessionID: string) => KEY_PREFIX + sessionID
+
+  const serial = <T>(sessionID: string, fn: () => Promise<T>) => {
+    const run = (tails.get(sessionID) ?? Promise.resolve()).then(fn)
+    // tail은 다음 작업의 순서만 정한다. 이 작업의 실패는 `run`이 호출한 쪽에 전한다.
+    const tail = run.then(() => {}, () => {})
+    tails.set(sessionID, tail)
+    void tail.then(() => {
+      if (tails.get(sessionID) === tail) tails.delete(sessionID)
+    })
+    return run
   }
+  const read = async (sessionID: string) => decodeRecord(await storage.get(key(sessionID)))
+  const update = (sessionID: string, change: (record: SessionRecord) => boolean) =>
+    serial(sessionID, async () => {
+      const record = await read(sessionID)
+      if (change(record)) await storage.set(key(sessionID), record)
+    })
 
   return {
-    observeToolCall(sessionID: string, call: ToolCall) {
+    async observeToolCall(sessionID: string, call: ToolCall) {
       const skill = skillLoaded(call)
-      if (skill) record(sessionID).invoked.add(skill)
-      for (const path of planArtifactPathsTouched(call)) {
-        planTouchSequence += 1
-        const touches = record(sessionID).planTouches
-        touches.set(path, { count: (touches.get(path)?.count ?? 0) + 1, lastTouchedAt: planTouchSequence })
-      }
+      const paths = planArtifactPathsTouched(call)
+      if (!skill && paths.length === 0) return
+      await update(sessionID, (record) => {
+        const invoked = skill ? addTo(record.invoked, [skill]) : false
+        for (const path of paths) {
+          record.sequence += 1
+          const touch = record.planTouches.find((item) => item.path === path)
+          if (touch) Object.assign(touch, { count: touch.count + 1, lastTouchedAt: record.sequence })
+          else record.planTouches.push({ path, count: 1, lastTouchedAt: record.sequence })
+        }
+        return invoked || paths.length > 0
+      })
     },
 
-    observeUserPrompt(sessionID: string, prompt: UserPrompt) {
+    async observeUserPrompt(sessionID: string, prompt: UserPrompt) {
       // 사용자가 스킬을 직접 골랐다. 그래서 호출(금지 조건)이면서 요청(필요 조건)이다.
-      for (const skill of prompt.skills) {
-        record(sessionID).invoked.add(skill)
-        record(sessionID).requested.add(skill)
-      }
-      const visible = stripInjectedBlocks(prompt.text)
-      for (const [skill, pattern] of Object.entries(USER_REQUEST_PATTERNS)) {
-        if (pattern.test(visible)) record(sessionID).requested.add(skill)
-      }
-      if (OWN_WORDS_PLAN_REQUEST_PATTERNS.some((pattern) => pattern.test(visible))) record(sessionID).requested.add("ulw-plan")
+      const requested = [...prompt.skills, ...requestedSkills(prompt.text)]
+      if (requested.length === 0) return
+      await update(sessionID, (record) => {
+        const invoked = addTo(record.invoked, prompt.skills)
+        return addTo(record.requested, requested) || invoked
+      })
     },
 
     forget(sessionID: string) {
-      sessions.delete(sessionID)
+      return serial(sessionID, () => storage.remove(key(sessionID)))
     },
 
-    stateFor(sessionID: string): SkillInvocationState {
+    async stateFor(sessionID: string): Promise<SkillInvocationState> {
+      const record = await serial(sessionID, () => read(sessionID))
+      const references = record.planTouches.toSorted((a, b) => b.count - a.count || b.lastTouchedAt - a.lastTouchedAt)
       return {
-        hasInvoked: (skill) => sessions.get(sessionID)?.invoked.has(skill) ?? false,
-        hasUserRequested: (skill) => sessions.get(sessionID)?.requested.has(skill) ?? false,
-        hasPlanArtifact: () => (sessions.get(sessionID)?.planTouches.size ?? 0) > 0,
-        planArtifactReferences: (): readonly PlanArtifactReference[] =>
-          [...(sessions.get(sessionID)?.planTouches ?? [])]
-            .map(([path, touch]) => ({ path, count: touch.count, lastTouchedAt: touch.lastTouchedAt }))
-            .sort((a, b) => b.count - a.count || b.lastTouchedAt - a.lastTouchedAt),
+        hasInvoked: (skill) => record.invoked.includes(skill),
+        hasUserRequested: (skill) => record.requested.includes(skill),
+        hasPlanArtifact: () => references.length > 0,
+        planArtifactReferences: () => references,
       }
     },
   }
