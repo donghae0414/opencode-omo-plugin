@@ -1,10 +1,17 @@
 import type { PluginOptions } from "@opencode/plugin"
 import { CATEGORIES } from "./category/definitions.ts"
 
-/** omo.json `categories.<이름>`의 키 중 이 플러그인이 읽는 키이다. */
+/**
+ * omo.json `categories.<이름>`의 키 중 이 플러그인이 읽는 키이다. opencode 에이전트 설정에 바로 대응하는 키만 읽는다.
+ * `temperature`, `reasoningEffort`, `fallback_models` 같은 키는 opencode 에이전트에 대응하는 필드가 없다.
+ */
 export type CategorySettings = {
   readonly model?: { readonly providerID: string; readonly id: string; readonly variant?: string }
   readonly promptAppend?: string
+  readonly disable?: boolean
+  readonly description?: string
+  /** 도구(권한 동작) 이름별 허용(true) 또는 거부(false)이다. */
+  readonly tools?: Readonly<Record<string, boolean>>
 }
 
 export type Settings = {
@@ -41,11 +48,14 @@ function readUltrawork(detector: unknown, report: (problem: string) => void): bo
 }
 
 const CATEGORY_NAMES = new Set(CATEGORIES.map((category) => category.name))
+const CATEGORY_KEYS = new Set(["model", "variant", "prompt_append", "disable", "description", "tools"])
 const MODEL = /^([^/]+)\/(.+)$/
+const isToolMap = (value: unknown): value is Record<string, boolean> =>
+  isRecord(value) && Object.values(value).every((item) => typeof item === "boolean")
 
 /**
  * omo.json의 `categories`와 같은 모양이다. `model`은 `"<provider>/<model>"`이고 `variant`는 그 모델의 variant이다.
- * 잘못된 항목은 보고하고 그 category에는 설정이 없는 것으로 한다.
+ * 잘못된 항목은 보고하고 그 category에는 설정이 없는 것으로 한다. 읽지 않는 키는 보고하고 무시한다.
  */
 function readCategories(value: unknown, report: (problem: string) => void): Record<string, CategorySettings> {
   if (value === undefined) return {}
@@ -61,18 +71,27 @@ function readCategories(value: unknown, report: (problem: string) => void): Reco
     }
     const fields = isRecord(entry) ? entry : {}
     const model = typeof fields.model === "string" ? MODEL.exec(fields.model) : null
-    const variant = typeof fields.variant === "string" ? fields.variant : undefined
-    const promptAppend = typeof fields.prompt_append === "string" ? fields.prompt_append : undefined
+    const optional = (key: string, type: "string" | "boolean") => fields[key] === undefined || typeof fields[key] === type
     const valid = isRecord(entry) && (fields.model === undefined || model !== null)
-      && (fields.variant === undefined || (variant !== undefined && model !== null))
-      && (fields.prompt_append === undefined || promptAppend !== undefined)
+      && optional("variant", "string") && (fields.variant === undefined || model !== null)
+      && optional("prompt_append", "string") && optional("description", "string") && optional("disable", "boolean")
+      && (fields.tools === undefined || isToolMap(fields.tools))
     if (!valid) {
-      report(`option "categories.${name}" must be an object like { "model": "<provider>/<model>", "variant": "high", "prompt_append": "..." }`)
+      report(`option "categories.${name}" must be an object like { "model": "<provider>/<model>", "variant": "high", "prompt_append": "...", "disable": false, "description": "...", "tools": { "shell": false } }`)
       continue
+    }
+    for (const key of Object.keys(fields).filter((key) => !CATEGORY_KEYS.has(key))) {
+      report(`option "categories.${name}.${key}" is not supported and is ignored`)
+    }
+    const { variant, prompt_append: promptAppend, disable, description, tools } = fields as {
+      variant?: string; prompt_append?: string; disable?: boolean; description?: string; tools?: Record<string, boolean>
     }
     result[name] = {
       ...(model ? { model: { providerID: model[1]!, id: model[2]!, ...(variant !== undefined ? { variant } : {}) } } : {}),
       ...(promptAppend !== undefined ? { promptAppend } : {}),
+      ...(disable !== undefined ? { disable } : {}),
+      ...(description !== undefined ? { description } : {}),
+      ...(tools !== undefined ? { tools } : {}),
     }
   }
   return result

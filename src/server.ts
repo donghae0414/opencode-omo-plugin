@@ -126,8 +126,8 @@ export async function setupPlugin(ctx: PluginContext, options: Options & { reado
     ...(research ? [REMOTE_RESEARCH] : []),
   ])
   await registerLibrarianAgent(ctx, lspNames, research)
-  await registerGateReviewerAgent(ctx, lspNames)
-  await registerCategoryAgents(ctx, settings.categories)
+  await registerGateReviewerAgent(ctx, lspNames, settings.categories)
+  await registerCategoryAgents(ctx, settings.categories, options.warn)
   await registerBundledSkills(ctx.skill)
   if (settings.ultrawork) {
     await ctx.session.hook("prompt", safeHook(options.warn, createUltraworkMarker(ctx.session)))
