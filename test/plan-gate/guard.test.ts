@@ -45,7 +45,7 @@ describe("evaluateInvocationGuard", () => {
     for (const agent of ["plan-consultant", "plan-reviewer"]) {
       const message = denial(agent, stateOf({}))
       expect(message).toContain(`Agent "${agent}" is plan-gated: it is available only after the user explicitly requests the ulw-plan workflow`)
-      expect(message).toContain("/skill:ulw-plan")
+      expect(message).toContain("by attaching the ulw-plan skill to their prompt (/skills) or by asking for a plan in their own words.")
     }
   })
 
@@ -65,7 +65,7 @@ describe("evaluateInvocationGuard", () => {
   test("ulw-execute denies even an otherwise open gate and does not advertise an unlock", () => {
     const message = denial("plan-reviewer", stateOf({ requested: ["ulw-plan"], artifact: true, invoked: ["ulw-execute"] }))
     expect(message).toContain("the ulw-execute skill was already invoked in this session")
-    expect(message).not.toContain("/skill:ulw-plan")
+    expect(message).not.toContain("attaching the ulw-plan skill")
   })
 
   test("the ulw-execute denial wins over a missing request", () => {

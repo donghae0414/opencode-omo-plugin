@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-SUL-1.0
 // 이 파일은 이 패키지의 MIT 파일과 다르게 Sustainable Use License 1.0을 따른다.
 // LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
-// 출처: code-yeongyu/oh-my-openagent 커밋 428ec99350의 packages/senpi-task/src/agents/invocation-guard.ts를 옮겼다. 조건 표, 판정, 거부 메시지는 원문 그대로이다.
+// 출처: code-yeongyu/oh-my-openagent 커밋 428ec99350의 packages/senpi-task/src/agents/invocation-guard.ts를 옮겼다. 조건 표와 판정은 원문 그대로이다.
+// 수정: 거부 메시지의 `running /skill:<이름>`은 opencode에서 사용자가 하는 방법(`attaching the <이름> skill to their prompt (/skills)`)으로 바꾸었다(오너 결정). 나머지 메시지는 원문 그대로이다.
 // plan 게이트 에이전트(plan-consultant, plan-reviewer)는 실행을 시작하기 전의 계획 검토에만 쓴다. 게이트는 엄격하다.
 // 사용자가 ulw-plan 워크플로를 직접 요청해야 하고(모델이 SKILL.md를 읽은 것은 증거가 아님), 계획 파일을 건드려야 하고,
 // 이미 실행(ulw-execute)을 시작한 세션이면 안 된다. 이 모듈은 조건 표와 순수 판정만 가진다. 세션 상태는 tracker가 준다.
@@ -81,7 +82,7 @@ export function evaluateInvocationGuard(agentName: string, state: SkillInvocatio
         `Agent "${agentName}" is plan-gated: it is available only after the user explicitly requests the ${names} ` +
         `workflow in this session, and no such request was made. Do not attempt to unlock this gate yourself - retrying ` +
         `this spawn will keep failing. Continue without plan review (self-review instead), or ask the user to start the ` +
-        `workflow themselves by running /skill:${names} or by asking for a plan in their own words.`,
+        `workflow themselves by attaching the ${names} skill to their prompt (/skills) or by asking for a plan in their own words.`,
     }
   }
 

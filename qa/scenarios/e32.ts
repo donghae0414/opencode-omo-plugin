@@ -57,6 +57,7 @@ async function run(host: QaHost) {
   const denied = await lastSpawn(host, session, "deniedWithoutRequest", 0)
   check(denied.call.state.status === "error", "the spawn without a user request was not denied")
   check(denied.text.includes(NO_REQUEST), "the denial without a user request does not carry the guard message")
+  check(denied.text.includes("by attaching the ulw-plan skill to their prompt (/skills)"), "the denial does not name the opencode skill attachment")
 
   // when: 사용자가 ulw-plan을 요청하고 모델이 계획 파일을 쓴다
   // senpi와 같이 셸 출력 리다이렉션은 계획 파일 접촉으로 세지 않는다. 그래서 write 도구를 쓰도록 지시한다.
