@@ -16,6 +16,22 @@ type Context = Pick<Plugin.Context, "tool" | "event" | "storage"> & {
 }
 
 const SUBAGENT_ACTION = "subagent"
+const SESSION_NOT_FOUND = "SessionNotFoundError"
+
+/**
+ * 세션이 지워졌으면 true이다. opencode `session.get`은 없는 세션에 `_tag`가 `SessionNotFoundError`인 오류를 낸다.
+ * 다른 오류는 warn으로 보내고 false를 돌려준다. 그래서 살아 있는 세션의 상태는 지우지 않는다.
+ */
+async function isSessionGone(session: Context["session"], sessionID: string, warn: Warn) {
+  try {
+    await session.get({ sessionID })
+    return false
+  } catch (error) { // no-excuse-ok: catch -- a missing session is the expected answer, other errors go to warn
+    if (error instanceof Error && "_tag" in error && error._tag === SESSION_NOT_FOUND) return true
+    await warn(error)
+    return false
+  }
+}
 
 /**
  * 사용자가 친 프롬프트이면 true이다. 자식 세션의 프롬프트는 부모가 쓴 텍스트이다. automation 프롬프트는 모델이 만든 automation도
@@ -26,7 +42,10 @@ async function isUserPrompt(session: Context["session"], event: SessionPrompt) {
   return (await session.get({ sessionID: event.sessionID })).parentID === undefined
 }
 
-/** plan 게이트를 등록하고 세션별 상태를 돌려준다. ulw-execute는 `stateFor(...).planArtifactReferences()`로 계획을 고른다. */
+/**
+ * plan 게이트를 등록하고 세션별 상태를 돌려준다. ulw-execute는 `stateFor(...).planArtifactReferences()`로 계획을 고른다.
+ * `swept`는 시작할 때 하는 키 정리가 끝나면 풀린다.
+ */
 export async function registerPlanGate(ctx: Context, warn: Warn) {
   const tracker = createPlanGateTracker(ctx.storage)
 
@@ -55,8 +74,10 @@ export async function registerPlanGate(ctx: Context, warn: Warn) {
     }
   })
   const events = ctx.event.subscribe({ types: ["session.deleted"] })
-  void (async () => {
-    for await (const event of events) await tracker.forget(event.data.sessionID)
-  })().catch(warn)
-  return { stateFor: tracker.stateFor }
+  // 이벤트마다 오류를 따로 받는다. 그래서 키 하나를 지우지 못해도 다음 세션의 키는 지운다.
+  const forget = safeHook(warn, (sessionID: string) => tracker.forget(sessionID))
+  void safeHook(warn, async () => { for await (const event of events) await forget(event.data.sessionID) })()
+  // 서버가 꺼져 있을 때 지운 세션의 키는 시작할 때 지운다. 플러그인 설정을 기다리게 하지 않는다.
+  const swept = safeHook(warn, () => tracker.sweep((sessionID) => isSessionGone(ctx.session, sessionID, warn)))()
+  return { stateFor: tracker.stateFor, swept }
 }

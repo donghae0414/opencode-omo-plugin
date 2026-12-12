@@ -129,6 +129,15 @@ describe("sessions", () => {
     expect((await gate.stateFor(A)).hasUserRequested("ulw-plan")).toBe(false)
     expect((await gate.stateFor(A)).planArtifactReferences()).toEqual([])
   })
+
+  test("a tool result queued after forget does not recreate the key", async () => {
+    const gate = tracker()
+    await gate.observeToolCall(A, { tool: "write", input: { path: ".omo/plans/a.md" } })
+    const forgotten = gate.forget(A)
+    const late = gate.observeToolCall(A, { tool: "write", input: { path: ".omo/plans/b.md" } })
+    await Promise.all([forgotten, late])
+    expect(gate.host.store.has("plan-gate:ses_a")).toBe(false)
+  })
 })
 
 describe("storage", () => {

@@ -19,7 +19,7 @@
 import type { Plugin } from "@opencode/plugin"
 import type { PlanArtifactReference, SkillInvocationState } from "./guard.ts"
 
-type Storage = Pick<Plugin.Context["storage"], "get" | "set" | "remove">
+type Storage = Pick<Plugin.Context["storage"], "get" | "set" | "remove" | "scan">
 
 /** `plan-gate:<sessionID>` 키의 값이다. `sequence`는 세션의 마지막 계획 파일 접촉 순번이다. */
 type SessionRecord = {
@@ -134,9 +134,11 @@ function requestedSkills(text: string): string[] {
  * 상태는 `ctx.storage`의 `plan-gate:<sessionID>` 키에 둔다(오너 결정). 그래서 서버 재시작, 플러그인 다시 로드, 압축 뒤에도 남는다.
  * 한 세션의 읽기와 읽고-고치고-쓰기는 세션별 대기열에서 차례로 실행한다. 그래서 동시에 들어온 도구 결과도 빠지지 않고,
  * 판정은 먼저 들어온 기록을 모두 본다.
+ * 지운 세션은 메모리 집합 `forgotten`에 둔다. 삭제 전에 시작한 도구의 결과가 삭제 뒤에 와도 키를 다시 만들지 않는다.
  */
 export function createPlanGateTracker(storage: Storage) {
   const tails = new Map<string, Promise<void>>()
+  const forgotten = new Set<string>()
   const key = (sessionID: string) => KEY_PREFIX + sessionID
 
   const serial = <T>(sessionID: string, fn: () => Promise<T>) => {
@@ -152,9 +154,14 @@ export function createPlanGateTracker(storage: Storage) {
   const read = async (sessionID: string) => decodeRecord(await storage.get(key(sessionID)))
   const update = (sessionID: string, change: (record: SessionRecord) => boolean) =>
     serial(sessionID, async () => {
+      if (forgotten.has(sessionID)) return
       const record = await read(sessionID)
       if (change(record)) await storage.set(key(sessionID), record)
     })
+  const forget = (sessionID: string) => {
+    forgotten.add(sessionID)
+    return serial(sessionID, () => storage.remove(key(sessionID)))
+  }
 
   return {
     async observeToolCall(sessionID: string, call: ToolCall) {
@@ -183,8 +190,22 @@ export function createPlanGateTracker(storage: Storage) {
       })
     },
 
-    forget(sessionID: string) {
-      return serial(sessionID, () => storage.remove(key(sessionID)))
+    forget,
+
+    /**
+     * 서버가 꺼져 있을 때 지운 세션의 키를 지운다. `isGone`이 true인 세션만 지운다.
+     * `isGone`은 오류를 내지 않아야 한다. 세션을 확인하지 못하면 false를 돌려주고 키를 둔다.
+     */
+    async sweep(isGone: (sessionID: string) => Promise<boolean>) {
+      for (let after: string | undefined;;) {
+        const page = await storage.scan({ prefix: KEY_PREFIX, after })
+        for (const entry of page.entries) {
+          const sessionID = entry.key.slice(KEY_PREFIX.length)
+          if (await isGone(sessionID)) await forget(sessionID)
+        }
+        if (page.next === undefined) break
+        after = page.next
+      }
     },
 
     async stateFor(sessionID: string): Promise<SkillInvocationState> {

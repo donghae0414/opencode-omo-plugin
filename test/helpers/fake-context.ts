@@ -330,7 +330,8 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
       get: (input: SessionGetInput) =>
         guard("session.get", () => {
           const session = sessions.get(input.sessionID)
-          if (!session) throw new Error(`fake session not found: ${input.sessionID}`)
+          // opencode도 없는 세션에 `_tag`가 `SessionNotFoundError`인 오류를 낸다.
+          if (!session) throw Object.assign(new Error(`fake session not found: ${input.sessionID}`), { _tag: "SessionNotFoundError" })
           return session
         }),
       context: (input: SessionContextInput) =>

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { ToolHooks } from "@opencode/plugin/promise/tool"
 import { currentBoot } from "../../src/goal/store"
+import { registerPlanGate } from "../../src/plan-gate/register"
 import { setupPlugin } from "../../src/server"
 import { createFakeServerContext } from "../helpers/fake-context"
 import type { PermissionEvaluation, SessionHookInput, SessionInfo } from "../helpers/fake-context"
@@ -85,5 +86,39 @@ describe("plan gate on subagent spawns", () => {
     expect(host.store.has("plan-gate:top")).toBe(false)
     expect((await planGate.stateFor("top")).hasUserRequested("ulw-plan")).toBe(false)
     expect((await planGate.stateFor("top")).hasPlanArtifact()).toBe(false)
+  })
+})
+
+describe("plan gate key cleanup", () => {
+  const deleted = (sessionID: string) => ({ type: "session.deleted", data: { sessionID } }) as never
+
+  test("a failed key removal does not stop the removal for the next deleted session", async () => {
+    const host = createFakeServerContext()
+    const warnings: unknown[] = []
+    const planGate = await registerPlanGate(host.context, (error) => void warnings.push(error))
+    await planGate.swept
+    host.store.set("plan-gate:a", { requested: ["ulw-plan"] })
+    host.store.set("plan-gate:b", { requested: ["ulw-plan"] })
+    host.failNext("storage.remove")
+    await host.deliver(deleted("a"))
+    await host.deliver(deleted("b"))
+    expect(host.store.has("plan-gate:a")).toBe(true)
+    expect(host.store.has("plan-gate:b")).toBe(false)
+    expect(warnings).toEqual([new Error("injected failure: storage.remove")])
+  })
+
+  test("startup removes the keys of sessions deleted while the server was down and keeps the rest", async () => {
+    const host = createFakeServerContext()
+    host.setSession("flaky", { id: "flaky" } as SessionInfo)
+    host.setSession("live", { id: "live" } as SessionInfo)
+    for (const id of ["flaky", "gone", "live"]) host.store.set(`plan-gate:${id}`, { requested: ["ulw-plan"] })
+    host.store.set("goal:gone", {})
+    // 키는 이름 순서로 본다. 그래서 첫 `session.get`은 flaky의 것이다.
+    host.failNext("session.get", new Error("database busy"))
+    const warnings: unknown[] = []
+    const planGate = await registerPlanGate(host.context, (error) => void warnings.push(error))
+    await planGate.swept
+    expect([...host.store.keys()].sort()).toEqual(["goal:gone", "plan-gate:flaky", "plan-gate:live"])
+    expect(warnings).toEqual([new Error("database busy")])
   })
 })
