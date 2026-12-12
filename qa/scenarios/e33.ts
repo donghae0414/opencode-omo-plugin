@@ -2,6 +2,7 @@ import { check, isRecord, tools } from "../lib/e2e-host.ts"
 import type { ProbedRequest, QaHost } from "../lib/e2e-host.ts"
 import { CATEGORIES } from "../../src/category/definitions.ts"
 import { categoryDescription } from "../../src/category/register.ts"
+import { GATE_REVIEWER_VARIANT } from "../../src/gate-reviewer/agent.ts"
 import { readSettings } from "../../src/options.ts"
 
 export const E33_APPEND = "QA category append: end your reply with the word ROUTED."
@@ -14,7 +15,8 @@ export const E33_OPTIONS = {
     ultrabrain: { disable: true },
     writing: { tools: { shell: false } },
     // gate-reviewer는 senpi처럼 deep, unspecified-high 순서로 본다. deep에는 모델이 없으므로 이 모델을 쓴다.
-    "unspecified-high": { model: "openai/gpt-6-luna-fast" },
+    // variant는 category의 `low`가 아니라 gate-reviewer의 `high`이다.
+    "unspecified-high": { model: "openai/gpt-6-luna-fast", variant: "low" },
   },
 }
 export const E33_AGENTS = { artistry: { model: "openai/gpt-6-sol" } }
@@ -67,6 +69,7 @@ export async function e33(host: QaHost) {
   const reviewer = await host.agent("gate-reviewer", "gateReviewerAgent")
   check(reviewer.model?.providerID === "openai" && reviewer.model.id === "gpt-6-luna-fast",
     "gate-reviewer did not take the unspecified-high model")
+  check(reviewer.model.variant === GATE_REVIEWER_VARIANT, "gate-reviewer did not run at its own variant high")
   const writingAgent = await host.agent("writing", "writingAgent")
   check(writingAgent.permissions.some((rule) => rule.action === "shell" && rule.effect === "deny"),
     "categories.writing.tools did not add a shell deny rule")

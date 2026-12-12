@@ -146,7 +146,7 @@ describe("category prompt append", () => {
 })
 
 describe("gate-reviewer model", () => {
-  test("take the model of the first enabled category with a model among deep and unspecified-high", async () => {
+  test("take the model of the first enabled category with a model among deep and unspecified-high, at variant high", async () => {
     // given
     const categories = (options: Record<string, unknown>) => readSettings({ categories: options }, () => {}).categories
     const model = async (options: Record<string, unknown>) => {
@@ -157,12 +157,12 @@ describe("gate-reviewer model", () => {
 
     // when
     const skipped = await model({ deep: { model: "openai/gpt-6-sol", disable: true }, "unspecified-high": { model: "openai/gpt-6-luna" } })
-    const first = await model({ deep: { model: "openai/gpt-6-sol" }, "unspecified-high": { model: "openai/gpt-6-luna" } })
+    const first = await model({ deep: { model: "openai/gpt-6-sol", variant: "low" }, "unspecified-high": { model: "openai/gpt-6-luna" } })
     const none = await model({ quick: { model: "openai/gpt-6-luna-fast" } })
 
     // then
-    expect(skipped).toEqual({ providerID: "openai", id: "gpt-6-luna" } as never)
-    expect(first).toEqual({ providerID: "openai", id: "gpt-6-sol" } as never)
+    expect(skipped).toEqual({ providerID: "openai", id: "gpt-6-luna", variant: "high" } as never)
+    expect(first).toEqual({ providerID: "openai", id: "gpt-6-sol", variant: "high" } as never)
     expect(none).toBeUndefined()
   })
 })
