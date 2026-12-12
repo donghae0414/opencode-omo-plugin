@@ -16,10 +16,12 @@ type Context = Pick<Plugin.Context, "tool" | "event" | "storage"> & {
 }
 
 const SUBAGENT_ACTION = "subagent"
-const SESSION_NOT_FOUND = "SessionNotFoundError"
+// opencode core `packages/core/src/session/error.ts`의 `NotFoundError` 태그이다. `SessionNotFoundError`는 HTTP 응답에만 쓰는
+// protocol 오류이다. 플러그인의 `session.get`은 core `Session.get`을 바로 부르므로 core 오류를 그대로 받는다.
+const SESSION_NOT_FOUND = "Session.NotFoundError"
 
 /**
- * 세션이 지워졌으면 true이다. opencode `session.get`은 없는 세션에 `_tag`가 `SessionNotFoundError`인 오류를 낸다.
+ * 세션이 지워졌으면 true이다. opencode `session.get`은 없는 세션에 `_tag`가 `Session.NotFoundError`인 오류를 낸다.
  * 다른 오류는 warn으로 보내고 false를 돌려준다. 그래서 살아 있는 세션의 상태는 지우지 않는다.
  */
 async function isSessionGone(session: Context["session"], sessionID: string, warn: Warn) {
