@@ -304,3 +304,21 @@ oh-my-openagent 커밋 `3979885dd1`의 `packages/omo-senpi/src/components/format
 | senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
 |---|---|---|---|
 | 편집 뒤 포매터 실행(biome, prettier, rustfmt, gofmt, ruff 등) | 없음 | skipped | opencode가 파일을 쓴 뒤 포매터를 실행한다(`opencode:packages/core/src/formatter.ts`, `opencode:packages/core/src/formatter/builtins.ts`, `opencode:packages/core/src/file-write.ts`). |
+
+## Plan 게이트
+
+oh-my-openagent 커밋 `428ec99350`의 `packages/senpi-task/src/agents/invocation-guard.ts`, `packages/senpi-task/src/tools/task/invocation-gate.ts`, `packages/omo-senpi/src/components/task/skill-invocation-tracker.ts`, `skill-invocation-handoff.ts`와 비교한다. plan-consultant와 plan-reviewer는 아직 이 플러그인에 없다(harness-status 예정). 게이트는 에이전트 이름으로만 정하므로 두 에이전트를 등록하면 바로 적용된다.
+
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| `AGENT_INVOCATION_CONDITIONS`(plan-consultant, plan-reviewer: ulw-plan 사용자 요청, 계획 파일, ulw-execute 금지), `evaluateInvocationGuard`의 판정 순서(금지가 먼저) | `src/plan-gate/guard.ts` | match | 원문 그대로이다. |
+| 거부 메시지 세 가지 | `src/plan-gate/guard.ts` | match | 원문 그대로이다. 질문 3 결정을 기다린다. |
+| `invocation-gate.ts`: task 도구가 `manager.start` 전에 게이트를 봄 | `src/plan-gate/register.ts` | adapted | opencode에는 senpi task 도구가 없다. subagent 도구와 Code Mode 에이전트는 자식을 만들기 전에 `permission.assert({ action: "subagent", resources: [agent.id] })`를 부른다. `permission.evaluate` 훅이 그 확인을 `deny`로 바꾸고 거부 메시지를 넣는다. 모델은 도구 오류(`permission.rejected`)로 메시지를 원문 그대로 받는다(E2E E32). |
+| invoked 경로: `skills/<이름>/SKILL.md` `read` 결과, `/skill:<이름>`, 펼친 `<skill name="...">` 블록 | `src/plan-gate/tracker.ts`, `src/plan-gate/register.ts` | adapted | SKILL.md `read`는 같다. opencode 모델은 스킬을 `skill` 도구(`id`)로 로드한다. 그래서 성공한 `skill` 호출도 센다. `/skill:`과 펼친 블록 대신 사용자가 프롬프트에 첨부한 스킬(`prompt.skills`, TUI `/skills`)을 호출이자 요청으로 센다. |
+| user-requested 경로: `input` 이벤트, `source`가 `extension`이면 무시 | `src/plan-gate/register.ts` | adapted | opencode에는 입력 출처가 없다. 최상위 세션(부모 없음)의 `prompt` 훅만 사용자 입력으로 센다. `metadata.automation`(모델이 만든 automation도 보냄)과 `metadata.source: "goal"`(goal 시작 템플릿)이 있는 프롬프트는 세지 않는다. synthetic 메시지는 `prompt` 훅을 실행하지 않는다. **차이: 슬래시 명령은 템플릿 본문과 사용자 인자를 합친 텍스트로 `prompt` 훅에 온다. 두 부분을 나눌 수 없어서 템플릿 본문도 사용자 입력으로 센다.** 오너 결정(질문 1)이다. |
+| 텍스트 규칙: 주입 블록(`<ultrawork-mode>`, `<system-reminder>`) 제거, `ulw-plan` 단어, 자기 말로 한 계획 요청(영어, 한국어) | `src/plan-gate/tracker.ts` | match | 패턴이 같다. 펼친 스킬 블록 본문 제거는 opencode 프롬프트 텍스트에 스킬 본문이 없어서 뺐다. |
+| plan artifact 경로: 성공한 `read`·`write`·`edit`의 `path`, `apply_patch` 본문 | `src/plan-gate/tracker.ts`, `src/plan-gate/register.ts` | adapted | opencode `execute.after` 훅의 `completed` 결과를 본다. `apply_patch`의 `input`은 opencode `patch`의 `patchText`이다. 경로 규칙, 경로별 횟수와 순번, 정렬(횟수, 최근 순)은 같다. 셸로 쓴 파일은 senpi처럼 세지 않는다. Code Mode 안의 호출도 센다. |
+| `load_skills`는 자식만 무장 | 없음 | skipped | opencode에는 `load_skills`가 없다. |
+| 상태 유지: 메모리, `session_start` 기록 재생(`inputSource` `interactive`·`rpc`만 신뢰), reload handoff, `quit`에서 지움 | `src/plan-gate/register.ts` | adapted | 질문 2 결정을 기다린다. 세션을 지우면(`session.deleted`) 상태를 지운다. |
+| `planArtifactReferences` 노출 | `src/server.ts` | adapted | `setupPlugin`이 `planGate.stateFor(sessionID)`를 돌려준다. ulw-execute가 가장 많이 쓴 계획을 고를 때 쓴다. |
+| 실제 실행 | `qa/scenarios/e32.ts` | adapted | E32: opencode.json `agents`의 임시 `plan-reviewer` 서브에이전트로 확인한다. 사용자 요청 없음이면 거부, 사용자의 `ulw-plan` 요청과 `.omo/plans/e32.md` 쓰기 뒤에는 허용(자식 세션 생성), `ulw-execute` 스킬 로드 뒤에는 금지 메시지로 거부. |
