@@ -1,4 +1,8 @@
-// omoa packages/omo-senpi/src/components/task/skill-invocation-tracker.ts(428ec99350)의 세션 상태와 관찰 규칙을 옮겼다.
+// SPDX-License-Identifier: LicenseRef-SUL-1.0
+// 이 파일은 이 패키지의 MIT 파일과 다르게 Sustainable Use License 1.0을 따른다.
+// LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
+// 출처: code-yeongyu/oh-my-openagent 커밋 428ec99350의 packages/omo-senpi/src/components/task/skill-invocation-tracker.ts의
+// 세션 상태와 관찰 규칙을 옮겼다.
 // 수정: senpi `tool_result` 이벤트 대신 opencode 도구 `execute.after` 훅의 결과를 받는다. senpi `apply_patch`의 `input`은
 // opencode `patch`의 `patchText`이다. 스킬 로드는 SKILL.md 읽기 외에 opencode `skill` 도구(`id`)도 센다.
 // senpi `/skill:<이름>`과 펼친 `<skill name="...">` 블록은 opencode 프롬프트의 스킬 첨부(`prompt.skills`)이다.
