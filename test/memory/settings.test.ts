@@ -59,6 +59,19 @@ describe("memory settings", () => {
     ])
   })
 
+  it("rejects integers outside the safe range like senpi's zod int()", () => {
+    // given / when
+    const { memory, problems } = read({ compile_warn_tokens: 2 ** 53, projection: { max_bytes: 2 ** 53 } })
+
+    // then
+    expect(memory.compileWarnTokens).toBe(30000)
+    expect(memory.projection.maxBytes).toBe(40960)
+    expect(problems).toEqual([
+      'option "memory.projection.max_bytes" must be an integer of 0 or more',
+      'option "memory.compile_warn_tokens" must be a positive integer',
+    ])
+  })
+
   it("reports keys of memory features this plugin does not have", () => {
     // given / when
     const { problems } = read({ recall: { enabled: true }, projection: { max_lines: 3 } })

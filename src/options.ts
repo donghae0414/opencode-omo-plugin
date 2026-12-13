@@ -46,7 +46,7 @@ const MEMORY_DEFAULTS: MemorySettings = {
 const MEMORY_KEYS = new Set(["enabled", "agent", "auto_identity", "projection", "compile_warn_tokens"])
 const PROJECTION_KEYS = new Set(["max_entries_per_directory", "max_bytes"])
 
-const isCount = (value: unknown, min: number): value is number => Number.isInteger(value) && (value as number) >= min
+const isCount = (value: unknown, min: number): value is number => Number.isSafeInteger(value) && (value as number) >= min
 
 /**
  * omo.json의 `memory`와 같은 모양이다. 잘못된 값은 보고하고 그 키에는 기본값을 쓴다. 이 플러그인에 없는 기능의 키(recall, reflection, sync 등)는

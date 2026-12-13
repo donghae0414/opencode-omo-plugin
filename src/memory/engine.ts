@@ -12,7 +12,7 @@ import { withLock } from "./core/locks/acquire"
 import { memoryWriterLockPath } from "./core/locks/domains"
 import { createLockRecord } from "./core/locks/lock-record"
 import { installHooks, type MemoryHookChecker } from "./core/memfs/hooks"
-import { frontmatterNormalizationPending, normalizeMemoryFrontmatter, type NormalizeFrontmatterResult } from "./core/memfs/normalize"
+import { frontmatterNormalizationPending, normalizeMemoryFrontmatter } from "./core/memfs/normalize"
 import { buildDefaultSeedFiles } from "./core/seeds/seeds"
 import type { MemoryToolLock } from "./core/tools/memory"
 import { MemoryToolError } from "./core/tools/tool-errors"
@@ -21,8 +21,6 @@ export interface MemoryEngineSession {
   readonly repo: GitMemoryRepo
   readonly lock: MemoryToolLock
   readonly author: GitCommitAuthor
-  readonly normalization?: NormalizeFrontmatterResult
-  readonly created?: true
 }
 
 /**
@@ -53,7 +51,7 @@ export async function ensureIdentityRuntimeDirs(paths: MemoryIdentityPaths): Pro
 
 const normalizedRepos = new Set<string>()
 /** 같은 프로세스에서 진행 중인 repo 생성이다. 생성 중인 repo를 만난 준비 과정은 writer lock을 기다리지 않고 그 생성에 합류한다. */
-const repoCreations = new Map<string, Promise<boolean>>()
+const repoCreations = new Map<string, Promise<void>>()
 
 export interface MemoryEngineSessionOptions {
   readonly lockWaitTimeoutMs?: number
@@ -69,45 +67,40 @@ export async function prepareMemoryEngineSession(
   const repo = new GitMemoryRepo({ dir: identityPaths.repo, agentId: identity })
   const lock = createMemoryWriterLock(identity, identityPaths, options)
   const author: GitCommitAuthor = { agentId: identity, authorName: identity }
-  let created = false
   const inFlight = repoCreations.get(identityPaths.repo)
   if (inFlight !== undefined) await inFlight
   else if (!existsSync(join(identityPaths.repo, ".git"))) {
     const creation = lock("memory-write", async () => {
-      if (existsSync(join(identityPaths.repo, ".git"))) return false
+      if (existsSync(join(identityPaths.repo, ".git"))) return
       await repo.init({
         seedFiles: buildDefaultSeedFiles(),
         installHooks: (dir) => {
           installHooks(dir, { checker: memoryHookChecker() })
         },
       })
-      return true
     })
     repoCreations.set(identityPaths.repo, creation)
     try {
-      created = await creation
+      await creation
     } finally {
       repoCreations.delete(identityPaths.repo)
     }
   }
-  const createdField = created ? ({ created: true } as const) : {}
-  if (normalizedRepos.has(identityPaths.repo)) return { repo, lock, author, ...createdField }
-  if (!(await frontmatterNormalizationPending(repo))) {
+  if (normalizedRepos.has(identityPaths.repo) || !(await frontmatterNormalizationPending(repo))) {
     normalizedRepos.add(identityPaths.repo)
-    return { repo, lock, author, ...createdField }
+    return { repo, lock, author }
   }
   try {
-    const normalization = await lock("memory-write", async () => {
+    await lock("memory-write", async () => {
       installHooks(identityPaths.repo, { checker: memoryHookChecker() })
-      return normalizeMemoryFrontmatter(repo, author)
+      await normalizeMemoryFrontmatter(repo, author)
     })
     normalizedRepos.add(identityPaths.repo)
-    return { repo, lock, author, normalization, ...createdField }
   } catch (error) {
     // 다른 writer가 지금 repo를 가지고 있다. 도구의 lock 획득이 경합을 보고하고, 다음 준비 과정이 복구를 다시 시도한다.
-    if (error instanceof LockContentionError) return { repo, lock, author, ...createdField }
-    throw error
+    if (!(error instanceof LockContentionError)) throw error
   }
+  return { repo, lock, author }
 }
 
 function createMemoryWriterLock(identity: string, identityPaths: MemoryIdentityPaths, options: MemoryEngineSessionOptions): MemoryToolLock {
