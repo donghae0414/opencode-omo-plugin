@@ -4,7 +4,10 @@ import type { Plugin } from "@opencode/plugin"
 import type { Warn } from "../hooks.ts"
 import { safeHook } from "../hooks.ts"
 import type { MemorySettings } from "../options.ts"
+import { useMemoryHookMigration } from "./core/git/hook-migration"
 import { defaultMemoryRoot } from "./core/identity/layout"
+import { migrateMemoryHooks } from "./core/memfs/hooks"
+import { memoryHookChecker } from "./engine.ts"
 import { createOwnRepoReadPermission } from "./permission.ts"
 import { createMemoryProjection } from "./projection.ts"
 import { createMemoryReadVersionCapture } from "./read-versions.ts"
@@ -31,6 +34,11 @@ export async function registerMemory(
 ) {
   const now = options.now ?? Date.now
   const directory = ctx.location.directory
+  // senpi `wiring.ts`와 같다. 이 프로세스가 여는 모든 memory repo는 커밋 전에 옛 omo hook을 이 패키지의 checker로 바꾼다.
+  // 없는 hook은 만들지 않고, omo가 설치하지 않은 hook은 그대로 둔다. 등록은 프로세스에 하나이고, 다시 불러도 같은 동작이다.
+  useMemoryHookMigration((repoDir) => {
+    migrateMemoryHooks(repoDir, { checker: memoryHookChecker() })
+  })
   const sessions = createMemorySessions({
     storage: ctx.storage,
     settings,

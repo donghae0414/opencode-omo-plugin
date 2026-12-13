@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createFakeServerContext, type SessionMessages } from "../helpers/fake-context.ts"
 import { readSettings } from "../../src/options.ts"
+import { memoryHookChecker } from "../../src/memory/engine.ts"
 import { registerMemory } from "../../src/memory/register.ts"
 
 // 기대값 출처: senpi가 만든 실제 memory repo에서 관찰한 `git config --local --list`와 `git log` 출력이다.
@@ -102,6 +103,31 @@ describe("memory wiring", () => {
     expect(existsSync(join(paths.repo, ".git", "hooks", "pre-commit"))).toBe(true)
     expect(existsSync(join(paths.repo, ".git", "hooks", "commit-msg"))).toBe(true)
     expect(existsSync(join(paths.repo, ".git", "hooks", "post-commit"))).toBe(false)
+  })
+
+  it("moves a stale omo hook to the current checker before the next write, like senpi, and leaves other hooks alone", async () => {
+    // given
+    const { run, identity } = await fixture()
+    await run("s1", create)
+    const { paths } = await identity("s1")
+    const hooks = join(paths.repo, ".git", "hooks")
+    const current = readFileSync(join(hooks, "pre-commit"), "utf8")
+    const checker = memoryHookChecker().script
+    writeFileSync(join(hooks, "pre-commit"), current.replace(checker, "/old/install/memory-hook-cli.ts"))
+    rmSync(join(hooks, "commit-msg"))
+
+    // when
+    await run("s1", { ...create, file_path: "system/second.md" })
+    const migrated = readFileSync(join(hooks, "pre-commit"), "utf8")
+    const foreign = "#!/bin/sh\nexit 0\n"
+    writeFileSync(join(hooks, "pre-commit"), foreign)
+    await run("s1", { ...create, file_path: "system/third.md" })
+
+    // then
+    expect(current).toContain(checker)
+    expect(migrated).toBe(current)
+    expect(existsSync(join(hooks, "commit-msg"))).toBe(false)
+    expect(readFileSync(join(hooks, "pre-commit"), "utf8")).toBe(foreign)
   })
 
   it("keeps a user claim only when the quote is the reply to the proposal right before it", async () => {
