@@ -342,7 +342,19 @@ oh-my-openagent 커밋 `428ec99350`의 `packages/senpi-task/src/agents/invocatio
 
 ## memory
 
-oh-my-openagent 커밋 `ceec5ecc4b`의 `packages/memory-core/src/`, `packages/omo-senpi/src/components/memory/`, `packages/omo-config-core/src/schema/memory.ts`와 비교한다. memory-core는 필요한 파일만 `src/memory/core/`로 옮겼고 파일 배치와 코드는 원본과 같다. 아래 표는 원본과 다른 곳만 적는다. 표에 없는 동작(id 규칙, repo 레이아웃과 시드, git 설정, writer lock, 7개 명령과 오류 문구, frontmatter, 경로 규칙, 비밀 검사, provenance 규칙과 트레일러, 컴파일과 골든 출력, external 목록 한도)은 match이다. upstream 테스트 116개를 `test/memory/core/`로 옮겨 같은 기대값으로 확인한다.
+oh-my-openagent 커밋 `ceec5ecc4b`의 `packages/memory-core/src/`, `packages/omo-senpi/src/components/memory/`, `packages/omo-config-core/src/schema/memory.ts`와 비교한다. memory-core는 필요한 파일만 `src/memory/core/`로 옮겼고 파일 배치와 코드는 원본과 같다. 아래 표는 원본과 다른 곳만 적는다. 표에 없는 동작(id 규칙, repo 레이아웃과 시드, git 설정, writer lock, 7개 명령과 오류 문구, frontmatter, 경로 규칙, 비밀 검사, provenance 규칙과 트레일러, 컴파일과 골든 출력, external 목록 한도)은 match이다.
+
+테스트 범위: upstream `packages/memory-core/src/`의 테스트 파일 420개 중 옮긴 core 파일에 해당하는 121개를 `test/memory/core/`로 옮겼다. 옮긴 파일의 테스트 이름과 기대값은 같고, import 경로와 fixture의 자식 프로세스·checker 경로만 다르다. 다음은 옮기지 않았거나 달리 옮겼다.
+
+- 옮긴 파일에서 지운 테스트 정의 11개: post-commit mirror push 5개, 루트 재정의(`OMO_MEMORY_HOME`) 5개, facts persona 1개. 기능을 옮기지 않기로 한 오너 결정에 따른다.
+- Q10에서 제외한 lease 모듈(`counting-lease`, `recall-wake-domain`, `reflection-run-domain`)의 테스트: `locks/recall-wake-domain.test.ts` 전체와 `locks/lock-wait-backoff.test.ts`의 recall-wake 사례 1개.
+- `memfs/hooks-provenance.test.ts`의 sync adapter 사례와 `concurrency/two-process.test.ts`의 reflection 예약 경합 사례: 옮기지 않은 sync·reflection 모듈이 필요하다.
+- `memfs/hooks-agreements-provenance.test.ts`: 옮기지 않은 `agreements/mutate.ts`(`addHumanAgreement`)가 필요하다.
+- `seeds/seeds.test.ts`의 통합 사례 6개는 upstream의 `describe(async ...)`가 bun에서 테스트로 세어지지 않아서 `it`으로 등록했다. 이름과 본문은 같다.
+- 옮기지 않은 299개는 위의 두 파일(`recall-wake-domain`, `hooks-agreements-provenance`)과, 옮기지 않은 core 파일(recall, reflection, dream, sync, facts, people, palace 등)의 테스트이다.
+- Windows 전용 테스트(`git/exec.windows-console.test.ts`, `concurrency/windows-process-tree.test.ts`)는 fixture로 win32 분기를 확인한다. 실제 Windows에서는 실행하지 않았다.
+
+주석: `src/memory/` 연결 코드와 core에서 이 포트가 새로 쓴 주석은 AGENTS.md에 따라 한국어이다. upstream 그대로인 core 파일의 영어 주석은 원본과 비교하기 쉽게 원문을 둔다(이 규칙의 예외).
 
 | senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
 |---|---|---|---|
@@ -350,6 +362,7 @@ oh-my-openagent 커밋 `ceec5ecc4b`의 `packages/memory-core/src/`, `packages/om
 | 옛 ASCII slug 디렉터리 유지(`resolve.ts` `chooseDirectory`) | 없음 | skipped | 새 루트에는 옛 디렉터리가 없다(오너 결정). |
 | 세션 cwd 기준 identity(`session-binding.ts`) | `src/memory/binding.ts`, `src/memory/sessions.ts` | adapted | opencode는 세션 디렉터리마다 플러그인 인스턴스를 따로 만든다(실측: 하위 디렉터리 세션은 그 디렉터리의 인스턴스). 그래서 `ctx.location.directory`가 세션 cwd이다. 바인딩 기록은 세션 기록 대신 `ctx.storage`의 `memory-binding:<sessionID>`이다. 충돌하면 senpi처럼 그 세션은 memory를 쓰지 않고, UI 알림 대신 서버 로그에 한 줄을 남긴다. |
 | 일회성 실행 경로(`transient-identity.ts`, `transient-sweep.ts`) | 없음 | skipped | headless·자식 실행의 임시 repo이다. 다음 작업으로 미룬다(harness-status). |
+| 커밋 전 hook 갱신(`wiring.ts` `useMemoryHookMigration`) | `src/memory/register.ts` | match | senpi와 같이 `migrateMemoryHooks`를 이 패키지의 checker로 등록한다. 옛 omo hook은 다음 쓰기 전에 현재 checker로 바뀌고, 없는 hook은 만들지 않고, omo가 설치하지 않은 hook은 그대로 둔다(오너 결정). senpi의 "checker 없음" 경고 분기는 없다. 이 패키지의 checker는 항상 있다. |
 | hook 검사기(`worker/spawn-supervisor-support.ts` `memoryHookChecker`) | `src/memory/engine.ts`, `src/memory/core/memfs/memory-hook-cli.ts` | adapted | 검사기 스크립트는 omo-ai의 memory-run-supervisor 대신 이 패키지의 `memory-hook-cli.ts`이다. 런타임은 senpi처럼 서버 실행 파일(`process.execPath`)과 `BUN_BE_BUN=1`이다. |
 | post-commit mirror push(`memfs/hooks-scripts.ts`, `sync/mirror.ts`) | 없음 | skipped | sync는 이 범위 밖이다. pre-commit과 commit-msg hook만 설치한다. |
 | projection 블록 표지 `<!-- senpi-memory:<id>:begin -->`(`compile/render.ts`) | `src/memory/core/compile/render.ts` | adapted | 표지 이름은 `opencode-omo-memory`이다(오너 결정). 교체 동작은 같다. |
@@ -358,15 +371,24 @@ oh-my-openagent 커밋 `ceec5ecc4b`의 `packages/memory-core/src/`, `packages/om
 | pin 뒤 변경 알림 `<memory_notice>`(`prompt-notice.ts`, `projection-expiry.ts`) | 없음 | skipped | 변경 목록, 만료 알림, nudge, soul·agreements 알림은 다음 작업이다. |
 | compile 결과 디스크 캐시(`compile/block-persist.ts` 저장소) | 없음 | skipped | 메모리 캐시만 쓴다. 출력은 같다. |
 | 도구 매개변수 스키마(typebox) | `src/memory/tool.ts` | adapted | 같은 필드와 설명의 JSON Schema이다. `command`와 `source`는 `enum`이다. |
-| 도구 설명, promptSnippet, promptGuidelines | `src/memory/tool.ts`, `src/memory/projection.ts` | adapted | 텍스트는 원문 그대로이다. 설명의 "the harness will sync after the turn" 문장도 그대로 둔다(오너 결정). opencode에는 도구마다 snippet 슬롯이 없어서 `src/todo/system.ts`처럼 `## memory`, snippet, 지침 두 줄을 system text part 하나로 넣는다. |
+| 도구 설명, promptSnippet, promptGuidelines | `src/memory/tool.ts`, `src/memory/projection.ts` | adapted | 텍스트는 원문 그대로이다. 설명의 "the harness will sync after the turn" 문장도 그대로 둔다(오너 결정). opencode에는 도구마다 snippet 슬롯이 없어서 `src/todo/system.ts`처럼 `## memory`, snippet, 지침 두 줄을 system text part 하나로 넣는다. 이미 넣었는지는 `## memory\n`로 시작하는 part만 본다. memory 파일에 snippet과 같은 줄이 있어도 섹션은 들어간다. |
 | `executionMode: "sequential"` | `src/memory/sessions.ts` | adapted | 세션별 Promise 체인으로 같은 세션의 호출을 차례대로 실행한다. 프로세스 사이는 같은 writer lock이다. |
+| 도구 결과(`okResult`, `details`, `label`, `renderShell`, render 콜백) | `src/memory/tool.ts` | adapted | `{ content }`만 돌려준다. opencode 도구 결과에는 이 슬롯들이 없다. |
+| 잘못된 인수의 오류 문구(typebox 검사) | 없음 | adapted | opencode가 execute 전에 JSON Schema를 검사하고 오류 문구를 만든다. |
+| `memory.enabled: false`(`wiring-static.ts` 도구 등록, `tools.ts` unbound 오류) | `src/memory/register.ts`, `src/server.ts` | match | senpi와 같이 도구는 항상 등록한다. 꺼져 있으면 세션이 바인딩되지 않아서 호출은 senpi의 unbound 오류 문구를 준다(오너 결정). senpi는 등록한 도구의 지침을 system prompt에 넣고(`agent-session.ts`의 도구 지침 수집) projection 블록은 넣지 않는다. 그래서 여기도 `## memory` 도구 섹션만 넣는다. 바인딩된 세션만 쓰는 훅(turn 수, 읽은 버전, 자기 repo 읽기 권한, hook 갱신)은 등록하지 않는다. |
 | 오류 결과(`errorResult`, `isError`, `errorCode: "stale_read"`) | `src/memory/tool.ts` | adapted | opencode 도구 오류(`Tool.Error`)로 던진다. 메시지는 같다. stale-read는 `metadata.errorCode`가 `"stale_read"`이다(실측: `Tool.Error`에 `metadata` 필드가 있음). |
-| provenance 주입(`nudge-wiring.ts` `tool_call`, `memory-tool-provenance.ts`) | `src/memory/tool.ts` | adapted | 실행할 때 호스트가 넣는다. 모델이 보낸 `provenance`는 버린다. `Omo-Turn`은 `ctx.storage`의 `memory-turns:<sessionID>`이고 synthetic이 아닌 사용자 프롬프트마다 1 오른다. automation과 goal 프롬프트는 세지 않는다(senpi는 extension 입력을 세지 않음). |
+| provenance 주입(`nudge-wiring.ts` `tool_call`, `memory-tool-provenance.ts`) | `src/memory/tool.ts` | adapted | 실행할 때 호스트가 넣는다. 모델이 보낸 `provenance`는 버린다. 세션 조회, turn 수, 대화 읽기는 senpi의 호출 제한(`boundMemoryCall`, 180초와 취소) 안에서 한다. 대화는 `source`가 `user`일 때만 읽고, 읽지 못하면 경고를 남기고 claim을 `agent`로 낮춘다. `Omo-Turn`은 `ctx.storage`의 `memory-turns:<sessionID>`이고 synthetic이 아닌 사용자 프롬프트마다 1 오른다. 같은 세션의 셈은 차례대로 하고, 마지막으로 센 메시지 id는 다시 세지 않는다. automation과 goal 프롬프트는 세지 않는다(senpi는 extension 입력을 세지 않음). **차이: senpi는 받아들인 입력만 센다. opencode에는 입력을 받아들인 뒤의 세션 훅이 없고 `prompt` 훅은 첨부·스킬을 풀기 전에 실행되므로, 그 단계에서 실패한 입력도 센다.** |
 | 동의 교환(`consent-exchange.ts`) | `src/memory/consent.ts` | adapted | 규칙은 같다. senpi 세션 가지 대신 opencode `session.context`의 `user`·`assistant` 항목을 읽는다. 이 호출의 assistant 메시지는 호출 id 또는 메시지 id로 찾는다(Code Mode 안의 호출은 메시지에 `execute` 호출 id만 남음). |
 | 읽은 버전 기록(`read-versions.ts`) | `src/memory/read-versions.ts` | adapted | opencode `read` 결과 텍스트에는 줄 번호가 붙어 파일 내용과 다르다(실측). 그래서 항상 읽기 앞뒤 stamp가 같을 때 디스크 바이트의 sha256을 기록한다(senpi의 범위 읽기 방법). Code Mode 안의 `read`도 같은 훅을 지난다(실측). |
 | write notice와 렌더러(`memory-write-render.ts`) | 없음 | skipped | 사람에게 보이는 알림 줄이다. 다음 작업이다. |
-| 자기 repo 읽기 권한 | `src/memory/permission.ts` | adapted | senpi에는 권한 묻기가 없어서 자기 repo 읽기가 막히지 않는다. opencode는 작업 디렉터리 밖 읽기를 묻는다. 그래서 바인딩된 자기 repo를 `read`로 읽을 때만 `external_directory`·`read`의 ask를 allow로 바꾼다(오너 결정). deny, 쓰기, `.git`, 다른 경로는 그대로이다. |
+| 자기 repo 읽기 권한 | `src/memory/permission.ts` | adapted | senpi에는 권한 묻기가 없어서 자기 repo 읽기(파일과 디렉터리 목록)가 막히지 않는다. opencode는 작업 디렉터리 밖 읽기를 사용자 권한 설정에 따라 묻는다. 그래서 바인딩된 자기 repo를 `read`로 읽을 때만 `external_directory`·`read`의 ask를 allow로 바꾼다(오너 결정). repo 안의 디렉터리를 `read`로 읽는 목록도 포함한다(오너 결정). 경로 판단은 senpi `project-memory-grants.ts`의 규칙을 따른다: 처음 본 정규 루트를 고정하고, 대상(없으면 존재하는 가장 가까운 부모)의 실제 경로가 그 안일 때만 허용한다. 끊긴 링크, 풀 수 없는 경로, 다른 곳으로 바뀐 루트, `.git`(win32는 대소문자 무시)은 허용하지 않는다. 호출의 세션이 평가의 세션과 같아야 하고, Code Mode는 같은 메시지의 `execute`가 하나이고 하위 호출이 모두 `read`일 때만이다. 출처가 분명하지 않으면 ask를 둔다. deny, 쓰기, 다른 도구, 다른 경로는 그대로이다. |
+| 영수증 읽기 알림(`receipt-read-guard.ts`, `unverifiedReceiptNotice`) | 없음 | skipped | memory 파일의 provenance 영수증을 읽을 때 붙는 알림이다. 다음 작업이다(harness-status). |
+| memory 읽기 표시(`read-classifier-wiring.ts`의 UI 쪽) | 없음 | skipped | `read` 결과를 memory 읽기로 표시하는 TUI 부분이다. 분류 함수(`memoryReadLocation`)는 읽은 버전 기록에만 쓴다. 다음 작업이다(harness-status). |
 | 다른 identity 접근 guard(`guard.ts`), 프로젝트 범위 grant(`project-memory-grants.ts`) | 없음 | skipped | 다음 작업이다. |
 | recall, reflection, dream, sync, facts, people, palace, usage ledger, nudge, 명령 | 없음 | skipped | 이 범위 밖이다. 기능이 없어서 틀린 문구(REMINDER의 recall 문장, 시드의 reflection 문장, memory pressure 줄의 `/dream`)는 원문 그대로 둔다(오너 결정). |
-| 설정(`schema/memory.ts`) | `src/options.ts` | adapted | `enabled`, `agent`, `auto_identity`, `projection`, `compile_warn_tokens`만 읽는다. 기본값은 같다. 다른 키는 경고하고 무시한다. |
-| 실제 실행 | `qa/scenarios/e34.ts` | adapted | E34: 서버 HOME을 실행 루트 아래로 바꾸고 opencode 기본 권한에서 첫 쓰기의 repo 생성, git 설정과 시드, 트레일러, projection, pin, 자기 repo 읽기, stale-read, user_quote 낮춤, `Omo-Turn`, 새 세션 projection, 디렉터리별 identity를 확인한다. |
+| 설정(`schema/memory.ts`) | `src/options.ts` | adapted | `enabled`, `agent`, `auto_identity`, `projection`, `compile_warn_tokens`만 읽는다. 기본값은 같다. 다른 키는 경고하고 무시한다. 정수는 zod `int()`처럼 safe integer만 받는다. 잘못된 값은 그 값만 보고하고 기본값을 쓴다. senpi도 잘못된 값만 진단과 함께 빼고 기본값을 쓰므로(`omo-config-core` `loader/layer-validation.ts`, `loader.ts`) 동작은 같다. |
+| import 경로(`#memory-external-projection`, `../soul`, `@oh-my-opencode/utils/home-directory`) | `src/memory/core/` | adapted | 이 패키지에는 workspace import map이 없다. `./external-projection`, `../soul/paths`, `identity/home-directory.ts`(utils 파일과 바이트 같음)를 쓴다. 빠진 soul 파일을 끌어오지 않기 위함이다. |
+| 테스트 배치(소스 옆 `*.test.ts`) | `test/memory/core/` | adapted | 테스트는 `test/memory/core/`에 같은 배치로 둔다. fixture의 자식 프로세스와 checker 경로만 바꾼다. |
+| `tools/memory-apply-patch.ts` wrapper(`runMemoryApplyPatch`), `seeds/index.ts` barrel | `src/memory/core/tools/memory-apply-patch.ts`, `src/memory/core/seeds/index.ts` | match | upstream과 같게 둔다. 제품 코드는 쓰지 않고 이식한 upstream 테스트만 wrapper를 쓴다. 실제 `apply_patch` 명령은 `tools/memory.ts` 경로이다. seeds barrel은 아무 곳에서도 import하지 않는다. |
+| lease 모듈(`locks/counting-lease.ts`, `recall-wake-domain.ts`, `reflection-run-domain.ts`) | 없음 | skipped | recall과 reflection이 없어서 옮기지 않는다(오너 결정). locks barrel은 writer lock과 sweep이 쓰는 export만 둔다. |
+| 실제 실행 | `qa/scenarios/e34.ts`, `qa/scenarios/e35.ts`, `qa/lib/qa-env.ts`, `qa/e2e.ts` | adapted | 모든 QA 시나리오에서 서버 HOME은 실행 루트 아래이고, `qa/e2e.ts`는 실행 뒤 실제 사용자 홈에 `~/.opencode-omo`가 새로 생기면 실패로 보고한다. E35: `memory.enabled: false`에서 도구는 등록되고 호출은 unbound 오류이며, projection 블록은 없고 도구 섹션만 있다. E34는 끝에 repo 안의 링크를 지나 repo 밖을 읽는 경우가 허용되지 않는지도 확인한다. E34: opencode 기본 권한에서 첫 쓰기의 repo 생성, git 설정과 시드, 트레일러, projection, pin, 자기 repo 읽기, stale-read, user_quote 낮춤, `Omo-Turn`, 새 세션 projection, 디렉터리별 identity를 확인한다. |
