@@ -1,0 +1,72 @@
+// memory 기능의 훅과 도구를 연결한다. senpi omo-senpi `components/memory/index.ts`, `wiring.ts`(oh-my-openagent ceec5ecc4b)에서
+// memory core(도구, projection, 읽은 버전 기록, 자기 repo 읽기 권한)만 옮겼다. 연결 코드는 이 패키지의 MIT 코드이다.
+import type { Plugin } from "@opencode/plugin"
+import type { Warn } from "../hooks.ts"
+import { safeHook } from "../hooks.ts"
+import type { MemorySettings } from "../options.ts"
+import { defaultMemoryRoot } from "./core/identity/layout"
+import { createOwnRepoReadPermission } from "./permission.ts"
+import { createMemoryProjection } from "./projection.ts"
+import { createMemoryReadVersionCapture } from "./read-versions.ts"
+import { createMemorySessions } from "./sessions.ts"
+import { registerMemoryTool } from "./tool.ts"
+
+type Context = Pick<Plugin.Context, "tool" | "event" | "storage"> & {
+  readonly session: Pick<Plugin.Context["session"], "hook" | "context">
+  readonly permission: Pick<Plugin.Context["permission"], "hook">
+  readonly location: { readonly directory: string }
+}
+
+export async function registerMemory(
+  ctx: Context,
+  settings: MemorySettings,
+  options: {
+    readonly warn: Warn
+    readonly log: (message: string) => void
+    readonly now?: () => number
+    /** 테스트만 넘긴다. 기본값은 `~/.opencode-omo/memory`이다. */
+    readonly memoryRoot?: string
+    readonly callTimeoutMs?: number
+  },
+) {
+  const now = options.now ?? Date.now
+  const directory = ctx.location.directory
+  const sessions = createMemorySessions({
+    storage: ctx.storage,
+    settings,
+    directory,
+    memoryRoot: options.memoryRoot ?? defaultMemoryRoot(),
+    now,
+    log: options.log,
+  })
+  const projection = createMemoryProjection({ sessions, session: ctx.session, storage: ctx.storage, settings, now, warn: options.warn })
+  const reads = createMemoryReadVersionCapture(sessions, directory)
+  const permission = createOwnRepoReadPermission(sessions, directory)
+
+  await registerMemoryTool(ctx.tool, {
+    sessions,
+    session: ctx.session,
+    ...(options.callTimeoutMs === undefined ? {} : { callTimeoutMs: options.callTimeoutMs }),
+  })
+  await ctx.session.hook("context", safeHook(options.warn, projection.context))
+  // Omo-Turn 트레일러의 user turn 수이다. automation과 goal이 보낸 프롬프트는 사용자 입력이 아니다(senpi는 extension 입력을 세지 않는다).
+  await ctx.session.hook("prompt", safeHook(options.warn, async (event) => {
+    if (event.metadata?.["automation"] !== undefined || event.metadata?.["source"] === "goal") return
+    await sessions.countUserTurn(event.sessionID)
+  }))
+  await ctx.tool.hook("execute.before", safeHook(options.warn, async (event) => {
+    permission.before(event)
+    await reads.before(event)
+  }))
+  await ctx.tool.hook("execute.after", safeHook(options.warn, async (event) => {
+    permission.after(event)
+    await reads.after(event)
+  }))
+  await ctx.permission.hook("evaluate", safeHook(options.warn, permission.evaluate))
+  const events = ctx.event.subscribe({ types: ["session.deleted"] })
+  const forget = safeHook(options.warn, async (sessionID: string) => {
+    await Promise.all([sessions.forget(sessionID), projection.forget(sessionID)])
+  })
+  void safeHook(options.warn, async () => { for await (const event of events) await forget(event.data.sessionID) })()
+  return { sessions }
+}

@@ -17,6 +17,7 @@ import { registerGateReviewerAgent } from "./gate-reviewer/agent.ts"
 import { registerLibrarianAgent } from "./librarian/agent.ts"
 import type { Log, Warn } from "./hooks.ts"
 import { registerLoopGuard } from "./loop-guard/hook.ts"
+import { registerMemory } from "./memory/register.ts"
 import { enabledLspTools, postEditDiagnosticsEnabled, registerLspTools, removeDisabledTools } from "./lsp/register.ts"
 import { readSettings } from "./options.ts"
 import { registerPlanGate } from "./plan-gate/register.ts"
@@ -115,6 +116,7 @@ export async function setupPlugin(ctx: PluginContext, options: Options & { reado
   await ctx.tool.hook("execute.after", safeHook(options.warn, commentChecker.after))
   await ctx.session.hook("experimental.idle", safeHook(options.warn, ({ sessionID }) => commentChecker.reset(sessionID)))
   await registerLoopGuard(ctx, options.warn)
+  if (settings.memory.enabled) await registerMemory(ctx, settings.memory, { warn: options.warn, log: options.log ?? log })
   const planGate = await registerPlanGate(ctx, options.warn)
   const lspNames = lspTools.map((tool) => tool.name)
   const astGrepTools = enabledAstGrepTools(settings)
