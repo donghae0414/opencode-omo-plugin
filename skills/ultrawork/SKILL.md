@@ -165,8 +165,9 @@ gathered findings (file:line facts, constraints, unknowns), and
 follow its wave order, parallel grouping, and verification exactly.
 Whether the plan comes from a child or the notepad, it MUST name the
 delegation topology with a one-line reason per part: background
-`subagent` children for independent parts, and what you keep for
-yourself; parts with overlapping write scopes run in sequence.
+`subagent` children for independent parts, per-part `category` routing,
+and what you keep for yourself; parts with overlapping write scopes run
+in sequence.
 A known procedure — however many steps — and questions about work you
 are delegating never justify a planner: plan directly in the notepad.
 Never spawn the planner before the discovery wave has returned.
@@ -323,7 +324,8 @@ re-run the play-through and look at every shot, compare with the
 reference or the stated intent, and ask only where two readings of that
 intent diverge. Spawn independent `subagent` children in the same
 wave (they always run in the background, and the result arrives
-automatically); fan-out is SAFE only with disjoint write scopes - no two
+automatically; each routed to its fitting `category`); fan-out is SAFE
+only with disjoint write scopes - no two
 children edit the same files; overlapping units run in sequence. Keep for
 yourself what needs your judgment, and step outside Code Mode for one
 tiny call, judgment between calls, or approvals /
@@ -411,8 +413,11 @@ a midpoint decision, never to wait.
 
 # Subagent delegation
 Delegate through the `subagent` tool: `agent`, `description`, and
-`prompt` (the curated read-only agents `explore` and `librarian` work
-with zero configuration); `description` tracks it. A subagent always
+`prompt`, where `agent` names exactly ONE of a `category` (a category
+agent in the subagent list, routed to the model configured for that
+category) or a direct agent (the curated read-only agents `explore` and
+`librarian` work with zero configuration); `description` tracks it. A
+subagent always
 runs in the background, and the result arrives automatically as a
 `<background-result kind="subagent">` message. To arm a child with a
 skill, tell it in its prompt which skill to load with the `skill` tool.

@@ -218,7 +218,8 @@ export type Session = { readonly sessionID: string; readonly directory: string }
 export type ProbedMessage = {
   readonly role: string
   readonly head: string
+  readonly tail: string
   readonly length: number
   readonly results: readonly { readonly name: string; readonly type: string; readonly blocks: readonly string[] }[]
 }
-export type ProbedRequest = { readonly model: string; readonly messages: readonly ProbedMessage[] }
+export type ProbedRequest = { readonly model: string; readonly subagent?: string; readonly messages: readonly ProbedMessage[] }
