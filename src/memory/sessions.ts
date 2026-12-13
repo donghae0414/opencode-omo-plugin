@@ -24,8 +24,11 @@ export interface MemorySessions {
   get(sessionID: string): Promise<MemorySession | undefined>
   /** 이미 바인딩한 세션만 준다. 저장소를 읽지 않는다. */
   peek(sessionID: string): MemorySession | undefined
-  /** synthetic이 아닌 사용자 메시지마다 1 올린다. */
-  countUserTurn(sessionID: string): Promise<void>
+  /**
+   * synthetic이 아닌 사용자 메시지마다 1 올린다. 같은 세션의 셈은 차례대로 하고(읽기와 쓰기가 섞이지 않음), 마지막으로 센 메시지 id를 다시
+   * 받으면 세지 않는다. 도구 호출 queue(`serial`)와는 따로 둔다. 긴 memory 호출이 사용자 입력을 막지 않게 한다.
+   */
+  countUserTurn(sessionID: string, messageID: string): Promise<void>
   userTurns(sessionID: string): Promise<number>
   /** 같은 세션의 호출을 차례대로 실행한다. */
   serial<T>(sessionID: string, run: () => Promise<T>): Promise<T>
@@ -34,6 +37,27 @@ export interface MemorySessions {
 
 const bindingKey = (sessionID: string) => `memory-binding:${sessionID}`
 const turnsKey = (sessionID: string) => `memory-turns:${sessionID}`
+
+type TurnRecord = { readonly turns: number; readonly lastMessageID: string | null }
+
+function isTurnRecord(value: unknown): value is TurnRecord {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false
+  const turns = Reflect.get(value, "turns")
+  const last = Reflect.get(value, "lastMessageID")
+  return typeof turns === "number" && Number.isSafeInteger(turns) && turns >= 0 && (last === null || typeof last === "string")
+}
+
+/** 같은 key의 일을 차례대로 실행한다. 앞 일이 실패해도 다음 일은 실행한다. */
+function chain<T>(queues: Map<string, Promise<unknown>>, key: string, run: () => Promise<T>): Promise<T> {
+  const previous = queues.get(key) ?? Promise.resolve()
+  const next = previous.then(run, run)
+  const settled = next.catch(() => undefined)
+  queues.set(key, settled)
+  void settled.then(() => {
+    if (queues.get(key) === settled) queues.delete(key)
+  })
+  return next
+}
 
 export function createMemorySessions(input: {
   readonly storage: Storage
@@ -46,7 +70,13 @@ export function createMemorySessions(input: {
   const bound = new Map<string, MemorySession>()
   const binding = new Map<string, Promise<MemorySession | undefined>>()
   const queues = new Map<string, Promise<unknown>>()
+  const turnQueues = new Map<string, Promise<unknown>>()
   const conflicts = new Set<string>()
+
+  const readTurns = async (sessionID: string): Promise<TurnRecord> => {
+    const stored = await input.storage.get(turnsKey(sessionID))
+    return isTurnRecord(stored) ? stored : { turns: 0, lastMessageID: null }
+  }
 
   const bind = async (sessionID: string): Promise<MemorySession | undefined> => {
     const resolved = resolveSettingsIdentity(input.settings, input.directory, input.memoryRoot)
@@ -90,23 +120,18 @@ export function createMemorySessions(input: {
       return pending
     },
     peek: (sessionID) => bound.get(sessionID),
-    async countUserTurn(sessionID) {
-      await input.storage.set(turnsKey(sessionID), (await this.userTurns(sessionID)) + 1)
+    countUserTurn(sessionID, messageID) {
+      return chain(turnQueues, sessionID, async () => {
+        const record = await readTurns(sessionID)
+        if (record.lastMessageID === messageID) return
+        const next: TurnRecord = { turns: record.turns + 1, lastMessageID: messageID }
+        await input.storage.set(turnsKey(sessionID), { ...next })
+      })
     },
     async userTurns(sessionID) {
-      const turns = await input.storage.get(turnsKey(sessionID))
-      return typeof turns === "number" && Number.isSafeInteger(turns) && turns >= 0 ? turns : 0
+      return (await readTurns(sessionID)).turns
     },
-    serial(sessionID, run) {
-      const previous = queues.get(sessionID) ?? Promise.resolve()
-      const next = previous.then(run, run)
-      const settled = next.catch(() => undefined)
-      queues.set(sessionID, settled)
-      void settled.then(() => {
-        if (queues.get(sessionID) === settled) queues.delete(sessionID)
-      })
-      return next
-    },
+    serial: (sessionID, run) => chain(queues, sessionID, run),
     async forget(sessionID) {
       bound.delete(sessionID)
       conflicts.delete(sessionID)

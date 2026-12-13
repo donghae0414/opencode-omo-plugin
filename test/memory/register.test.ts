@@ -54,7 +54,8 @@ async function fixture(options: Record<string, unknown> = {}, host = createFakeS
     return event.system.map((part) => part.text)
   }
   const identity = async (sessionID: string) => (await registered.sessions.get(sessionID))!
-  return { host, run, system, identity, logs, warnings }
+  const turns = (sessionID: string) => registered.sessions.userTurns(sessionID)
+  return { host, run, system, identity, turns, logs, warnings }
 }
 
 const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex")
@@ -128,6 +129,20 @@ describe("memory wiring", () => {
     expect(migrated).toBe(current)
     expect(existsSync(join(hooks, "commit-msg"))).toBe(false)
     expect(readFileSync(join(hooks, "pre-commit"), "utf8")).toBe(foreign)
+  })
+
+  it("counts overlapping prompts of a session once each and a repeated message id once", async () => {
+    // given
+    const { host, turns } = await fixture()
+    const prompt = (messageID: string) =>
+      host.fire("prompt", { sessionID: "s1", messageID, prompt: { text: "hi" }, delivery: "steer" } as never)
+
+    // when
+    await Promise.all([prompt("m1"), prompt("m2"), prompt("m3")])
+    await prompt("m3")
+
+    // then
+    expect(await turns("s1")).toBe(3)
   })
 
   it("keeps a user claim only when the quote is the reply to the proposal right before it", async () => {

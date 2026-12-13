@@ -59,9 +59,11 @@ export async function registerMemory(
   })
   await ctx.session.hook("context", safeHook(options.warn, projection.context))
   // Omo-Turn 트레일러의 user turn 수이다. automation과 goal이 보낸 프롬프트는 사용자 입력이 아니다(senpi는 extension 입력을 세지 않는다).
+  // opencode에는 입력을 받아들인 뒤의 세션 훅이 없다. `prompt` 훅은 첨부와 스킬을 풀기 전에 실행되므로, 그 단계에서 실패한
+  // 입력도 센다(senpi는 받아들인 입력만 센다).
   await ctx.session.hook("prompt", safeHook(options.warn, async (event) => {
     if (event.metadata?.["automation"] !== undefined || event.metadata?.["source"] === "goal") return
-    await sessions.countUserTurn(event.sessionID)
+    await sessions.countUserTurn(event.sessionID, event.messageID)
   }))
   await ctx.tool.hook("execute.before", safeHook(options.warn, async (event) => {
     permission.before(event)
