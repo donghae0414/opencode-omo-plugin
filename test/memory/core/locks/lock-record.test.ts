@@ -8,11 +8,11 @@ import {
   acquireLock,
   createLockRecord,
   getProcessStartIdentity,
-  isHeld,
   releaseLock,
   setLockCandidateFsForTests,
   withLock,
 } from "../../../../src/memory/core/locks/index"
+import { isHeld } from "../../../../src/memory/core/locks/acquire"
 import { removeTree } from "../_support/remove-tree"
 
 const temporaryDirectories: string[] = []

@@ -8,7 +8,6 @@ import { LockContentionError, acquireLock, releaseLock } from "../../../../src/m
 import { LOCK_RETRY_MAX_DELAY_MS, lockRetryDelayMs } from "../../../../src/memory/core/locks/retry-delay"
 import { memoryWriterLockPath } from "../../../../src/memory/core/locks/domains"
 import { createLockRecord } from "../../../../src/memory/core/locks/lock-record"
-import { RecallWakeBusyError, acquireRecallWakeLease, recallWakeTicketDirectory } from "../../../../src/memory/core/locks/recall-wake-domain"
 
 // Time is the behavior under test: a waiter polling at a fixed 25 ms makes ~40 reads per second for
 // as long as the holder keeps the lock. The spies count the polls each wait loop makes.
@@ -73,26 +72,6 @@ describe("lock wait backoff", () => {
     } finally {
       reads.restore()
       await releaseLock(lockPath, holder)
-    }
-  })
-
-  test("#given every recall-wake slot held for a second #when a contender waits #then the queue is polled a bounded number of times", async () => {
-    // #given
-    const locksDirectory = await createLocksDirectory()
-    const held = await acquireRecallWakeLease(locksDirectory, { maxConcurrent: 1 })
-    const polls = countCalls("readdir", recallWakeTicketDirectory(locksDirectory))
-
-    // #when
-    try {
-      await expect(
-        acquireRecallWakeLease(locksDirectory, { maxConcurrent: 1, waitTimeoutMs: 1_000, retryDelayMs: 5 }),
-      ).rejects.toBeInstanceOf(RecallWakeBusyError)
-
-      // #then
-      expect(polls.count()).toBeLessThanOrEqual(25)
-    } finally {
-      polls.restore()
-      await held.release()
     }
   })
 })

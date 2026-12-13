@@ -13,11 +13,10 @@ import {
   acquireLock,
   createLockRecord,
   memoryWriterLockPath,
-  noticeLockPath,
-  receiptsLockPath,
   releaseLock,
   setLockCandidateFsForTests,
 } from "../../../../src/memory/core/locks/index"
+import { noticeLockPath, receiptsLockPath } from "../../../../src/memory/core/locks/domains"
 import type { LockRecord } from "../../../../src/memory/core/locks/lock-record"
 
 const temporaryDirectories: string[] = []

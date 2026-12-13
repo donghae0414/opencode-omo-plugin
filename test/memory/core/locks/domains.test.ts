@@ -13,7 +13,7 @@ import {
   runFinalizationLockPath,
   skillsUsageLockPath,
   transcriptStateLockPath,
-} from "../../../../src/memory/core/locks/index"
+} from "../../../../src/memory/core/locks/domains"
 
 describe("lock domain paths", () => {
   test("#given the runtime lock directory #when domain paths are resolved #then every protocol has a stable confined name", () => {
