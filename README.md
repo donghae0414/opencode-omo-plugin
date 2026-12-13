@@ -99,15 +99,33 @@ The plugin adds senpi's nine categories as subagents: `visual-engineering`, `art
 
 A category subagent runs on the model you set for it in `categories`. Without a model, it runs on the model of the session that starts it. The plugin has no default model and no fallback chain for a category.
 
+The `gate-reviewer` subagent has no `categories` entry. It uses the model of `deep` (else `unspecified-high`) at variant `high`. To set its model yourself, use opencode's `agents.gate-reviewer` with `"<provider>/<model>#<variant>"`.
+
+This `opencode.json` sets every category and `gate-reviewer` to senpi's default models. Replace the model ids with your own providers and models:
+
 ```json
 {
-  "package": "github:donghae0414/opencode-omo-plugin#main",
-  "options": {
-    "categories": {
-      "quick": { "model": "openai/gpt-6-luna-fast", "variant": "low" },
-      "writing": { "prompt_append": "Write in Korean.", "tools": { "shell": false } },
-      "architect": { "disable": true }
+  "plugins": [
+    "-opencode.goal",
+    {
+      "package": "github:donghae0414/opencode-omo-plugin#main",
+      "options": {
+        "categories": {
+          "visual-engineering": { "model": "google/gemini-4-argon", "variant": "low" },
+          "artistry": { "model": "anthropic/claude-fable-5-2", "variant": "max" },
+          "ultrabrain": { "model": "openai/gpt-6.2-astra", "variant": "max" },
+          "deep": { "model": "openai/gpt-6.2-astra", "variant": "medium" },
+          "architect": { "model": "anthropic/claude-fable-5-2", "variant": "xhigh" },
+          "quick": { "model": "openai/gpt-6-luna-fast", "variant": "low" },
+          "unspecified-low": { "model": "anthropic/claude-sonnet-5-5", "variant": "medium" },
+          "unspecified-high": { "model": "anthropic/claude-opus-5-5", "variant": "medium" },
+          "writing": { "model": "google/gemini-4-argon", "variant": "low" }
+        }
+      }
     }
+  ],
+  "agents": {
+    "gate-reviewer": { "model": "openai/gpt-6.2-astra#high" }
   }
 }
 ```
@@ -121,7 +139,7 @@ A category subagent runs on the model you set for it in `categories`. Without a 
 | `description` | Replaces senpi's description. The caller guidance stays. |
 | `tools` | opencode permission action names, such as `shell`, `edit` and `webfetch`, each `true` (allow) or `false` (deny). They are not tool names: opencode checks a `write` as `edit`, so `edit: false` blocks writes and `write: false` does not. A deny also wins over a global `permission` allow. |
 
-Other omo keys, such as `temperature`, `reasoningEffort` and `fallback_models`, have no opencode agent field. The plugin reports them in the server log and ignores them. A setting in opencode's own `agents.<category>` wins over the same setting in `categories`.
+Other omo keys, such as `temperature`, `reasoningEffort` and `fallback_models`, have no opencode agent field. The plugin reports them in the server log and ignores them. A setting in opencode's own `agents.<category>` or `agents.gate-reviewer` wins over the plugin.
 
 ## The `todo` tool
 
