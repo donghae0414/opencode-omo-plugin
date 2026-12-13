@@ -95,6 +95,23 @@ describe("memory wiring", () => {
     expect(event.system.filter((part) => part.text.startsWith("## memory\n"))).toHaveLength(1)
   })
 
+  it("keeps the tool when memory is disabled, like senpi, and answers every call with the unbound error", async () => {
+    // given
+    const { run, system } = await fixture({ enabled: false })
+
+    // when
+    const failure = await run("s1", create).then(() => undefined, (error: unknown) => error)
+    const parts = await system("s1")
+
+    // then
+    expect((failure as Error).message).toBe(
+      "memory: no memory identity bound to this session yet; the binding is re-established on the next user turn, or start a new session if this persists",
+    )
+    expect(parts).toHaveLength(1)
+    expect(parts[0]).toStartWith("## memory\nmemory - edit omo memory blocks")
+    expect(existsSync(memoryRoot)).toBe(false)
+  })
+
   it("creates the repo with senpi's seeds, hooks and local config on the first write", async () => {
     // given
     const { host, run, identity } = await fixture()

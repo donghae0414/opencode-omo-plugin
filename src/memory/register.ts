@@ -11,7 +11,7 @@ import { memoryHookChecker } from "./engine.ts"
 import { createOwnRepoReadPermission } from "./permission.ts"
 import { createMemoryProjection } from "./projection.ts"
 import { createMemoryReadVersionCapture } from "./read-versions.ts"
-import { createMemorySessions } from "./sessions.ts"
+import { createMemorySessions, type MemorySessions } from "./sessions.ts"
 import { registerMemoryTool } from "./tool.ts"
 
 type Context = Pick<Plugin.Context, "tool" | "event" | "storage"> & {
@@ -34,11 +34,6 @@ export async function registerMemory(
 ) {
   const now = options.now ?? Date.now
   const directory = ctx.location.directory
-  // senpi `wiring.ts`와 같다. 이 프로세스가 여는 모든 memory repo는 커밋 전에 옛 omo hook을 이 패키지의 checker로 바꾼다.
-  // 없는 hook은 만들지 않고, omo가 설치하지 않은 hook은 그대로 둔다. 등록은 프로세스에 하나이고, 다시 불러도 같은 동작이다.
-  useMemoryHookMigration((repoDir) => {
-    migrateMemoryHooks(repoDir, { checker: memoryHookChecker() })
-  })
   const sessions = createMemorySessions({
     storage: ctx.storage,
     settings,
@@ -47,16 +42,31 @@ export async function registerMemory(
     now,
     log: options.log,
   })
+  const tool = {
+    session: ctx.session,
+    warn: options.warn,
+    ...(options.callTimeoutMs === undefined ? {} : { callTimeoutMs: options.callTimeoutMs }),
+  }
+  if (!settings.enabled) {
+    // senpi `wiring-static.ts`는 memory가 꺼져도 도구를 등록한다. 세션은 바인딩되지 않으므로 실행하면 unbound 오류를 준다.
+    // senpi는 등록한 도구의 지침을 system prompt에 넣고 projection 블록은 넣지 않는다. 여기도 도구 섹션만 넣는다.
+    // 바인딩된 세션만 쓰는 훅(turn 수, 읽은 버전, 자기 repo 읽기 권한, hook 갱신)은 등록하지 않는다.
+    const unbound: MemorySessions = { ...sessions, get: async () => undefined, peek: () => undefined }
+    await registerMemoryTool(ctx.tool, { sessions: unbound, ...tool })
+    const projection = createMemoryProjection({ sessions: unbound, session: ctx.session, storage: ctx.storage, settings, now, warn: options.warn })
+    await ctx.session.hook("context", safeHook(options.warn, projection.context))
+    return { sessions: unbound }
+  }
+  // senpi `wiring.ts`와 같다. 이 프로세스가 여는 모든 memory repo는 커밋 전에 옛 omo hook을 이 패키지의 checker로 바꾼다.
+  // 없는 hook은 만들지 않고, omo가 설치하지 않은 hook은 그대로 둔다. 등록은 프로세스에 하나이고, 다시 불러도 같은 동작이다.
+  useMemoryHookMigration((repoDir) => {
+    migrateMemoryHooks(repoDir, { checker: memoryHookChecker() })
+  })
   const projection = createMemoryProjection({ sessions, session: ctx.session, storage: ctx.storage, settings, now, warn: options.warn })
   const reads = createMemoryReadVersionCapture(sessions, directory)
   const permission = createOwnRepoReadPermission(sessions, directory)
 
-  await registerMemoryTool(ctx.tool, {
-    sessions,
-    session: ctx.session,
-    warn: options.warn,
-    ...(options.callTimeoutMs === undefined ? {} : { callTimeoutMs: options.callTimeoutMs }),
-  })
+  await registerMemoryTool(ctx.tool, { sessions, ...tool })
   await ctx.session.hook("context", safeHook(options.warn, projection.context))
   // Omo-Turn 트레일러의 user turn 수이다. automation과 goal이 보낸 프롬프트는 사용자 입력이 아니다(senpi는 extension 입력을 세지 않는다).
   // opencode에는 입력을 받아들인 뒤의 세션 훅이 없다. `prompt` 훅은 첨부와 스킬을 풀기 전에 실행되므로, 그 단계에서 실패한
