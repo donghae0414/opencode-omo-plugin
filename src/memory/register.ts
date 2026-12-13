@@ -46,6 +46,7 @@ export async function registerMemory(
   await registerMemoryTool(ctx.tool, {
     sessions,
     session: ctx.session,
+    warn: options.warn,
     ...(options.callTimeoutMs === undefined ? {} : { callTimeoutMs: options.callTimeoutMs }),
   })
   await ctx.session.hook("context", safeHook(options.warn, projection.context))

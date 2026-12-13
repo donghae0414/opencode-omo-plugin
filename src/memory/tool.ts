@@ -81,9 +81,20 @@ export function registerMemoryTool(
   deps: {
     readonly sessions: MemorySessions
     readonly session: Pick<Plugin.Context["session"], "context">
+    readonly warn: (error: unknown) => void
     readonly callTimeoutMs?: number
   },
 ) {
+  /** 동의 교환은 `source: "user"`일 때만 읽는다. 대화를 읽지 못하면 교환이 없는 것으로 보고 claim을 `agent`로 낮춘다. */
+  const consentExchanges = async (params: MemoryToolParams, sessionID: string, call: { readonly toolCallId: string; readonly messageID: string }) => {
+    if (params.source !== "user") return []
+    try {
+      return pendingConsentExchange(await deps.session.context({ sessionID }), call)
+    } catch (error) {
+      deps.warn(error)
+      return []
+    }
+  }
   return tool.transform((editor) => {
     editor.add({
       name: MEMORY_TOOL_NAME,
@@ -94,22 +105,23 @@ export function registerMemoryTool(
         const { provenance: _ignored, ...params } = input as MemoryToolParams
         const { sessionID, messageID, id, signal } = context
         return deps.sessions.serial(sessionID, async () => {
-          const session = await deps.sessions.get(sessionID)
-          if (session === undefined) throw new ToolError({ message: `${MEMORY_TOOL_NAME}: ${UNBOUND_IDENTITY_MESSAGE}` })
-          // 호출 시점에 이 세션이 읽은 버전을 복사한다. 그 뒤에 바뀐 블록에 대한 쓰기는 거부된다.
-          const expectedVersions = new Map(session.observedVersions)
-          const observedAliases = session.observedAliases.size > 0 ? new Map(session.observedAliases) : undefined
-          const provenance: MemoryToolProvenance = {
-            sessionId: sessionID,
-            userTurns: await deps.sessions.userTurns(sessionID),
-            claim: resolveClaimReceipt(
-              { source: params.source, userQuote: params.user_quote },
-              pendingConsentExchange(await deps.session.context({ sessionID }), { toolCallId: id, messageID }),
-            ),
-          }
           let stage: MemoryCallStage = "prepare"
+          // 세션 조회와 provenance 준비도 시간 제한과 취소 안에서 한다. 멈춘 요청이 이 세션의 queue를 계속 막지 않게 한다.
           const outcome = await boundMemoryCall(
             async () => {
+              const session = await deps.sessions.get(sessionID)
+              if (session === undefined) throw new MemoryToolError(`${MEMORY_TOOL_NAME}: ${UNBOUND_IDENTITY_MESSAGE}`)
+              // 호출 시점에 이 세션이 읽은 버전을 복사한다. 그 뒤에 바뀐 블록에 대한 쓰기는 거부된다.
+              const expectedVersions = new Map(session.observedVersions)
+              const observedAliases = session.observedAliases.size > 0 ? new Map(session.observedAliases) : undefined
+              const provenance: MemoryToolProvenance = {
+                sessionId: sessionID,
+                userTurns: await deps.sessions.userTurns(sessionID),
+                claim: resolveClaimReceipt(
+                  { source: params.source, userQuote: params.user_quote },
+                  await consentExchanges(params, sessionID, { toolCallId: id, messageID }),
+                ),
+              }
               const { repo, lock, author } = await prepareMemoryEngineSession(session.identity, session.paths)
               const result = await runMemoryTool({
                 repo,

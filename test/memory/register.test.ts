@@ -26,7 +26,7 @@ const git = (cwd: string, ...args: string[]) => {
   return result.stdout
 }
 
-async function fixture(options: Record<string, unknown> = {}, host = createFakeServerContext({ directory: work })) {
+async function fixture(options: Record<string, unknown> = {}, host = createFakeServerContext({ directory: work }), extra: { readonly callTimeoutMs?: number } = {}) {
   const logs: string[] = []
   const warnings: unknown[] = []
   const memory = readSettings({ memory: options }, () => {}).memory
@@ -35,6 +35,7 @@ async function fixture(options: Record<string, unknown> = {}, host = createFakeS
     log: (message) => void logs.push(message),
     memoryRoot,
     now: () => 1_000,
+    ...extra,
   })
   const tool = host.tools().find((candidate) => candidate.name === "memory")
   if (!tool) throw new Error("memory tool not registered")
@@ -128,6 +129,49 @@ describe("memory wiring", () => {
     expect(downgraded).toContain("Omo-Claim-Source: agent")
     expect(downgraded).toContain("Omo-Claim-Downgraded: unverified-user-quote")
   })
+
+  it("reads the conversation only for a user claim and downgrades the claim when it cannot", async () => {
+    // given
+    const host = createFakeServerContext({ directory: work })
+    let reads = 0
+    Object.assign(host.context.session, {
+      context: async () => {
+        reads += 1
+        throw new Error("context unavailable")
+      },
+    })
+    const { run, identity, warnings } = await fixture({}, host)
+
+    // when
+    await run("s1", { ...create, source: "agent" })
+    await run("s1", { ...create, file_path: "system/inferred.md" })
+    const readsWithoutUserClaim = reads
+    await run("s1", { ...create, file_path: "system/user.md", source: "user", user_quote: "네" })
+
+    // then
+    const { paths } = await identity("s1")
+    const message = git(paths.repo, "log", "-1", "--format=%B")
+    expect(readsWithoutUserClaim).toBe(0)
+    expect(reads).toBe(1)
+    expect(message).toContain("Omo-Claim-Source: agent")
+    expect(message).toContain("Omo-Claim-Downgraded: unverified-user-quote")
+    expect(warnings).toEqual([new Error("context unavailable")])
+  })
+
+  it("stops a call whose conversation read never settles and frees the session queue", async () => {
+    // given
+    const host = createFakeServerContext({ directory: work })
+    Object.assign(host.context.session, { context: () => new Promise(() => {}) })
+    const { run } = await fixture({}, host, { callTimeoutMs: 2_000 })
+
+    // when
+    const stuck = await run("s1", { ...create, source: "user", user_quote: "네" }).then(() => undefined, (error: unknown) => error)
+    const next = await run("s1", { ...create, file_path: "system/next.md" })
+
+    // then
+    expect((stuck as Error).message).toStartWith("memory: create did not finish within 2s (stopped while preparing the memory repository).")
+    expect(String((next as { content: string }).content)).toStartWith("Memory create committed locally")
+  }, 15_000)
 
   it("refuses a write to a block that changed after this session read it", async () => {
     // given
