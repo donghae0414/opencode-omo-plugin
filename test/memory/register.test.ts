@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createFakeServerContext, type SessionMessages } from "../helpers/fake-context.ts"
@@ -186,7 +186,8 @@ describe("memory wiring", () => {
     await run("s1", create)
     const { paths } = await identity("s1")
     const file = join(paths.repo, "system", "build.md")
-    const start = (tool: string, id: string) => host.fireTool("execute.before", { tool, sessionID: "s1", id, codemode: false, input: { path: file } } as never)
+    const start = (tool: string, id: string) =>
+      host.fireTool("execute.before", { tool, sessionID: "s1", messageID: "m1", id, codemode: false, input: { path: file } } as never)
     const evaluate = (action: string, resources: string[], id: string, effect = "ask") =>
       host.evaluate({ sessionID: "s1", action, resources, source: { type: "tool", id }, effect } as never)
 
@@ -204,6 +205,84 @@ describe("memory wiring", () => {
 
     // then
     expect(results.map((result) => result.effect)).toEqual(["allow", "allow", "ask", "ask", "ask", "deny"])
+  })
+
+  it("allows only paths whose real location is inside the repo it saw first, like senpi's project grants", async () => {
+    // given
+    const { host, run, identity } = await fixture()
+    await run("s1", create)
+    const { paths } = await identity("s1")
+    const outside = join(root, "outside")
+    mkdirSync(outside)
+    writeFileSync(join(outside, "note.md"), "outside")
+    symlinkSync(outside, join(paths.repo, "linked"))
+    symlinkSync(join(root, "not-yet"), join(paths.repo, "dangling.md"))
+    await host.fireTool("execute.before", { tool: "read", sessionID: "s1", messageID: "m1", id: "r1", codemode: false, input: {} } as never)
+    const read = async (path: string) =>
+      (await host.evaluate({ sessionID: "s1", action: "read", resources: [path], source: { type: "tool", id: "r1" }, effect: "ask" } as never)).effect
+
+    // when
+    const results = [
+      await read(join(paths.repo, "system", "build.md")),
+      await read(join(paths.repo, "system", "missing.md")),
+      await read(join(paths.repo, "system")),
+      await read(join(paths.repo, "linked", "note.md")),
+      await read(join(paths.repo, "linked", "missing.md")),
+      await read(join(paths.repo, "dangling.md")),
+      await read(join(paths.repo, "system", "build.md", "missing.md")),
+    ]
+    const moved = `${paths.repo}.moved`
+    renameSync(paths.repo, moved)
+    mkdirSync(join(root, "other", "system"), { recursive: true })
+    writeFileSync(join(root, "other", "system", "build.md"), "other")
+    symlinkSync(join(root, "other"), paths.repo)
+    const replaced = await read(join(paths.repo, "system", "build.md"))
+
+    // then
+    expect(results).toEqual(["allow", "allow", "allow", "ask", "ask", "ask", "ask"])
+    expect(replaced).toBe("ask")
+  })
+
+  it("leaves ask when the read call belongs to another session or the Code Mode origin is unclear", async () => {
+    // given
+    const { host, run, identity } = await fixture()
+    await run("s1", create)
+    await identity("s2")
+    const { paths } = await identity("s1")
+    const file = join(paths.repo, "system", "build.md")
+    const start = (id: string, tool: string, sessionID: string, messageID: string, codemode: boolean) =>
+      host.fireTool("execute.before", { tool, sessionID, messageID, id, codemode, input: {} } as never)
+    const evaluate = async (id: string) =>
+      (await host.evaluate({ sessionID: "s1", action: "read", resources: [file], source: { type: "tool", id }, effect: "ask" } as never)).effect
+
+    // when
+    await start("other", "read", "s2", "m9", false)
+    const foreign = await evaluate("other")
+    await start("x1", "execute", "s1", "m1", false)
+    await start("x1-read", "read", "s1", "m1", true)
+    const codemodeRead = await evaluate("x1")
+    await start("x2", "execute", "s1", "m1", false)
+    const twoExecutes = await evaluate("x1")
+    await start("x3", "execute", "s1", "m3", false)
+    await start("x3-write", "write", "s1", "m3", true)
+    const codemodeWrite = await evaluate("x3")
+
+    // then
+    expect([foreign, codemodeRead, twoExecutes, codemodeWrite]).toEqual(["ask", "allow", "ask", "ask"])
+  })
+
+  it.skipIf(process.platform !== "win32")("refuses the git metadata in any letter case on Windows", async () => {
+    // given
+    const { host, run, identity } = await fixture()
+    await run("s1", create)
+    const { paths } = await identity("s1")
+    await host.fireTool("execute.before", { tool: "read", sessionID: "s1", messageID: "m1", id: "r1", codemode: false, input: {} } as never)
+
+    // when
+    const result = await host.evaluate({ sessionID: "s1", action: "read", resources: [join(paths.repo, ".GIT", "config")], source: { type: "tool", id: "r1" }, effect: "ask" } as never)
+
+    // then
+    expect(result.effect).toBe("ask")
   })
 
   it("serializes a session's parallel calls", async () => {

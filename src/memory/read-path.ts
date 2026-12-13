@@ -9,7 +9,7 @@ import { userHomeDir } from "./core/identity/home-directory"
 /** macOS autofs 트리거이다. 이 경로를 풀면 automounter가 멈춘 경우 스레드가 멈출 수 있어서 문자열로만 비교한다. */
 const DARWIN_AUTOMOUNT_TRIGGERS = ["/home", "/net", "/system/volumes/data/home", "/system/volumes/data/net"]
 
-function isDarwinAutomountTriggerPath(path: string): boolean {
+export function isDarwinAutomountTriggerPath(path: string): boolean {
   if (process.platform !== "darwin") return false
   const lexical = posix.resolve(path).toLowerCase()
   if (!DARWIN_AUTOMOUNT_TRIGGERS.some((trigger) => lexical === trigger || lexical.startsWith(`${trigger}/`))) return false

@@ -65,6 +65,7 @@ export async function registerMemory(
   await ctx.permission.hook("evaluate", safeHook(options.warn, permission.evaluate))
   const events = ctx.event.subscribe({ types: ["session.deleted"] })
   const forget = safeHook(options.warn, async (sessionID: string) => {
+    permission.forget(sessionID)
     await Promise.all([sessions.forget(sessionID), projection.forget(sessionID)])
   })
   void safeHook(options.warn, async () => { for await (const event of events) await forget(event.data.sessionID) })()
