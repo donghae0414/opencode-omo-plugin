@@ -404,15 +404,40 @@ describe("memory wiring", () => {
   })
 
   it("serializes a session's parallel calls", async () => {
-    // given
-    const { run, identity } = await fixture()
+    // given: 찫 호출은 준비 단계(대화 읽기)에서 멈춘다
+    const host = createFakeServerContext({ directory: work })
+    const held = Promise.withResolvers<void>()
+    const entered = Promise.withResolvers<void>()
+    const order: string[] = []
+    let reads = 0
+    Object.assign(host.context.session, {
+      context: async () => {
+        reads += 1
+        order.push(`read ${reads}`)
+        if (reads === 1) {
+          entered.resolve()
+          await held.promise
+        }
+        return []
+      },
+    })
+    const { run, identity } = await fixture({}, host)
+    const user = { source: "user", user_quote: "네" }
 
-    // when
-    const results = await Promise.all([1, 2, 3].map((n) => run("s1", { ...create, file_path: `system/n${n}.md` })))
+    // when: 두 번째 호출을 넣고, 찫 호출이 멈춘 뒤에 풀어 준다
+    const first = run("s1", { ...create, file_path: "system/n1.md", ...user }).then((result) => {
+      order.push("call 1 done")
+      return result
+    })
+    const second = run("s1", { ...create, file_path: "system/n2.md", ...user })
+    await entered.promise
+    held.resolve()
+    const results = await Promise.all([first, second])
 
-    // then
+    // then: 두 번째 호출은 찫 호출이 끝난 뒤에야 준비를 시작한다
     const { paths } = await identity("s1")
+    expect(order).toEqual(["read 1", "call 1 done", "read 2"])
     expect(results.every((result) => String((result as { content: string }).content).startsWith("Memory create committed locally"))).toBe(true)
-    expect(git(paths.repo, "log", "--format=%s").trim().split("\n")).toHaveLength(4)
+    expect(git(paths.repo, "log", "--format=%s").trim().split("\n")).toHaveLength(3)
   })
 })
