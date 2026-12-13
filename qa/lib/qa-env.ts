@@ -141,9 +141,11 @@ type QaConfig = {
   readonly config?: Readonly<Record<string, unknown>>
   /** Environment variables for the OpenCode server that replace the inherited ones, such as `PATH`. */
   readonly env?: Readonly<Record<string, string | undefined>>
+  /** true이면 서버의 HOME(Windows는 USERPROFILE)을 실행 루트 아래 `home`으로 바꾼다. 실제 홈의 memory를 건드리지 않는다. */
+  readonly isolateHome?: boolean
 }
 
-export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", pluginSpec], config: extra = {}, env: override = {} }: QaConfig) {
+export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", pluginSpec], config: extra = {}, env: override = {}, isolateHome = false }: QaConfig) {
   const root = await mkdtemp(join(tmpdir(), "opencode-omo-plugin-"))
   const work = join(root, "work")
   const runID = randomBytes(16).toString("hex")
@@ -153,6 +155,7 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
   const config = join(root, "config", "opencode")
   const data = join(root, "data", "opencode")
   const serverLog = join(root, "server.log")
+  const home = join(root, "home")
   const env = {
     ...process.env,
     XDG_CONFIG_HOME: dirname(config),
@@ -166,6 +169,7 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
     OPENCODE_DISABLE_CLAUDE_CODE: "1",
     OPENCODE_PASSWORD: undefined,
     OPENCODE_SERVER_PASSWORD: password,
+    ...(isolateHome ? { HOME: home, USERPROFILE: home } : {}),
     ...override,
     [marker]: runID,
   }
@@ -233,7 +237,7 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
     return response.status === 204 ? undefined : response.json()
   }
   try {
-    await Promise.all([mkdir(config, { recursive: true }), mkdir(data, { recursive: true }), initGit(work)])
+    await Promise.all([mkdir(config, { recursive: true }), mkdir(data, { recursive: true }), mkdir(home), initGit(work)])
     await writeFile(join(config, "opencode.json"), JSON.stringify({
       $schema: "https://opencode.ai/config.json", model, small_model: model, permission: "allow", plugins, ...extra,
     }))
@@ -269,7 +273,7 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
     get url() { return url },
     get serverPid() { return server?.pid },
     pluginTarget: typeof pluginSpec === "string" ? pluginSpec : pluginSpec.package,
-    password, env, root, work, serverLog, request, track, stop,
+    password, env, root, work, home, serverLog, request, track, stop,
     async createSession({ directory = work }: { readonly directory?: string } = {}) {
       if (directory !== work) {
         if (dirname(directory) !== join(root, "projects") || resolve(directory) !== directory) {

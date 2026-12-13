@@ -193,6 +193,17 @@ export class QaHost {
     return requests
   }
 
+  async permissions({ sessionID }: Pick<Session, "sessionID">, label: string, directory = this.env.work) {
+    const result = await this.client.rpc.call({
+      rpcID: "qa-tool-probe", method: "permissions", location: { directory }, input: { sessionID },
+    }, this.options)
+    const value: unknown = result.output
+    check(isRecord(value) && Array.isArray(value.evaluations), "invalid permission probe response")
+    const evaluations = value.evaluations as Array<{ readonly action: string; readonly resources: readonly string[]; readonly effect: string }>
+    this.observations[label] = evaluations
+    return evaluations
+  }
+
   async transcript({ sessionID }: Pick<Session, "sessionID">, label: string) {
     const messages = await this.client.session.context({ sessionID }, this.options)
     this.transcripts[label] = messages
@@ -222,4 +233,7 @@ export type ProbedMessage = {
   readonly length: number
   readonly results: readonly { readonly name: string; readonly type: string; readonly blocks: readonly string[] }[]
 }
-export type ProbedRequest = { readonly model: string; readonly subagent?: string; readonly messages: readonly ProbedMessage[] }
+export type ProbedSystemPart = { readonly type: string; readonly head: string; readonly tail: string; readonly length: number }
+export type ProbedRequest = {
+  readonly model: string; readonly subagent?: string; readonly system: readonly ProbedSystemPart[]; readonly messages: readonly ProbedMessage[]
+}

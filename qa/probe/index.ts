@@ -10,6 +10,10 @@ export const toolProbeRpc = Rpc.define({
       input: { type: "object" },
       output: { type: "object", required: ["names"], properties: { names: { type: "array", items: { type: "string" } } } },
     },
+    permissions: {
+      input: { type: "object", required: ["sessionID"], properties: { sessionID: { type: "string" } } },
+      output: { type: "object", required: ["evaluations"], properties: { evaluations: { type: "array", items: { type: "object" } } } },
+    },
     contexts: {
       input: { type: "object", required: ["sessionID"], properties: { sessionID: { type: "string" } } },
       output: { type: "object", required: ["requests"], properties: { requests: { type: "array", items: { type: "object" } } } },
@@ -19,6 +23,7 @@ export const toolProbeRpc = Rpc.define({
 } as const)
 
 type Result = { readonly name: string; readonly type: string; readonly blocks: readonly string[] }
+type Part = { readonly type: string; readonly head: string; readonly tail: string; readonly length: number }
 type Seen = {
   readonly role: string; readonly head: string; readonly tail: string; readonly length: number; readonly results: readonly Result[]
 }
@@ -34,10 +39,12 @@ function blocks(result: ResultValue) {
 export default Plugin.define({
   id: toolProbeRpc.id,
   async setup(ctx) {
-    const requests = new Map<string, Array<{ readonly model: string; readonly subagent?: string; readonly messages: readonly Seen[] }>>()
+    const requests = new Map<string, Array<{
+      readonly model: string; readonly subagent?: string; readonly system: readonly Part[]; readonly messages: readonly Seen[]
+    }>>()
     // 이 플러그인은 검사 대상 플러그인 뒤에 로드한다. 그래서 이 훅은 대상 플러그인이 바꾼 요청을 본다.
     // 기록이 작도록 각 메시지의 앞부분, 끝부분, 길이를 남긴다. 도구 결과마다 도구 이름, 결과 형식, 텍스트 블록마다의 끝부분을 남긴다.
-    // `subagent` 도구의 설명(서브에이전트 목록 포함)도 남긴다.
+    // `subagent` 도구의 설명(서브에이전트 목록 포함)도 남긴다. system part마다 앞부분, 끝부분, 길이를 남긴다(memory projection 확인용).
     await ctx.session.hook("context", (event) => {
       const messages = event.messages.map((message) => {
         const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("")
@@ -45,12 +52,29 @@ export default Plugin.define({
           part.type === "tool-result" ? [{ name: part.name, type: part.result.type, blocks: blocks(part.result) }] : [])
         return { role: message.role, head: text.slice(0, 80), tail: text.slice(-6000), length: text.length, results }
       })
+      const system = event.system.map((part) => {
+        const text = part.type === "text" ? part.text : ""
+        return { type: part.type, head: text.slice(0, 200), tail: text.slice(-6000), length: text.length }
+      })
       const subagent = event.tools.subagent?.description
-      requests.set(event.sessionID, [...requests.get(event.sessionID) ?? [], { model: event.model.id, ...(subagent ? { subagent } : {}), messages }])
+      requests.set(event.sessionID, [...requests.get(event.sessionID) ?? [], { model: event.model.id, ...(subagent ? { subagent } : {}), system, messages }])
+    })
+    // 권한 평가마다 동작, 자원, 앞 플러그인의 훅이 지난 뒤의 결과를 남긴다. QA는 사람이 답할 수 없으므로 남은 `ask`는 기록한 뒤 `deny`로 바꾼다.
+    const evaluations = new Map<string, Array<{ readonly action: string; readonly resources: readonly string[]; readonly effect: string }>>()
+    await ctx.permission.hook("evaluate", (event) => {
+      evaluations.set(event.sessionID, [...evaluations.get(event.sessionID) ?? [], { action: event.action, resources: [...event.resources], effect: event.effect }])
+      if (event.effect === "ask") {
+        event.effect = "deny"
+        event.message = "qa-tool-probe denies permission requests that would wait for a person"
+      }
     })
     await ctx.rpc.register(toolProbeRpc, {
       async tools() {
         return { names: (await ctx.tool.list()).map((tool) => tool.id) }
+      },
+      async permissions(input) {
+        const { sessionID } = input as { readonly sessionID: string }
+        return { evaluations: evaluations.get(sessionID) ?? [] }
       },
       async contexts(input) {
         const { sessionID } = input as { readonly sessionID: string }
