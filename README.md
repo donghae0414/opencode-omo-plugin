@@ -97,9 +97,13 @@ The explore prompt only names the LSP tools that are registered, so with `lsp.en
 
 The plugin adds senpi's nine categories as subagents: `visual-engineering`, `artistry`, `ultrabrain`, `deep`, `architect`, `quick`, `unspecified-low`, `unspecified-high` and `writing`. The main agent sees them in the subagent list of the `subagent` tool, with senpi's description and caller guidance. A new category subagent gets senpi's category text after its prompt.
 
-A category subagent runs on the model you set for it in `categories`. Without a model, it runs on the model of the session that starts it. The plugin has no default model and no fallback chain for a category.
+How the models are chosen:
 
-The `gate-reviewer` subagent has no `categories` entry. It uses the model of `deep` (else `unspecified-high`) at variant `high`. To set its model yourself, use opencode's `agents.gate-reviewer` with `"<provider>/<model>#<variant>"`.
+- **Categories** are the nine subagents above. Each one runs on its `categories.<name>.model`. Without a model, it runs on the model of the session that calls it. There is no default model and no fallback chain.
+- **`deep`** is one of the nine categories. Nothing else about it is special.
+- **`gate-reviewer`** is a separate subagent, not a category. It borrows the model of `categories.deep`, else of `categories.unspecified-high`, and runs it at variant `high`. If neither has a model, it runs on the caller's model.
+- Only the plugin's `categories` count for `gate-reviewer`. opencode's `agents.deep` changes the `deep` subagent, not `gate-reviewer`.
+- opencode's `agents.gate-reviewer.model` (`"<provider>/<model>#<variant>"`) sets `gate-reviewer` directly and wins over all of the above.
 
 This `opencode.json` sets every category and `gate-reviewer` to senpi's default models. Replace the model ids with your own providers and models:
 
@@ -139,7 +143,7 @@ This `opencode.json` sets every category and `gate-reviewer` to senpi's default 
 | `description` | Replaces senpi's description. The caller guidance stays. |
 | `tools` | opencode permission action names, such as `shell`, `edit` and `webfetch`, each `true` (allow) or `false` (deny). They are not tool names: opencode checks a `write` as `edit`, so `edit: false` blocks writes and `write: false` does not. A deny also wins over a global `permission` allow. |
 
-Other omo keys, such as `temperature`, `reasoningEffort` and `fallback_models`, have no opencode agent field. The plugin reports them in the server log and ignores them. A setting in opencode's own `agents.<category>` or `agents.gate-reviewer` wins over the plugin.
+Other omo keys, such as `temperature`, `reasoningEffort` and `fallback_models`, have no opencode agent field. The plugin reports them in the server log and ignores them. A setting in opencode's own `agents.<category>` wins over the same setting in `categories`.
 
 ## The `todo` tool
 
