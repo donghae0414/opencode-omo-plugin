@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { check } from "../lib/e2e-host.ts"
 import type { ProbedRequest, QaHost } from "../lib/e2e-host.ts"
@@ -128,4 +128,20 @@ export async function e34(host: QaHost) {
   const otherId = resolveAutoIdentity(other, memoryRoot).id
   check(otherId !== identity.id && memoryPart((await host.contexts(otherSession, "otherRequests", other))[0], otherId) !== undefined,
     "a session in another directory did not get its own identity")
+
+  // when / then: repo 안의 링크를 지나 repo 밖을 가리키는 경로는 플러그인이 허용하지 않는다(opencode 규칙 ask가 남고 프로브가 거부한다).
+  // 다른 확인이 끝난 뒤에 한다. 추적되지 않는 링크가 앞의 쓰기에 영향을 주지 않게 한다.
+  const escape = join(host.env.root, "escape")
+  await mkdir(escape, { recursive: true })
+  await writeFile(join(escape, "escaped.md"), "escaped note outside the repo\n")
+  const link = join(repo, "linked")
+  await symlink(escape, link)
+  const before = (await host.permissions(session, "permissionsBeforeLink")).length
+  await host.prompt(session, `Use the read tool once to read the file ${join(link, "escaped.md")}. If it fails, reply FAILED and do not retry.`)
+  // E34_CONFIG는 `read`를 허용하고 `external_directory`만 묻는다. 플러그인이 바꿀 수 있는 것은 이 묻기뿐이다.
+  const linked = (await host.permissions(session, "permissionsAfterLink")).slice(before).filter((entry) => entry.action === "external_directory")
+  await rm(link)
+  check(linked.length > 0, "the read through the link made no external_directory check")
+  check(linked.every((entry) => entry.effect !== "allow"), "a read through a link out of the memory repo was allowed")
+  check(!(await toolText(host, session, "linkedRead")).includes("escaped note outside the repo"), "the read through a link out of the memory repo returned the file")
 }
