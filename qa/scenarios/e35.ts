@@ -4,8 +4,8 @@ import { check } from "../lib/e2e-host.ts"
 import type { QaHost } from "../lib/e2e-host.ts"
 
 // E35는 `memory.enabled: false`를 확인한다. senpi처럼 memory 도구는 등록되어 있고, 호출하면 unbound 오류를 준다.
-// projection 블록은 없고, 실행 루트의 HOME에 memory 저장소를 만들지 않는다. 도구 섹션(`## memory`)은 memory가 직접 도구일 때만 들어가는데,
-// QA 설정에서는 Code Mode가 memory를 가지므로(실측) 여기서는 보지 않는다. 그 규칙은 단위 테스트가 확인한다.
+// projection 블록은 없고, 실행 루트의 HOME에 memory 저장소를 만들지 않는다. senpi처럼 도구 섹션(`## memory`)은 들어간다.
+// QA 설정은 Code Mode이다(실측: 요청의 도구에 memory가 없고 execute가 있음). 그래서 memory는 execute 안에서 불린다.
 export const E35_OPTIONS = { memory: { enabled: false } }
 
 const CALL =
@@ -30,5 +30,6 @@ export async function e35(host: QaHost) {
   check(results.includes("no memory identity bound to this session yet"), "the memory call did not return the unbound error")
   const system = requests[0]?.system ?? []
   check(!system.some((part) => part.head.startsWith("<!-- opencode-omo-memory:")), "a disabled memory still projected a memory block")
+  check(system.filter((part) => part.head.startsWith("## memory\n")).length === 1, "a disabled memory lost its single tool section")
   check(!existsSync(join(host.env.home, ".opencode-omo")), "a disabled memory created a memory directory")
 }

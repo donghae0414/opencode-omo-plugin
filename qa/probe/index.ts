@@ -40,11 +40,11 @@ export default Plugin.define({
   id: toolProbeRpc.id,
   async setup(ctx) {
     const requests = new Map<string, Array<{
-      readonly model: string; readonly subagent?: string; readonly system: readonly Part[]; readonly messages: readonly Seen[]
+      readonly model: string; readonly subagent?: string; readonly tools: readonly string[]; readonly system: readonly Part[]; readonly messages: readonly Seen[]
     }>>()
     // 이 플러그인은 검사 대상 플러그인 뒤에 로드한다. 그래서 이 훅은 대상 플러그인이 바꾼 요청을 본다.
     // 기록이 작도록 각 메시지의 앞부분, 끝부분, 길이를 남긴다. 도구 결과마다 도구 이름, 결과 형식, 텍스트 블록마다의 끝부분을 남긴다.
-    // `subagent` 도구의 설명(서브에이전트 목록 포함)도 남긴다. system part마다 앞부분, 끝부분, 길이를 남긴다(memory projection 확인용).
+    // 모델에게 보이는 도구 이름과 `subagent` 도구의 설명(서브에이전트 목록 포함)도 남긴다. system part마다 앞부분, 끝부분, 길이를 남긴다(memory projection 확인용).
     await ctx.session.hook("context", (event) => {
       const messages = event.messages.map((message) => {
         const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("")
@@ -57,7 +57,7 @@ export default Plugin.define({
         return { type: part.type, head: text.slice(0, 200), tail: text.slice(-6000), length: text.length }
       })
       const subagent = event.tools.subagent?.description
-      requests.set(event.sessionID, [...requests.get(event.sessionID) ?? [], { model: event.model.id, ...(subagent ? { subagent } : {}), system, messages }])
+      requests.set(event.sessionID, [...requests.get(event.sessionID) ?? [], { model: event.model.id, ...(subagent ? { subagent } : {}), tools: Object.keys(event.tools), system, messages }])
     })
     // 권한 평가마다 동작, 자원, 앞 플러그인의 훅이 지난 뒤의 결과를 남긴다. QA는 사람이 답할 수 없으므로 남은 `ask`는 기록한 뒤 `deny`로 바꾼다.
     const evaluations = new Map<string, Array<{ readonly action: string; readonly resources: readonly string[]; readonly effect: string }>>()

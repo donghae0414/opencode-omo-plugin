@@ -235,5 +235,5 @@ export type ProbedMessage = {
 }
 export type ProbedSystemPart = { readonly type: string; readonly head: string; readonly tail: string; readonly length: number }
 export type ProbedRequest = {
-  readonly model: string; readonly subagent?: string; readonly system: readonly ProbedSystemPart[]; readonly messages: readonly ProbedMessage[]
+  readonly model: string; readonly subagent?: string; readonly tools: readonly string[]; readonly system: readonly ProbedSystemPart[]; readonly messages: readonly ProbedMessage[]
 }
