@@ -1,7 +1,7 @@
 // Storage layout constants and path builders for memory identities.
 // Layout decision (plan todo 3): <memory-root>/agents/<safe-id>/{repo,runtime/...}
-// where memory-root = ~/.opencode-omo/memory. opencode-omo-plugin: no OMO_MEMORY_HOME override, and a
-// root other than senpi's ~/.omo/memory, so the two harnesses never share a repository.
+// opencode-omo-plugin: memory-root는 ~/.opencode-omo/memory이다. OMO_MEMORY_HOME 재정의는 없다. senpi의
+// ~/.omo/memory와 다른 루트를 써서 두 하네스가 같은 repo를 쓰지 않게 한다.
 
 import { join } from "node:path"
 import { userHomeDir } from "./home-directory"

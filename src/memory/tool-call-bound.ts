@@ -1,9 +1,9 @@
-// senpi omo-senpi `components/memory/tool-call-bound.ts`(oh-my-openagent ceec5ecc4b)를 그대로 옮겼다.
+// senpi omo-senpi `components/memory/tool-call-bound.ts`(oh-my-openagent ceec5ecc4b)를 옮겼다. 코드는 같고 주석만 한국어로 썼다.
 import type { MemoryWriteStage } from "./core/tools/commit-write"
 
 /**
- * Whole-call budget for one memory write. Every git step already has its own deadline (the commit's is 120 s), so this
- * only fires when something below git never settles, e.g. filesystem calls parked on a wedged mount.
+ * memory 쓰기 호출 하나의 전체 시간 제한이다. git 단계마다 이미 제한이 있다(커밋은 120초). 그래서 이 제한은 git 아래의 작업이 끝나지
+ * 않을 때(예: 멈춘 마운트의 파일시스템 호출)만 동작한다.
  */
 export const MEMORY_CALL_TIMEOUT_MS = 180_000
 
@@ -18,7 +18,10 @@ const STAGE_TEXT: Record<MemoryCallStage, string> = {
   report: "reporting the write",
 }
 
-/** `stopped` turns true, before the caller hears of it, once the call has answered with a timeout or a cancellation. */
+/**
+ * 호출이 시간 초과나 취소로 답하면, 호출자가 그 답을 받기 전에 `stopped`가 true가 된다. senpi는 이 값으로 늦게 끝난 쓰기의
+ * onCommit과 write notice를 건너뛴다. 이 포트에는 그 두 가지가 없어서 `src/memory/tool.ts`는 이 값을 읽지 않는다.
+ */
 export interface MemoryCallState {
   readonly stopped: boolean
 }
@@ -32,9 +35,8 @@ export type BoundedCall<T> =
   | { readonly kind: "stopped"; readonly message: string }
 
 /**
- * Starts `start` unless `signal` already aborted, then waits until it settles, `signal` aborts, or `timeoutMs` passes.
- * Work that is stopped keeps running in the background (a write cannot be undone halfway); its result is dropped, and
- * it reads `state.stopped` to skip anything that would present it as a normal outcome.
+ * `signal`이 이미 취소되지 않았으면 `start`를 시작하고, 작업이 끝나거나 `signal`이 취소되거나 `timeoutMs`가 지날 때까지 기다린다.
+ * 멈춘 작업은 백그라운드에서 계속 실행된다(쓰기는 중간에 되돌릴 수 없다). 그 결과는 버린다.
  */
 export async function boundMemoryCall<T>(
   start: (state: MemoryCallState) => Promise<T>,

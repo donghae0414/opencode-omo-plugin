@@ -60,7 +60,7 @@ function renderSystemNode(node: SystemTreeNode, lines: string[], indent: number,
   }
 }
 
-// opencode-omo-plugin: the sentinel names this plugin instead of senpi (`senpi-memory`).
+// opencode-omo-plugin: 표지 이름은 senpi(`senpi-memory`) 대신 이 플러그인의 이름이다.
 const MEMORY_BLOCK_MARKER = "opencode-omo-memory"
 
 export function markMemoryBlock(identity: string, block: string): string {

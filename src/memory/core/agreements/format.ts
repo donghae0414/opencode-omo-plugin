@@ -121,7 +121,7 @@ function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementI
   }
 }
 
-// opencode-omo-plugin: copied from memory-core facts/person-routing.ts, which this port leaves out.
+// opencode-omo-plugin: memory-core facts/person-routing.ts에서 복사했다. 이 포트는 그 파일을 옮기지 않는다.
 function normalizeObservationText(text: string): string {
   const collapsed = text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim()
   const uncommented = collapsed.replace(/<!--[\s\S]*?-->\s*$/, "").trim()

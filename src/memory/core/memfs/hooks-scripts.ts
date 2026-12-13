@@ -4,7 +4,7 @@ import { MEMORY_FRONTMATTER_KEYS } from "./frontmatter-keys"
  * Git hook scripts installed into memory repositories, kept as data so the
  * installer can rewrite them verbatim on every git operation.
  *
- * opencode-omo-plugin: the post-commit mirror push (sync) is left out; only pre-commit and commit-msg are installed.
+ * opencode-omo-plugin: post-commit mirror push(sync)는 넣지 않았다. pre-commit과 commit-msg만 설치한다.
  *
  * Ported from letta-code src/agent/memory-git-hooks.ts. Two deliberate
  * deviations: the scripts are POSIX sh (letta used bash-only constructs such

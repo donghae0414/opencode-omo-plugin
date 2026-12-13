@@ -1,9 +1,8 @@
 // Memory identity resolution: named agent profiles plus a deterministic
 // project-derived "auto" identity.
 //
-// opencode-omo-plugin: the legacy ASCII slug directory rule (chooseDirectory) is left out, because the
-// ~/.opencode-omo/memory root never held a legacy directory, and the memory root is an argument instead of the
-// OMO_MEMORY_HOME environment variable.
+// opencode-omo-plugin: 옛 ASCII slug 디렉터리 규칙(chooseDirectory)은 넣지 않았다. ~/.opencode-omo/memory
+// 루트에는 옛 디렉터리가 없기 때문이다. memory 루트는 OMO_MEMORY_HOME 환경 변수가 아니라 함수 인자이다.
 //
 // Every resolved id is "<safe-slug>-<sha256-8>" of the identity source
 // (trimmed explicit value, or the normalized project root path for auto),
