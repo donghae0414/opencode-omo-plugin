@@ -21,9 +21,9 @@
 | 상태 | 개수 |
 |---|---|
 | 완료 | 64 |
-| 진행 중 | 2 |
+| 진행 중 | 11 |
 | 예정 | 3 |
-| 미정 | 48 |
+| 미정 | 62 |
 | 제외 | 11 |
 
 ## todo
@@ -116,7 +116,7 @@
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
 | 훅 | `session.prompt`: ultrawork 키워드 감지 | `omoa:packages/omo-senpi/src/components/ultrawork/classify-input.ts`, `omoa:packages/omo-senpi/src/components/skill-pointers/strip-quoted-regions.ts` | 완료 | #11 | `src/ultrawork/classify.ts`, `src/ultrawork/inject.ts` | 단독 단어 `ulw`·`ultrawork`만. 따옴표·코드·인용·URL·이름·경로·부정 언급은 무시. 사용자 메시지 메타데이터에 표시를 남김 |
-| 훅 | `session.context`: ultrawork 지시문 주입 | `omoa:packages/omo-senpi/src/components/ultrawork/index.ts`, `omoa:packages/omo-senpi/skills/ultrawork/SKILL.md` | 완료 | #11 | `src/ultrawork/inject.ts`, `src/ultrawork/directive.ts`, `skills/ultrawork/SKILL.md` | 표시된 메시지 바로 앞에 숨은 메시지로 넣음(senpi와 같음). 지시문의 senpi 도구 이름은 opencode 도구로 바꿈. 바꾼 줄과 뺀 줄은 모두 오너 결정이고(출처 목록의 `memory`는 유지), senpi-parity Ultrawork 표에 원문·되돌릴 조건과 함께 있음. senpi의 빌드 시 지시문 검사(블록 하나, 금지 토큰)는 단위 테스트와 `prepublishOnly`가 대신함 |
+| 훅 | `session.context`: ultrawork 지시문 주입 | `omoa:packages/omo-senpi/src/components/ultrawork/index.ts`, `omoa:packages/omo-senpi/skills/ultrawork/SKILL.md` | 완료 | #11 | `src/ultrawork/inject.ts`, `src/ultrawork/directive.ts`, `skills/ultrawork/SKILL.md` | 표시된 메시지 바로 앞에 숨은 메시지로 넣음(senpi와 같음). 지시문의 senpi 도구 이름은 opencode 도구로 바꿈. 바꾼 줄과 뺀 줄은 모두 오너 결정이고(출처 목록의 `memory`는 유지), senpi-parity Ultrawork 표에 원문·되돌릴 조건과 함께 있음. senpi의 빌드 시 지시문 검사(블록 하나, 금지 토큰)는 단위 테스트와 `prepublishOnly`가 대신함. MEMORY 줄은 memory 도구와 함께 원문 그대로 되돌림(작업 중) |
 | 훅 | ultrawork 재언급 리마인더 | `omoa:packages/omo-senpi/src/components/ultrawork/index.ts` | 완료 | #11 | `src/ultrawork/inject.ts`, `src/ultrawork/directive.ts` | 같은 기록의 두 번째 키워드부터 `<omo-ultrawork-reminder>`만 넣음 |
 | 훅 | ultrawork 압축 뒤 다시 주입 | `omoa:packages/omo-senpi/src/components/ultrawork/session-arming.ts` | 완료 | #11 | `src/ultrawork/inject.ts` | 압축으로 첫 키워드 메시지가 없어지면 다음 키워드가 전체 지시문을 받음 |
 | 훅 | ultrawork 스킬 로드 뒤 중복 주입 방지(`skill_expansion`) | `omoa:packages/omo-senpi/src/components/ultrawork/classify-input.ts`, `omoa:packages/omo-senpi/src/components/ultrawork/index.ts` | 완료 | #11 | `src/ultrawork/inject.ts` | 기록에 전체 지시문 본문(skill 도구 결과, 첨부 스킬, 붙여 넣은 본문)이 있을 때만 지시문을 받은 것으로 셈. 태그 언급만으로는 세지 않음. 뒤의 키워드는 리마인더만 받음 |
@@ -124,7 +124,37 @@
 | 훅 | ultrawork 자식 세션 억제 | `omoa:packages/omo-senpi/src/components/ultrawork/classify-input.ts` | 완료 | #11 | `src/ultrawork/inject.ts` | `parentID`가 있는 세션은 표시하지 않음 |
 | 옵션 | `keyword_detector` | `omoa:packages/omo-senpi/src/components/ultrawork/keyword-detector-settings.ts` | 완료 | #11 | `src/options.ts`, `src/server.ts` | `disabled_keywords`에 `ultrawork`, 또는 `ultrawork`가 없는 `enabled_expansions`이면 끔 |
 | TUI | 입력창 ultrawork 키워드 색 표시 | `senpi:packages/coding-agent/src/core/reserved-keywords.ts`, `senpi:packages/coding-agent/src/modes/interactive/theme/reserved-keyword-rainbow.ts` | 미정 | — | — | senpi는 키워드가 무장하는 위치의 `ulw`·`ultrawork`에 입력창에서 색을 칠함. opencode 플러그인은 입력 텍스트에 스타일을 줄 수 없음. opencode TUI, 웹, 데스크톱 앱에는 다른 표시 방법을 개발해야 함 |
-| 도구 | `memory` | `omoa:packages/omo-senpi/src/components/memory/tools.ts` | 예정 | — | — | **필수 구현 예정(형태 미정).** ultrawork 지시문에서 뺀 MEMORY 줄은 이 기능을 구현하면 되돌림(senpi-parity Ultrawork 참고) |
+
+## memory
+
+senpi memory core를 옮겼다. 원본 위치의 커밋은 oh-my-openagent `ceec5ecc4b`이다. 빠진 기능은 아래 `예정`·`미정` 행이다.
+
+| 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
+|---|---|---|---|---|---|---|
+| 도구 | `memory` | `omoa:packages/omo-senpi/src/components/memory/tools.ts`, `omoa:packages/omo-senpi/src/components/memory/tool-metadata.ts`, `omoa:packages/memory-core/src/tools/memory.ts` | 진행 중 | 작업 중 | `src/memory/tool.ts`, `src/memory/tool-call-bound.ts`, `src/memory/engine.ts`, `src/memory/core/` | 명령 7개, 이름·설명·매개변수 설명 원문. 쓰기마다 자동 커밋. 세션별 큐와 프로세스 간 writer lock. 루트는 `~/.opencode-omo/memory`. senpi-parity memory 참고 |
+| 훅 | `session.context`: memory projection | `omoa:packages/omo-senpi/src/components/memory/prompt.ts`, `omoa:packages/memory-core/src/compile/compile.ts` | 진행 중 | 작업 중 | `src/memory/projection.ts`, `src/memory/core/compile/` | `opencode-omo-memory` 표지가 붙은 system part 하나. memory pressure 줄, 도구 snippet·지침 두 줄 포함 |
+| 훅 | projection 세션 고정(압축 때 다시 고정) | `omoa:packages/omo-senpi/src/components/memory/projection-pin.ts` | 진행 중 | 작업 중 | `src/memory/projection.ts` | `ctx.storage`의 `memory-pin:<sessionID>`. 첫 요청, 압축, 고정한 커밋이 없어졌을 때만 다시 고정 |
+| 훅 | 세션 바인딩(identity 기록, 충돌 시 닫힘) | `omoa:packages/omo-senpi/src/components/memory/session-binding.ts`, `omoa:packages/omo-senpi/src/components/memory/identity-adoption.ts` | 진행 중 | 작업 중 | `src/memory/binding.ts`, `src/memory/sessions.ts` | identity는 세션 디렉터리에서 정함. `ctx.storage`의 `memory-binding:<sessionID>` |
+| 훅 | `tool.execute.before/after`: memory 읽기 버전 기록(stale-read) | `omoa:packages/omo-senpi/src/components/memory/read-versions.ts` | 진행 중 | 작업 중 | `src/memory/read-versions.ts`, `src/memory/read-path.ts` | Code Mode 안의 `read` 포함. 읽은 뒤 바뀐 블록에 쓰면 `stale_read` 도구 오류 |
+| 훅 | `permission.evaluate`: 자기 memory repo 읽기 허용 | — | 진행 중 | 작업 중 | `src/memory/permission.ts` | 바인딩된 자기 repo를 `read`로 읽을 때만 ask를 allow로 바꿈. senpi는 권한 묻기가 없어서 막히지 않음 |
+| 훅 | `session.prompt`: user turn 수(`Omo-Turn`) | `omoa:packages/omo-senpi/src/components/memory/nudge-wiring.ts` | 진행 중 | 작업 중 | `src/memory/sessions.ts`, `src/memory/register.ts` | `ctx.storage`의 `memory-turns:<sessionID>` |
+| 훅 | memory repo git hook(pre-commit, commit-msg) | `omoa:packages/memory-core/src/memfs/hooks.ts`, `omoa:packages/memory-core/src/memfs/memory-hook.ts` | 진행 중 | 작업 중 | `src/memory/core/memfs/`, `src/memory/engine.ts` | 검사기는 opencode 실행 파일을 `BUN_BE_BUN=1`로 써서 `memory-hook-cli.ts`를 실행. post-commit(sync)는 없음 |
+| 옵션 | `memory.enabled`, `memory.agent`, `memory.auto_identity`, `memory.projection`, `memory.compile_warn_tokens` | `omoa:packages/omo-config-core/src/schema/memory.ts` | 진행 중 | 작업 중 | `src/options.ts`, `src/server.ts` | 기본값은 senpi와 같음 |
+| 훅 | agreements 원장 채우기(facts 추출기, `record_agreement`, `/agreements`) | `omoa:packages/omo-senpi/src/components/memory/facts-wiring.ts`, `omoa:packages/omo-senpi/src/components/memory/facts-agreements.ts`, `omoa:packages/omo-senpi/src/components/memory/commands/agreements.ts` | 예정 | — | — | 원장 렌더와 쓰기 guard는 이미 있음 |
+| 훅 | memory recall(`<recalled-memory>`, kibitzer) | `omoa:packages/omo-senpi/src/components/memory/kibitzer/`, `omoa:packages/omo-senpi/src/components/memory/recall-wiring.ts` | 미정 | — | — | REMINDER의 recall 문장은 원문 그대로 둠 |
+| 훅 | memory reflection·dream | `omoa:packages/omo-senpi/src/components/memory/dream-trigger.ts`, `omoa:packages/memory-core/src/reflection/` | 미정 | — | — | 시드 persona·self-aware 문구가 이것을 전제로 함 |
+| 훅 | memory sync(post-commit mirror push, desktop sync) | `omoa:packages/omo-senpi/src/components/memory/memory-rpc-sync.ts`, `omoa:packages/memory-core/src/sync/` | 미정 | — | — | 도구 설명의 sync 문장은 원문 그대로 둠 |
+| 훅 | people 기록 | `omoa:packages/memory-core/src/people/`, `omoa:packages/omo-senpi/src/components/memory/facts-people-payload.ts` | 미정 | — | — |  |
+| 훅 | palace | `omoa:packages/omo-senpi/src/components/memory/palace/` | 미정 | — | — |  |
+| 훅 | memory usage ledger | `omoa:packages/omo-senpi/src/components/memory/memory-usage-ledger.ts` | 미정 | — | — |  |
+| 훅 | memory nudge(N턴마다 저장 리마인더) | `omoa:packages/omo-senpi/src/components/memory/nudge-wiring.ts` | 미정 | — | — |  |
+| 명령 | `/memory`, `/recompile` 등 | `omoa:packages/omo-senpi/src/components/memory/commands/` | 미정 | — | — | `/recompile`이 들어오면 projection 다시 고정(refresh)도 넣음 |
+| 훅 | pin 뒤 변경 알림(`<memory_notice>`: 변경 목록, 만료, soul·agreements 알림) | `omoa:packages/omo-senpi/src/components/memory/prompt-notice.ts`, `omoa:packages/omo-senpi/src/components/memory/projection-expiry.ts` | 미정 | — | — |  |
+| TUI | memory 쓰기 알림 줄(write notice 렌더러) | `omoa:packages/omo-senpi/src/components/memory/memory-write-render.ts` | 미정 | — | — |  |
+| 훅 | 다른 identity의 memory 파일 접근 guard | `omoa:packages/omo-senpi/src/components/memory/guard.ts`, `omoa:packages/omo-senpi/src/components/memory/guard-foreign-roots.ts` | 미정 | — | — | senpi는 다른 identity 파일 읽기·쓰기를 막음 |
+| 훅 | 프로젝트 memory 범위(project scope, 읽기 grant) | `omoa:packages/memory-core/src/identity/project-scope.ts`, `omoa:packages/omo-senpi/src/components/memory/project-memory-grants.ts` | 미정 | — | — |  |
+| 훅 | 일회성 실행 identity(transient run) | `omoa:packages/omo-senpi/src/components/memory/transient-identity.ts`, `omoa:packages/omo-senpi/src/components/memory/transient-sweep.ts` | 미정 | — | — | headless·자식 실행의 임시 repo |
+| TUI | memory 읽기 표시(read classifier) | `omoa:packages/omo-senpi/src/components/memory/read-classifier-wiring.ts` | 미정 | — | — |  |
 
 ## 리뷰어·플랜 에이전트
 

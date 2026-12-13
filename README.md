@@ -90,6 +90,7 @@ Three more settings are recommended:
 | `keyword_detector` | `{}` | The same keys as omo's `keyword_detector`. `{ "disabled_keywords": ["ultrawork"] }`, or an `enabled_expansions` list without `"ultrawork"`, turns off the ultrawork keyword. |
 | `todo_fanout_reminder` | `true` | `false` turns off only the fan-out reminder on the first todo list of an ultrawork session (omo's `omo-senpi-todo-fanout-reminder-disabled`). |
 | `categories` | `{}` | Settings for each category agent, with a subset of the keys of omo's `categories.<name>`. See [Category agents](#category-agents). |
+| `memory` | `{}` | omo's `memory` keys `enabled` (`true`), `agent` (`"auto"`), `auto_identity` (`"path"`), `projection.max_entries_per_directory` (`0`), `projection.max_bytes` (`40960`) and `compile_warn_tokens` (`30000`). `enabled: false` removes the `memory` tool and the projection. See [Memory](#memory). |
 
 The explore prompt only names the LSP tools that are registered, so with `lsp.enabled: false` or an `lsp_*` name in `disabled_tools` it never tells the model to call a missing tool. A malformed option is reported in the server log and its default is used.
 
@@ -349,6 +350,19 @@ The TUI after 10 identical parallel `read` calls in one response (captured with 
 A different call starts the count again. Your next prompt clears the history of the session. Calls inside Code Mode scripts are not counted; the Code Mode `execute` call itself is.
 
 The plugin does not add nested `AGENTS.md` files to `read` results: opencode 2.5.1 already loads the `AGENTS.md` (or `CLAUDE.md`) of the directory of a file that the agent reads, as a separate message.
+
+## Memory
+
+The plugin gives the agent senpi's persistent memory core: a git repository of markdown notes for each memory identity, the `memory` tool that edits it, and a projection of the notes into the system prompt. The code is a port of senpi's memory-core (see NOTICE.md), so the repository layout, the file format, the tool texts and the rules are the same as in senpi.
+
+- **Location.** The notes are in `~/.opencode-omo/memory/agents/<id>/repo`. The plugin never reads or writes senpi's `~/.omo/memory`. The plugin creates nothing on disk until the first write.
+- **Identity.** With `memory.agent: "auto"`, the id is the slug of the session directory name and the first 8 hex digits of the SHA-256 of its absolute path, for example `my-app-1a2b3c4d`. With `memory.auto_identity: "git"`, every linked git worktree uses the id of its main checkout. Another `memory.agent` value is a named identity. The session keeps the identity it was bound to.
+- **The `memory` tool.** Commands: `create`, `str_replace`, `insert`, `delete`, `rename`, `update_description`, `apply_patch`. Each change is one git commit with the trailers `Omo-Writer`, `Omo-Session`, `Omo-Turn` and `Omo-Claim-Source`. A `source: "user"` write keeps its user source only when `user_quote` is your whole reply (a short approval such as `yes` or `네`) to the proposal right before it. Calls of one session run one at a time, and a writer lock keeps processes apart.
+- **Stale reads.** When the agent reads a memory file with `read` and the file changes before the agent writes it, the write fails with `changed since your read`.
+- **Projection.** Each request gets one system part with the files under `system/` and a list of the other files. A session keeps the bytes of its first request until the next compaction, so a write does not change the prompt cache. New sessions see the new notes.
+- **Permissions.** opencode asks before the agent reads files outside the session directory. The plugin allows a `read` of the session's own memory repository. Other reads, all writes and your deny rules stay as they are.
+
+senpi's recall, reflection, dream, sync and the memory commands are not in the plugin yet. [docs/harness-status.md](docs/harness-status.md) lists them.
 
 ## Limitations
 

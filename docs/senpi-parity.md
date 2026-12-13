@@ -134,16 +134,14 @@ senpi는 oh-my-openagent의 stdio MCP 서버 `packages/ast-grep-mcp`를 `_ast_gr
 
 oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/omo-senpi/skills/ultrawork/SKILL.md`(지시문), `packages/omo-senpi/src/components/ultrawork/`와 비교한다. 지시문은 senpi처럼 번들 스킬 `ultrawork`의 본문(`skills/ultrawork/SKILL.md`)이고, 아래 표의 줄을 빼고 원문 그대로이다. 바꾼 줄과 뺀 줄은 모두 원문과 함께 아래 표에 있다. 그래서 나중에 원문을 되돌릴 수 있다. 표의 adapted·skipped 행은 모두 오너 결정이다.
 
-> **memory는 필수로 구현할 예정이다(형태는 정하지 않았다).** 이 플러그인에는 memory 도구가 없다. 그래서 지시문의 MEMORY 줄을 뺐다. memory를 구현하면 아래 "memory" 행의 원문을 지시문에 되돌린다. [harness-status.md](harness-status.md)의 `memory` 행을 참고한다.
-
 > **team 위임 방식은 아직 정하지 않았다.** 이 이식에서는 senpi의 `task`·`team_*` 도구를 opencode `subagent` 하나로 바꾸었다. category 라우팅은 category 서브에이전트로 옮겼다(아래 [Category 라우팅](#category-라우팅) 절). team 문단은 뺐다. 아래 "team 도구" 행의 원문은 team을 정할 때 다시 본다.
 
 ### 지시문 줄
 
 | 항목 | senpi 원문 | 이 플러그인 | 상태 | 이유 / 되돌릴 조건 |
 |---|---|---|---|---|
-| memory | `MEMORY: ALWAYS ACTIVELY RECORD AND REFERENCE MEMORY. CONSULT MEMORY BEFORE ASKING THE USER, AND SAVE DURABLE FACTS, DECISIONS, CORRECTIONS, EVERY REGRESSION A CHECK CAUGHT (WHAT BROKE, WHICH CHECK), AND EACH QA SCENARIO WITH ITS INVOCATION AS THEY EMERGE.` | 없음 | skipped | memory 도구가 없다. memory를 구현하면 되돌린다. 오너 결정이다. |
-| memory (컨텍스트 출처 목록의 한 단어) | `paths to touch, memory, prior session evidence` | 원문 그대로 | match | 출처 목록의 한 단어이고 도구 이름이 아니다. memory를 구현하면 바로 의미가 생긴다. |
+| memory | `MEMORY: ALWAYS ACTIVELY RECORD AND REFERENCE MEMORY. CONSULT MEMORY BEFORE ASKING THE USER, AND SAVE DURABLE FACTS, DECISIONS, CORRECTIONS, EVERY REGRESSION A CHECK CAUGHT (WHAT BROKE, WHICH CHECK), AND EACH QA SCENARIO WITH ITS INVOCATION AS THEY EMERGE.` | 원문 그대로 | match | memory 도구([memory](#memory) 절)가 생겨서 원문을 senpi와 같은 위치에 되돌렸다. senpi 지시문처럼 memory 설정과 상관없이 항상 들어간다. |
+| memory (컨텍스트 출처 목록의 한 단어) | `paths to touch, memory, prior session evidence` | 원문 그대로 | match | 출처 목록의 한 단어이고 도구 이름이 아니다. |
 | 브라우저 채널 (3번) | `Browser use — drive the REAL page from the eval js kernel with omowright (staged in the `browser` skill; load it through that skill's `scripts/omowright.mjs`): the owned engine (`connectPipe` on a task-owned profile, `connectCloakProfile` for bot-scored targets) for unauthenticated pages, and the attached engine (`connectBrowserSkill()` in the user's own signed-in browser, then `bskSnapshot` / `session.observe` / `session.click`) when the page needs their login. ... never launch a headless browser because the attached one is missing — run the browser skill's onboarding script and relay its one human step.` | `Browser use — drive the REAL page with browser automation, e.g. Playwright MCP: a task-owned browser profile for unauthenticated pages, and the user's own signed-in browser when the page needs their login. ... never launch a headless browser because the user's signed-in browser is not connected — relay the one human step that connects it.` | adapted | omowright와 `browser` 스킬이 없다. 규칙(실제 브라우저, 쿠키 삭제 금지, 프로필 복제 금지, 화면 너비별 확인)은 그대로 둔다. bot 점수 대상용 `connectCloakProfile` 구분은 도구 이름과 함께 뺐다. `browser` 스킬을 옮기면 되돌린다. 오너 결정이다. |
 | TUI 스크립트 줄 | `In this repo:` + `` `bun script/qa/web-terminal-visual-qa.mjs --title "<surface>" --command "<cmd>" --input "{Enter}" --evidence-dir <dir>` `` + `(live pty + xterm.js in Chrome; `--from-file <capture>` replays a raw stream). Outside this repo, capture equivalent browser-rendered terminal evidence: screenshot + plain transcript + cleanup receipt.` | `Capture browser-rendered terminal evidence: screenshot + plain transcript + cleanup receipt.` | adapted | 이 스크립트는 senpi 저장소에만 있다. xterm.js 렌더링과 `tmux capture-pane` 금지 규칙은 그대로 둔다. 같은 스크립트를 이 저장소에 두면 되돌린다. 오너 결정이다. |
 | HTTP 채널 | `(or an HTTP client from js eval)` | `(or an HTTP client from Code Mode `execute`)` | adapted | senpi `eval`은 opencode Code Mode `execute`이다. 오너 결정이다. |
@@ -341,3 +339,34 @@ oh-my-openagent 커밋 `428ec99350`의 `packages/senpi-task/src/agents/invocatio
 | 상태 유지: 메모리, `session_start` 기록 재생(`inputSource` `interactive`·`rpc`만 신뢰), reload handoff, `quit`에서 지움 | `src/plan-gate/tracker.ts`, `src/plan-gate/register.ts` | adapted | 상태를 `ctx.storage`의 `plan-gate:<sessionID>` 키에 둔다(상태 저장 규칙 2, 오너 결정). opencode 플러그인이 읽을 수 있는 세션 기록(`session.context`)은 마지막 압축 뒤의 메시지뿐이고 입력 출처도 없다. 그래서 기록 재생 대신 저장소를 쓴다. senpi와 같이 서버 재시작, 플러그인 다시 로드(opencode는 로컬 플러그인 소스가 바뀌면 다시 로드한다), 압축 뒤에도 상태가 남는다. 세션을 지우면(`session.deleted`) 키를 지운다. 키 하나를 지우지 못하면 경고만 남기고 다음 세션의 키는 계속 지운다. 지운 세션은 메모리에 기록해서, 삭제 전에 시작한 도구의 결과가 늦게 와도 키를 다시 만들지 않는다. 서버가 꺼져 있을 때 지운 세션의 키는 플러그인이 시작할 때 백그라운드에서 지운다(`session.get`이 core 오류 `Session.NotFoundError`를 내는 세션만). senpi의 `quit` 구분은 없다. 한 세션의 읽기와 갱신은 세션별 대기열에서 차례로 실행한다. 그래서 동시에 들어온 도구 결과도 빠지지 않는다. 계획 파일 접촉 순번은 senpi의 tracker 전체 순번 대신 세션별 순번이다(정렬은 세션 안에서만 쓴다). |
 | `planArtifactReferences` 노출 | `src/server.ts` | adapted | `setupPlugin`이 `planGate.stateFor(sessionID)`를 돌려준다. ulw-execute가 가장 많이 쓴 계획을 고를 때 쓴다. |
 | 실제 실행 | `qa/scenarios/e32.ts` | adapted | E32: opencode.json `agents`의 임시 `plan-reviewer` 서브에이전트로 확인한다. 사용자 요청 없음이면 거부, 사용자의 `ulw-plan` 요청과 `.omo/plans/e32.md` 쓰기 뒤에는 허용(자식 세션 생성), 서버를 다시 시작한 뒤에도 허용, `ulw-execute` 스킬 로드 뒤에는 금지 메시지로 거부. |
+
+## memory
+
+oh-my-openagent 커밋 `ceec5ecc4b`의 `packages/memory-core/src/`, `packages/omo-senpi/src/components/memory/`, `packages/omo-config-core/src/schema/memory.ts`와 비교한다. memory-core는 필요한 파일만 `src/memory/core/`로 옮겼고 파일 배치와 코드는 원본과 같다. 아래 표는 원본과 다른 곳만 적는다. 표에 없는 동작(id 규칙, repo 레이아웃과 시드, git 설정, writer lock, 7개 명령과 오류 문구, frontmatter, 경로 규칙, 비밀 검사, provenance 규칙과 트레일러, 컴파일과 골든 출력, external 목록 한도)은 match이다. upstream 테스트 116개를 `test/memory/core/`로 옮겨 같은 기대값으로 확인한다.
+
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| memory 루트 `~/.omo/memory`와 `OMO_MEMORY_HOME` 재정의(`identity/layout.ts`) | `src/memory/core/identity/layout.ts`, `src/memory/core/identity/resolve.ts` | adapted | 루트는 `~/.opencode-omo/memory`이고 환경 변수 재정의가 없다. 두 하네스가 같은 repo를 쓰지 않게 한다(오너 결정). 루트는 함수 인자이고 테스트는 임시 루트를 넘긴다. |
+| 옛 ASCII slug 디렉터리 유지(`resolve.ts` `chooseDirectory`) | 없음 | skipped | 새 루트에는 옛 디렉터리가 없다(오너 결정). |
+| 세션 cwd 기준 identity(`session-binding.ts`) | `src/memory/binding.ts`, `src/memory/sessions.ts` | adapted | opencode는 세션 디렉터리마다 플러그인 인스턴스를 따로 만든다(실측: 하위 디렉터리 세션은 그 디렉터리의 인스턴스). 그래서 `ctx.location.directory`가 세션 cwd이다. 바인딩 기록은 세션 기록 대신 `ctx.storage`의 `memory-binding:<sessionID>`이다. 충돌하면 senpi처럼 그 세션은 memory를 쓰지 않고, UI 알림 대신 서버 로그에 한 줄을 남긴다. |
+| 일회성 실행 경로(`transient-identity.ts`, `transient-sweep.ts`) | 없음 | skipped | headless·자식 실행의 임시 repo이다. 다음 작업으로 미룬다(harness-status). |
+| hook 검사기(`worker/spawn-supervisor-support.ts` `memoryHookChecker`) | `src/memory/engine.ts`, `src/memory/core/memfs/memory-hook-cli.ts` | adapted | 검사기 스크립트는 omo-ai의 memory-run-supervisor 대신 이 패키지의 `memory-hook-cli.ts`이다. 런타임은 senpi처럼 서버 실행 파일(`process.execPath`)과 `BUN_BE_BUN=1`이다. |
+| post-commit mirror push(`memfs/hooks-scripts.ts`, `sync/mirror.ts`) | 없음 | skipped | sync는 이 범위 밖이다. pre-commit과 commit-msg hook만 설치한다. |
+| projection 블록 표지 `<!-- senpi-memory:<id>:begin -->`(`compile/render.ts`) | `src/memory/core/compile/render.ts` | adapted | 표지 이름은 `opencode-omo-memory`이다(오너 결정). 교체 동작은 같다. |
+| projection을 system prompt 문자열 끝에 붙임(`prompt.ts`) | `src/memory/projection.ts` | adapted | opencode `context` 훅의 system part 하나로 넣는다. 같은 identity의 표지가 있는 part가 있으면 그 블록을 바꾼다. 실패하면 senpi처럼 블록 없이 요청을 보낸다. |
+| pin 기록(`projection-pin.ts`, 세션 기록 `omo-memory:projection-pin`) | `src/memory/projection.ts` | adapted | `ctx.storage`의 `memory-pin:<sessionID>`이다. 압축 id는 `session.context`의 가장 새 `compaction` 항목이다. 다시 고정하는 때(첫 요청, 압축, 고정한 커밋이 없어짐)는 같다. `/recompile`(refresh)은 명령이 없어서 넣지 않았다. |
+| pin 뒤 변경 알림 `<memory_notice>`(`prompt-notice.ts`, `projection-expiry.ts`) | 없음 | skipped | 변경 목록, 만료 알림, nudge, soul·agreements 알림은 다음 작업이다. |
+| compile 결과 디스크 캐시(`compile/block-persist.ts` 저장소) | 없음 | skipped | 메모리 캐시만 쓴다. 출력은 같다. |
+| 도구 매개변수 스키마(typebox) | `src/memory/tool.ts` | adapted | 같은 필드와 설명의 JSON Schema이다. `command`와 `source`는 `enum`이다. |
+| 도구 설명, promptSnippet, promptGuidelines | `src/memory/tool.ts`, `src/memory/projection.ts` | adapted | 텍스트는 원문 그대로이다. 설명의 "the harness will sync after the turn" 문장도 그대로 둔다(오너 결정). opencode에는 도구마다 snippet 슬롯이 없어서 `src/todo/system.ts`처럼 `## memory`, snippet, 지침 두 줄을 system text part 하나로 넣는다. |
+| `executionMode: "sequential"` | `src/memory/sessions.ts` | adapted | 세션별 Promise 체인으로 같은 세션의 호출을 차례대로 실행한다. 프로세스 사이는 같은 writer lock이다. |
+| 오류 결과(`errorResult`, `isError`, `errorCode: "stale_read"`) | `src/memory/tool.ts` | adapted | opencode 도구 오류(`Tool.Error`)로 던진다. 메시지는 같다. stale-read는 `metadata.errorCode`가 `"stale_read"`이다(실측: `Tool.Error`에 `metadata` 필드가 있음). |
+| provenance 주입(`nudge-wiring.ts` `tool_call`, `memory-tool-provenance.ts`) | `src/memory/tool.ts` | adapted | 실행할 때 호스트가 넣는다. 모델이 보낸 `provenance`는 버린다. `Omo-Turn`은 `ctx.storage`의 `memory-turns:<sessionID>`이고 synthetic이 아닌 사용자 프롬프트마다 1 오른다. automation과 goal 프롬프트는 세지 않는다(senpi는 extension 입력을 세지 않음). |
+| 동의 교환(`consent-exchange.ts`) | `src/memory/consent.ts` | adapted | 규칙은 같다. senpi 세션 가지 대신 opencode `session.context`의 `user`·`assistant` 항목을 읽는다. 이 호출의 assistant 메시지는 호출 id 또는 메시지 id로 찾는다(Code Mode 안의 호출은 메시지에 `execute` 호출 id만 남음). |
+| 읽은 버전 기록(`read-versions.ts`) | `src/memory/read-versions.ts` | adapted | opencode `read` 결과 텍스트에는 줄 번호가 붙어 파일 내용과 다르다(실측). 그래서 항상 읽기 앞뒤 stamp가 같을 때 디스크 바이트의 sha256을 기록한다(senpi의 범위 읽기 방법). Code Mode 안의 `read`도 같은 훅을 지난다(실측). |
+| write notice와 렌더러(`memory-write-render.ts`) | 없음 | skipped | 사람에게 보이는 알림 줄이다. 다음 작업이다. |
+| 자기 repo 읽기 권한 | `src/memory/permission.ts` | adapted | senpi에는 권한 묻기가 없어서 자기 repo 읽기가 막히지 않는다. opencode는 작업 디렉터리 밖 읽기를 묻는다. 그래서 바인딩된 자기 repo를 `read`로 읽을 때만 `external_directory`·`read`의 ask를 allow로 바꾼다(오너 결정). deny, 쓰기, `.git`, 다른 경로는 그대로이다. |
+| 다른 identity 접근 guard(`guard.ts`), 프로젝트 범위 grant(`project-memory-grants.ts`) | 없음 | skipped | 다음 작업이다. |
+| recall, reflection, dream, sync, facts, people, palace, usage ledger, nudge, 명령 | 없음 | skipped | 이 범위 밖이다. 기능이 없어서 틀린 문구(REMINDER의 recall 문장, 시드의 reflection 문장, memory pressure 줄의 `/dream`)는 원문 그대로 둔다(오너 결정). |
+| 설정(`schema/memory.ts`) | `src/options.ts` | adapted | `enabled`, `agent`, `auto_identity`, `projection`, `compile_warn_tokens`만 읽는다. 기본값은 같다. 다른 키는 경고하고 무시한다. |
+| 실제 실행 | `qa/scenarios/e34.ts` | adapted | E34: 서버 HOME을 실행 루트 아래로 바꾸고 opencode 기본 권한에서 첫 쓰기의 repo 생성, git 설정과 시드, 트레일러, projection, pin, 자기 repo 읽기, stale-read, user_quote 낮춤, `Omo-Turn`, 새 세션 projection, 디렉터리별 identity를 확인한다. |
