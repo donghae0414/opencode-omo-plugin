@@ -95,6 +95,21 @@ describe("memory wiring", () => {
     expect(event.system.filter((part) => part.text.startsWith("## memory\n"))).toHaveLength(1)
   })
 
+  it("adds the tool section in Code Mode, where memory is reachable only inside execute", async () => {
+    // given: Code Mode에서는 context 이벤트의 tools에 memory가 없고 execute가 있다(실측, qa/scenarios/e35.ts)
+    const { host } = await fixture()
+    const codeMode = { sessionID: "s1", system: [] as Array<{ type: "text"; text: string }>, tools: { execute: { description: "", input: {} } } }
+    const noTools = { sessionID: "s2", system: [] as Array<{ type: "text"; text: string }>, tools: {} }
+
+    // when
+    await host.fire("context", codeMode as never)
+    await host.fire("context", noTools as never)
+
+    // then
+    expect(codeMode.system.filter((part) => part.text.startsWith("## memory\nmemory - edit omo memory blocks"))).toHaveLength(1)
+    expect(noTools.system.some((part) => part.text.startsWith("## memory\n"))).toBe(false)
+  })
+
   it("keeps the tool when memory is disabled, like senpi, and answers every call with the unbound error", async () => {
     // given
     const { run, system } = await fixture({ enabled: false })

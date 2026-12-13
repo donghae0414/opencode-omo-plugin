@@ -23,6 +23,8 @@ export const MEMORY_PROMPT_TEMPLATE = "opencode-omo:context:v1"
 export const MEMORY_PRESSURE_METADATA_TOKEN = "memory pressure:"
 export const MEMORY_PRESSURE_SOFT_RATIO = 0.8
 
+// opencode Code Mode에서는 이 도구가 모델에게 직접 보이지 않고 `execute` 안에서만 불린다(실측: `tools`에 memory가 없고 `execute`가 있음).
+const CODE_MODE_TOOL_NAME = "execute"
 const toolSectionHeading = `## ${MEMORY_TOOL_NAME}\n`
 const toolSection = `${toolSectionHeading}${MEMORY_PROMPT_SNIPPET}\n${MEMORY_PROMPT_GUIDELINES.map((line) => `- ${line}`).join("\n")}`
 
@@ -116,8 +118,11 @@ export function createMemoryProjection(deps: {
         if (part?.type === "text") event.system[index] = { ...part, text: replaceMemoryBlock(part.text, marked) }
         else event.system.push({ type: "text", text: marked })
       }
+      // senpi는 활성 도구와 eval 안에 숨긴 도구의 지침을 넣는다(senpi#5335). 그래서 memory가 직접 도구일 때와 Code Mode의
+      // `execute`가 있을 때(memory는 그 안에서 불림) 넣는다. 둘 다 없는 요청(도구를 막은 agent 등)에는 넣지 않는다.
       // 이 플러그인이 넣은 도구 섹션만 본다. memory 파일이나 다른 system part에 snippet과 같은 줄이 있어도 섹션은 넣는다.
-      if (Object.hasOwn(event.tools, MEMORY_TOOL_NAME) && !event.system.some((part) => part.type === "text" && part.text.startsWith(toolSectionHeading)))
+      const reachable = Object.hasOwn(event.tools, MEMORY_TOOL_NAME) || Object.hasOwn(event.tools, CODE_MODE_TOOL_NAME)
+      if (reachable && !event.system.some((part) => part.type === "text" && part.text.startsWith(toolSectionHeading)))
         event.system.push({ type: "text", text: toolSection })
     },
     forget(sessionID: string): Promise<void> {
