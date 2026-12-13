@@ -7,6 +7,7 @@ import { createFakeServerContext, type SessionMessages } from "../helpers/fake-c
 import { readSettings } from "../../src/options.ts"
 import { memoryHookChecker } from "../../src/memory/engine.ts"
 import { registerMemory } from "../../src/memory/register.ts"
+import { MEMORY_PROMPT_SNIPPET } from "../../src/memory/tool.ts"
 
 // 기대값 출처: senpi가 만든 실제 memory repo에서 관찰한 `git config --local --list`와 `git log` 출력이다.
 let root = ""
@@ -77,6 +78,21 @@ describe("memory wiring", () => {
     expect(parts[0]).toContain(`<memory_metadata>\n- AGENT_ID: ${id}\n</memory_metadata>`)
     expect(parts[1]).toStartWith("## memory\nmemory - edit omo memory blocks")
     expect(existsSync(paths.root)).toBe(false)
+  })
+
+  it("adds the tool section once even when a memory note repeats the snippet line", async () => {
+    // given
+    const { host, run } = await fixture()
+    await run("s1", { ...create, file_text: MEMORY_PROMPT_SNIPPET })
+    const event = { sessionID: "s1", system: [] as Array<{ type: "text"; text: string }>, tools: { memory: { description: "", input: {} } } }
+
+    // when
+    await host.fire("context", event as never)
+    await host.fire("context", event as never)
+
+    // then
+    expect(event.system[0]?.text).toContain(MEMORY_PROMPT_SNIPPET)
+    expect(event.system.filter((part) => part.text.startsWith("## memory\n"))).toHaveLength(1)
   })
 
   it("creates the repo with senpi's seeds, hooks and local config on the first write", async () => {

@@ -23,7 +23,8 @@ export const MEMORY_PROMPT_TEMPLATE = "opencode-omo:context:v1"
 export const MEMORY_PRESSURE_METADATA_TOKEN = "memory pressure:"
 export const MEMORY_PRESSURE_SOFT_RATIO = 0.8
 
-const toolSection = `## ${MEMORY_TOOL_NAME}\n${MEMORY_PROMPT_SNIPPET}\n${MEMORY_PROMPT_GUIDELINES.map((line) => `- ${line}`).join("\n")}`
+const toolSectionHeading = `## ${MEMORY_TOOL_NAME}\n`
+const toolSection = `${toolSectionHeading}${MEMORY_PROMPT_SNIPPET}\n${MEMORY_PROMPT_GUIDELINES.map((line) => `- ${line}`).join("\n")}`
 
 type Storage = Pick<Plugin.Context["storage"], "get" | "set" | "remove">
 
@@ -115,7 +116,8 @@ export function createMemoryProjection(deps: {
         if (part?.type === "text") event.system[index] = { ...part, text: replaceMemoryBlock(part.text, marked) }
         else event.system.push({ type: "text", text: marked })
       }
-      if (Object.hasOwn(event.tools, MEMORY_TOOL_NAME) && !event.system.some((part) => part.type === "text" && part.text.includes(MEMORY_PROMPT_SNIPPET)))
+      // 이 플러그인이 넣은 도구 섹션만 본다. memory 파일이나 다른 system part에 snippet과 같은 줄이 있어도 섹션은 넣는다.
+      if (Object.hasOwn(event.tools, MEMORY_TOOL_NAME) && !event.system.some((part) => part.type === "text" && part.text.startsWith(toolSectionHeading)))
         event.system.push({ type: "text", text: toolSection })
     },
     forget(sessionID: string): Promise<void> {
