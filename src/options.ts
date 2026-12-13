@@ -23,6 +23,70 @@ export type Settings = {
   readonly todoFanoutReminder: boolean
   /** category 이름별 설정이다. 설정이 없는 category는 키가 없다. */
   readonly categories: Readonly<Record<string, CategorySettings>>
+  readonly memory: MemorySettings
+}
+
+/** omo.json `memory`의 키 중 이 플러그인이 읽는 키이다. 기본값은 senpi 설정 스키마(`omo-config-core` `schema/memory.ts`)와 같다. */
+export type MemorySettings = {
+  readonly enabled: boolean
+  /** `"auto"`이면 세션 디렉터리에서 id를 만든다. 다른 값은 그 이름으로 id를 만든다. */
+  readonly agent: string
+  readonly autoIdentity: "path" | "git"
+  readonly projection: { readonly maxEntriesPerDirectory: number; readonly maxBytes: number }
+  readonly compileWarnTokens: number
+}
+
+const MEMORY_DEFAULTS: MemorySettings = {
+  enabled: true,
+  agent: "auto",
+  autoIdentity: "path",
+  projection: { maxEntriesPerDirectory: 0, maxBytes: 40960 },
+  compileWarnTokens: 30000,
+}
+const MEMORY_KEYS = new Set(["enabled", "agent", "auto_identity", "projection", "compile_warn_tokens"])
+const PROJECTION_KEYS = new Set(["max_entries_per_directory", "max_bytes"])
+
+const isCount = (value: unknown, min: number): value is number => Number.isInteger(value) && (value as number) >= min
+
+/**
+ * omo.json의 `memory`와 같은 모양이다. 잘못된 값은 보고하고 그 키에는 기본값을 쓴다. 이 플러그인에 없는 기능의 키(recall, reflection, sync 등)는
+ * 보고하고 무시한다.
+ */
+function readMemory(value: unknown, report: (problem: string) => void): MemorySettings {
+  if (value === undefined) return MEMORY_DEFAULTS
+  if (!isRecord(value)) {
+    report('option "memory" must be an object like { "enabled": true, "agent": "auto" }')
+    return MEMORY_DEFAULTS
+  }
+  for (const key of Object.keys(value).filter((key) => !MEMORY_KEYS.has(key)))
+    report(`option "memory.${key}" is not supported and is ignored`)
+  const pick = <T>(key: string, valid: (item: unknown) => item is T, fallback: T, shape: string): T => {
+    const item = value[key]
+    if (item === undefined) return fallback
+    if (valid(item)) return item
+    report(`option "memory.${key}" must be ${shape}`)
+    return fallback
+  }
+  const projection = pick("projection", isRecord, {}, 'an object like { "max_entries_per_directory": 0, "max_bytes": 40960 }')
+  for (const key of Object.keys(projection).filter((key) => !PROJECTION_KEYS.has(key)))
+    report(`option "memory.projection.${key}" is not supported and is ignored`)
+  const projectionCount = (key: string, fallback: number) => {
+    const item = projection[key]
+    if (item === undefined) return fallback
+    if (isCount(item, 0)) return item
+    report(`option "memory.projection.${key}" must be an integer of 0 or more`)
+    return fallback
+  }
+  return {
+    enabled: pick("enabled", (item): item is boolean => typeof item === "boolean", MEMORY_DEFAULTS.enabled, "true or false"),
+    agent: pick("agent", (item): item is string => typeof item === "string" && item.length > 0, MEMORY_DEFAULTS.agent, 'a non-empty string, such as "auto"'),
+    autoIdentity: pick("auto_identity", (item): item is "path" | "git" => item === "path" || item === "git", MEMORY_DEFAULTS.autoIdentity, '"path" or "git"'),
+    projection: {
+      maxEntriesPerDirectory: projectionCount("max_entries_per_directory", MEMORY_DEFAULTS.projection.maxEntriesPerDirectory),
+      maxBytes: projectionCount("max_bytes", MEMORY_DEFAULTS.projection.maxBytes),
+    },
+    compileWarnTokens: pick("compile_warn_tokens", (item): item is number => isCount(item, 1), MEMORY_DEFAULTS.compileWarnTokens, "a positive integer"),
+  }
 }
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -98,7 +162,7 @@ function readCategories(value: unknown, report: (problem: string) => void): Reco
 }
 
 /**
- * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`, `todo_fanout_reminder`, `categories`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
+ * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`, `todo_fanout_reminder`, `categories`, `memory`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
  */
 export function readSettings(options: PluginOptions | undefined, report: (problem: string) => void): Settings {
   const lsp = options?.lsp
@@ -126,5 +190,6 @@ export function readSettings(options: PluginOptions | undefined, report: (proble
     ultrawork: readUltrawork(options?.keyword_detector, report),
     todoFanoutReminder: fanout !== false,
     categories: readCategories(options?.categories, report),
+    memory: readMemory(options?.memory, report),
   }
 }
