@@ -1,4 +1,6 @@
+import { existsSync } from "node:fs"
 import { mkdir, readFile, readdir } from "node:fs/promises"
+import { userInfo } from "node:os"
 import { join, resolve } from "node:path"
 import { assertEvidenceSafe, createQaEnv, writeEvidence } from "./lib/qa-env.ts"
 import { TodoUnavailable } from "./lib/e2e-events.ts"
@@ -114,8 +116,8 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       id === "E29" ? { pluginSpec: fanoutOff, plugins: ["-opencode.goal", fanoutOff, probe] } :
       // E33은 category 설정을 가진 플러그인, 프로브, opencode `agents.artistry` 설정을 로드한다.
       id === "E33" ? { pluginSpec: categories, plugins: ["-opencode.goal", categories, probe], config: { agents: E33_AGENTS } } :
-      // E34는 서버 HOME을 실행 루트 아래로 바꾸고 opencode 기본 권한과 프로브로 memory를 확인한다.
-      id === "E34" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E34_CONFIG, isolateHome: true } :
+      // E34는 opencode 기본 권한과 프로브로 memory를 확인한다. 서버 HOME은 모든 시나리오에서 실행 루트 아래이다.
+      id === "E34" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E34_CONFIG } :
       { pluginSpec, ...(id === "E7" ? { plugins: [pluginSpec] } : {}), ...(copy ? { env: copy.env } : {}) },
     )
     signal.throwIfAborted()
@@ -158,6 +160,10 @@ async function run() {
   const results: Partial<Record<ID, { readonly pass: boolean; readonly retries: number; readonly reason?: string;
     readonly receipts: readonly string[] }>> = {}
   await mkdir(suiteDir, { recursive: true })
+  // 서버 HOME은 실행 루트 아래이다. QA 프로세스의 HOME을 바꾸어 실행해도 실제 사용자 홈(passwd 항목)을 본다. 실행 전에 없던
+  // `~/.opencode-omo`가 실행 뒤에 있으면 어느 시나리오가 실제 홈에 memory를 쓴 것이다.
+  const realMemoryHome = join(userInfo().homedir, ".opencode-omo")
+  const realMemoryHomeBefore = existsSync(realMemoryHome)
   const onSignal = () => shutdown.abort()
   process.on("SIGINT", onSignal)
   process.on("SIGTERM", onSignal)
@@ -187,11 +193,13 @@ async function run() {
     process.off("SIGINT", onSignal)
     process.off("SIGTERM", onSignal)
   }
+  const realMemoryHomeCreated = !realMemoryHomeBefore && existsSync(realMemoryHome)
+  if (realMemoryHomeCreated) console.error(`QA created the real ${realMemoryHome}; a scenario wrote memory outside its run root`)
   const summary = join(suiteDir, "summary.json")
   // Reasons rejected by the scanner never get a second chance to enter the summary.
-  await save(summary, { scenarios: results, secretsFound, leftoverProcesses, cleanupFailed })
+  await save(summary, { scenarios: results, secretsFound, leftoverProcesses, cleanupFailed, realMemoryHomeBefore, realMemoryHomeCreated })
   console.log(summary)
-  return !suiteSignal.aborted && !secretsFound && !cleanupFailed &&
+  return !suiteSignal.aborted && !secretsFound && !cleanupFailed && !realMemoryHomeCreated &&
     selected.every(key => results[key]?.pass) ? 0 : 1
 }
 

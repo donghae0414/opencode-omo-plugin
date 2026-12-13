@@ -6,7 +6,7 @@ import { check } from "../lib/e2e-host.ts"
 import type { ProbedRequest, QaHost } from "../lib/e2e-host.ts"
 import { resolveAutoIdentity } from "../../src/memory/core/identity/resolve.ts"
 
-// E34는 서버의 HOME을 실행 루트 아래로 바꾼다(qa-env `isolateHome`). memory 루트는 그 HOME의 `.opencode-omo/memory`이다.
+// QA 서버의 HOME은 실행 루트 아래이다(qa-env). memory 루트는 그 HOME의 `.opencode-omo/memory`이다.
 // build 에이전트 규칙은 모두 허용하고 작업 디렉터리 밖 접근(`external_directory`)만 묻는다. 자기 memory repo 읽기는 플러그인이 허용한다.
 // 프로브는 플러그인 훅 뒤의 결과를 기록하고, 남은 묻기는 거부한다.
 export const E34_CONFIG = {
@@ -77,8 +77,11 @@ export async function e34(host: QaHost) {
   const firstPart = memoryPart(firstRequests[0], identity.id)
   check(firstPart !== undefined, "the first request has no memory projection part")
   check(firstPart.tail.includes(`<memory_metadata>\n- AGENT_ID: ${identity.id}\n</memory_metadata>`), "the first request has no memory projection")
+  // 찫 요청과 쓰기 뒤의 요청이 따로 있어야 비교가 된다. 요청이 하나만 있으면 자기 자신과 비교하게 된다.
+  check(firstRequests.length > 1, "the create prompt made a single model request, so the projection after the write cannot be compared")
   const lastPart = memoryPart(firstRequests.at(-1), identity.id)
-  check(lastPart?.length === firstPart.length && lastPart.tail === firstPart.tail, "the projection changed within the session after a write")
+  check(lastPart?.length === firstPart.length && lastPart.head === firstPart.head && lastPart.tail === firstPart.tail,
+    "the projection changed within the session after a write")
 
   // when / then: 자기 repo 파일 읽기는 opencode 기본 권한(묻기)에서도 막히지 않는다
   const target = join(repo, "system", "qa-build.md")

@@ -141,11 +141,13 @@ type QaConfig = {
   readonly config?: Readonly<Record<string, unknown>>
   /** Environment variables for the OpenCode server that replace the inherited ones, such as `PATH`. */
   readonly env?: Readonly<Record<string, string | undefined>>
-  /** true이면 서버의 HOME(Windows는 USERPROFILE)을 실행 루트 아래 `home`으로 바꾼다. 실제 홈의 memory를 건드리지 않는다. */
-  readonly isolateHome?: boolean
 }
 
-export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", pluginSpec], config: extra = {}, env: override = {}, isolateHome = false }: QaConfig) {
+/**
+ * 모든 시나리오에서 서버의 HOME(Windows는 USERPROFILE)을 실행 루트 아래 `home`으로 바꾼다. memory는 기본으로 켜져 있고 모델이
+ * 어느 시나리오에서나 memory 도구를 부를 수 있다. 그래서 실제 홈의 `~/.opencode-omo/memory`에 쓰지 않게 한다. 인증은 XDG 경로로 따로 옮긴다.
+ */
+export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", pluginSpec], config: extra = {}, env: override = {} }: QaConfig) {
   const root = await mkdtemp(join(tmpdir(), "opencode-omo-plugin-"))
   const work = join(root, "work")
   const runID = randomBytes(16).toString("hex")
@@ -169,7 +171,8 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
     OPENCODE_DISABLE_CLAUDE_CODE: "1",
     OPENCODE_PASSWORD: undefined,
     OPENCODE_SERVER_PASSWORD: password,
-    ...(isolateHome ? { HOME: home, USERPROFILE: home } : {}),
+    HOME: home,
+    USERPROFILE: home,
     ...override,
     [marker]: runID,
   }
