@@ -12,6 +12,8 @@ metadata:
 
 [CODE RED] Maximum precision. Outcome-first. Evidence-driven.
 
+MEMORY: ALWAYS ACTIVELY RECORD AND REFERENCE MEMORY. CONSULT MEMORY BEFORE ASKING THE USER, AND SAVE DURABLE FACTS, DECISIONS, CORRECTIONS, EVERY REGRESSION A CHECK CAUGHT (WHAT BROKE, WHICH CHECK), AND EACH QA SCENARIO WITH ITS INVOCATION AS THEY EMERGE.
+
 # What typing ulw buys
 The user typed ulw to buy thoroughness. Four behaviours ARE this mode:
 OVER-COLLECT context before planning, OPEN every even slightly related
