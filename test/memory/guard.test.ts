@@ -164,18 +164,23 @@ describe("memory guard before a tool runs", () => {
     expect(win32DevicePath("\\\\?\\C:\\x", "linux")).toBe("\\\\?\\C:\\x")
   })
 
-  // guard의 판정 경로(`targetPath` → `classifyTarget`)가 장치 표기를 바꾸는지 확인한다. Linux의 `node:path`는 `C:/…`를 상대
-  // 경로로 보고 작업 디렉터리에서 푼다. 그래서 memory 루트를 `<work>/C:/memory`에 두면 바꾼 `C:/memory/…`가 그 루트로 풀린다.
+  // guard의 판정 경로(`targetPath` → `classifyTarget`)가 장치 표기를 바꾸는지 확인한다. Windows에서는 실제 memory 루트 앞에
+  // `\\?\`와 `\\.\`를 붙인다. Linux의 `node:path`는 `C:/…`를 상대 경로로 보고 작업 디렉터리에서 푼다. 그래서 Linux에서는 memory
+  // 루트를 `<work>/C:/memory`에 두고, 바꾼 `C:/memory/…`가 그 루트로 풀린다. Windows에서 이 방법은 쓸 수 없다(경로 요소 안의 `:`).
   it("normalizes win32 device namespace targets inside the guard decision when the platform is win32", async () => {
-    memoryRoot = join(work, "C:", "memory")
+    const windows = process.platform === "win32"
+    if (!windows) memoryRoot = join(work, "C:", "memory")
     foreignFile()
+    const separator = windows ? "\\" : "/"
+    const device = (prefix: string, identity: string, file: string) =>
+      [windows ? `${prefix}${memoryRoot}` : `${prefix}C:/memory`, "agents", identity, "repo", "system", file].join(separator)
     const guard = createMemoryGuard({ sessions: { get: async () => session() }, directory: work, memoryRoot, home: root, log: () => {}, platform: "win32" })
-    for (const raw of ["\\\\?\\C:/memory/agents/qa-foreign-00000000/repo/system/secret.md", "\\\\.\\C:/memory/agents/qa-foreign-00000000/repo/system/secret.md"]) {
+    for (const raw of [device("\\\\?\\", "qa-foreign-00000000", "secret.md"), device("\\\\.\\", "qa-foreign-00000000", "secret.md")]) {
       await expect(guard.before(before("read", { path: raw }))).rejects.toThrow(
         `cross-identity memory access denied: read to ${raw} belongs to another memory identity`,
       )
     }
-    await guard.before(before("read", { path: `\\\\?\\C:/memory/agents/${IDENTITY}/repo/system/persona.md` }))
+    await guard.before(before("read", { path: device("\\\\?\\", IDENTITY, "persona.md") }))
   })
 
   it("does not bind a memory session for a tool that touches no files", async () => {
