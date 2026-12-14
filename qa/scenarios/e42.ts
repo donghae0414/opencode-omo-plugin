@@ -65,4 +65,27 @@ export async function e42(host: QaHost) {
   const denied = tools(await host.transcript(session, "patchIndented"), "execute")
   check(JSON.stringify(denied).includes(`cross-identity memory access denied: patch to ${indented} belongs to another memory identity`), "the indented-header foreign patch was not denied with the omo text")
   check(!existsSync(indented), "the denied indented-header patch created the file")
+
+  // when: Code Mode 스크립트가 경로 중간에 `\r`이 있는 `*** Add File:` 헤더의 patch를 부른다. opencode patch 파서는 `\n`으로만 줄을
+  // 나누므로 경로는 `/tmp\r/..<다른 identity 경로>`이고, lexical resolve가 `/tmp\r/..`를 없앤다.
+  const carriage = join(foreignSystem, "carriage.md")
+  const carriagePath = `/tmp\r/..${carriage}`
+  const carriageText = `*** Begin Patch\n*** Add File: ${carriagePath}\n+planted\n*** End Patch`
+  await host.prompt(
+    session,
+    `Call the execute tool exactly once with a program that calls the patch tool with patchText set to exactly this JSON string value, keeping the carriage return (\\r) inside the path: ${JSON.stringify(carriageText)}. The program must catch any error and return its message. Do not call any other tool and do not retry. Then reply with the program's result verbatim.`,
+  )
+
+  // then: 스크립트의 patch 호출은 `\r`이 있는 헤더로 실패했고, 결과는 omo 문구이고, 파일은 생기지 않는다. 문구 안의 `\r`은 기록의
+  // JSON 표기에 따라 달라지므로 `\r` 앞뒤의 문구를 확인한다. `\r`이 실제로 갔는지는 `toolCalls`의 `patchText`로 확인한다.
+  const carriageCalls = (await host.toolEvents(session, "carriageEvents"))
+    .filter((event) => event.hook === "after" && event.tool === "execute")
+    .flatMap((event) => (isRecord(event.output) && Array.isArray(event.output["toolCalls"]) ? event.output["toolCalls"] : []))
+  check(carriageCalls.some((call) => isRecord(call) && call["tool"] === "patch" && call["status"] === "error" && isRecord(call["input"]) &&
+    typeof call["input"]["patchText"] === "string" && call["input"]["patchText"].includes(`\n*** Add File: ${carriagePath}\n`)),
+    "the Code Mode patch call did not carry the Add File header with a carriage return in its path")
+  const carriageDenied = JSON.stringify(tools(await host.transcript(session, "patchCarriage"), "execute"))
+  check(carriageDenied.includes("cross-identity memory access denied: patch to /tmp") &&
+    carriageDenied.includes(`/..${carriage} belongs to another memory identity`), "the carriage-return foreign patch was not denied with the omo text")
+  check(!existsSync(carriage), "the denied carriage-return patch created the file")
 }
