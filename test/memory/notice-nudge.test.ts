@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import type { SessionPrompt } from "@opencode/plugin/promise/session"
 import { GitMemoryRepo } from "../../src/memory/core/git/repo"
 import { MEMORY_NOTICE_MARK, MEMORY_NUDGE_METADATA_TOKEN } from "../../src/memory/notice.ts"
 import { createMemoryNudge } from "../../src/memory/nudge.ts"
@@ -10,7 +11,7 @@ import { registerMemory } from "../../src/memory/register.ts"
 import { readSettings } from "../../src/options.ts"
 import { createFakeServerContext } from "../helpers/fake-context.ts"
 
-const sessionID = "s1"
+const sessionID = "s1" as SessionPrompt["sessionID"]
 const sessionStartedAt = "2025-01-01T12:00:00Z"
 const outsideMargin = "2025-01-01T10:59:59Z"
 const insideMargin = "2025-01-01T11:00:01Z"
@@ -40,12 +41,14 @@ function fixture() {
     readonly session?: string; readonly turn: number; readonly writer?: string; readonly date?: string
   }) => commit(`save memory\n\nOmo-Writer: ${writer}\nOmo-Session: ${session}\nOmo-Turn: ${turn}`, date)
   const repo = new GitMemoryRepo({ dir, agentId: "memory" })
-  const nudge = (enabled = true) => createMemoryNudge({
+  const warnings: unknown[] = []
+  const nudge = (enabled = true, sessionStartedAtMs = async () => Date.parse(sessionStartedAt)) => createMemoryNudge({
     settings: () => ({ enabled, everyUserTurns: 2 }),
     userTurns: async () => 10,
-    sessionStartedAtMs: async () => Date.parse(sessionStartedAt),
+    sessionStartedAtMs,
+    warn: (error) => { warnings.push(error) },
   })
-  return { commit, save, repo, nudge }
+  return { commit, save, repo, nudge, warnings }
 }
 
 it("counts only from the latest memory-tool save of this exact session", async () => {
@@ -104,6 +107,20 @@ it("uses the session start minus one hour as the first scan cutoff", async () =>
 
   // then: 첫 저장은 제외하지만 한 시간 여유 범위 안의 저장은 찾는다
   expect([withOldSave, withRecentSave]).toEqual([10, 3])
+})
+
+it("scans without a cutoff and still nudges when the session start time cannot be read", async () => {
+  // given: 세션 시작 한 시간보다 먼저 저장했고, 세션 시작 시각은 읽을 수 없다
+  const { save, repo, nudge, warnings } = fixture()
+  save({ turn: 4, date: outsideMargin })
+  const failure = new Error("session lookup failed")
+
+  // when: 빈 캐시로 첫 검사를 한다
+  const turns = await nudge(true, async () => { throw failure }).nudgeTurns(repo, sessionID)
+
+  // then: `since` 없이 그 저장을 찾아 nudge를 내고, 실패는 경고로 남긴다
+  expect(turns).toBe(6)
+  expect(warnings).toEqual([failure])
 })
 
 it("nudges at the threshold before there is a memory repository", async () => {

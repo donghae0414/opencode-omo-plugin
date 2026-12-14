@@ -63,7 +63,7 @@ export function createMemoryNotice(deps: {
   readonly sessions: Pick<MemorySessions, "get">
   readonly settings: Pick<MemorySettings, "agreements">
   readonly projection: { readonly advance: (sessionID: string) => Promise<ProjectionTurn | undefined> }
-  readonly nudge: { readonly nudgeTurns: (repo: GitMemoryRepo, sessionID: string) => Promise<number | undefined> }
+  readonly nudge: { readonly nudgeTurns: (repo: GitMemoryRepo, sessionID: SessionPrompt["sessionID"]) => Promise<number | undefined> }
   readonly log: (message: string) => void
   readonly warn: (error: unknown) => void
   readonly notify: (sessionID: string, notice: Notice) => Promise<void>

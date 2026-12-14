@@ -5,7 +5,11 @@
 //   같은 수)이다(Q23). senpi의 기준값 `sessionBaselineTurns`는 새 세션에서 늘 0이므로 따로 저장하지 않는다.
 // - `prompt` 훅이 이번 사용자 메시지를 먼저 세므로 senpi의 `pendingTurn`(받았지만 아직 세지 않은 입력)은 없다.
 // - 첫 검사의 세션 시작 시각은 senpi 세션 기록의 첫 시각 대신 opencode 세션의 생성 시각(`session.get`의 `time.created`)이다.
+//   그 시각을 읽지 못하면 senpi에 시작 시각이 없을 때와 같게 `since` 없이 검사한다.
+import type { SessionPrompt } from "@opencode/plugin/promise/session"
 import type { GitMemoryRepo } from "./core/git/repo"
+
+type SessionID = SessionPrompt["sessionID"]
 
 // 검사는 사용자 메시지를 받는 중에 실행된다. git이 느리면 nudge를 빼고 메시지는 그대로 보낸다.
 const NUDGE_GIT_TIMEOUT_MS = 5_000
@@ -17,12 +21,22 @@ const SESSION_START_MARGIN_MS = 60 * 60 * 1000
 export function createMemoryNudge(deps: {
   readonly settings: () => { readonly enabled: boolean; readonly everyUserTurns: number }
   readonly userTurns: (sessionID: string) => Promise<number>
-  readonly sessionStartedAtMs: (sessionID: string) => Promise<number>
+  readonly sessionStartedAtMs: (sessionID: SessionID) => Promise<number>
+  readonly warn: (error: unknown) => void
 }) {
   /** 세션마다 이미 읽은 HEAD와 그때까지의 마지막 저장 turn이다. 다음 검사는 그 HEAD 뒤의 커밋만 읽는다. */
   const scans = new Map<string, { readonly head: string; readonly savedTurn: number | undefined }>()
 
-  const latestSaveTurn = async (repo: GitMemoryRepo, sessionID: string, head: string): Promise<number | undefined> => {
+  const firstScanSince = async (sessionID: SessionID): Promise<{ readonly since?: Date }> => {
+    try {
+      return { since: new Date((await deps.sessionStartedAtMs(sessionID)) - SESSION_START_MARGIN_MS) }
+    } catch (error) {
+      deps.warn(error)
+      return {}
+    }
+  }
+
+  const latestSaveTurn = async (repo: GitMemoryRepo, sessionID: SessionID, head: string): Promise<number | undefined> => {
     const previous = scans.get(sessionID)
     if (previous?.head === head) return previous.savedTurn
     // 첫 검사는 세션 시작 뒤의 커밋만 읽는다. 이력이 길어도 timeout에 걸리지 않게 한다.
@@ -30,9 +44,7 @@ export function createMemoryNudge(deps: {
       grep: ["Omo-Writer: memory-tool", `Omo-Session: ${sessionID}`],
       limit: NUDGE_SCAN_LIMIT,
       timeoutMs: NUDGE_GIT_TIMEOUT_MS,
-      ...(previous === undefined
-        ? { since: new Date((await deps.sessionStartedAtMs(sessionID)) - SESSION_START_MARGIN_MS) }
-        : { range: `${previous.head}..${head}` }),
+      ...(previous === undefined ? await firstScanSince(sessionID) : { range: `${previous.head}..${head}` }),
     })
     const save = commits.find(
       (commit) =>
@@ -46,7 +58,7 @@ export function createMemoryNudge(deps: {
   }
 
   return {
-    async nudgeTurns(repo: GitMemoryRepo, sessionID: string): Promise<number | undefined> {
+    async nudgeTurns(repo: GitMemoryRepo, sessionID: SessionID): Promise<number | undefined> {
       const settings = deps.settings()
       if (!settings.enabled) return undefined
       const head = await repo.head()

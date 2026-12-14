@@ -86,7 +86,8 @@ export async function registerMemory(
   const nudge = createMemoryNudge({
     settings: () => settings.nudge,
     userTurns: sessions.userTurns,
-    sessionStartedAtMs: async (sessionID) => (await ctx.session.get({ sessionID: sessionID as never })).time.created,
+    sessionStartedAtMs: async (sessionID) => (await ctx.session.get({ sessionID })).time.created,
+    warn: options.warn,
   })
   const notice = createMemoryNotice({ sessions, settings, projection, nudge, log: options.log, warn: options.warn, notify: options.notify })
   const facts = await registerFactsExtractor(ctx, { sessions, settings, categories: options.categories ?? {}, warn: options.warn, log: options.log,
