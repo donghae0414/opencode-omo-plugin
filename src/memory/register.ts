@@ -84,7 +84,11 @@ export async function registerMemory(
   const projection = createMemoryProjection({ sessions, session: ctx.session, storage: ctx.storage, settings, now, warn: options.warn })
   const reads = createMemoryReadVersionCapture(sessions, directory)
   const permission = createOwnRepoReadPermission(sessions, directory)
-  const nudge = createMemoryNudge({ settings: () => settings.nudge, userTurns: sessions.userTurns })
+  const nudge = createMemoryNudge({
+    settings: () => settings.nudge,
+    userTurns: sessions.userTurns,
+    sessionStartedAtMs: async (sessionID) => (await ctx.session.get({ sessionID: sessionID as never })).time.created,
+  })
   const notice = createMemoryNotice({ sessions, settings, projection, nudge, log: options.log, warn: options.warn, notify: options.notify })
   const facts = await registerFactsExtractor(ctx, { sessions, settings, categories: options.categories ?? {}, warn: options.warn, log: options.log,
     ...(options.factsDeadlineMs === undefined ? {} : { deadlineMs: options.factsDeadlineMs }),

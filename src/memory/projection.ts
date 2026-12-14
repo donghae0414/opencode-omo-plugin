@@ -7,6 +7,9 @@
 //   압축 id는 `session.context`의 가장 새 `compaction` 항목이다.
 // - senpi `advance`(다시 고정, pin 뒤 변경, 만료 알림)는 사용자 메시지의 `prompt` 훅에서 한다(`advance`). 그 메시지 없이 실행되는
 //   요청(합성 메시지, 도구 반복)의 `context` 훅은 다시 고정만 한다(`pin`). 같은 기록을 쓰므로 고정 결과는 senpi와 같다.
+//   두 훅은 세션별 직렬화(`sessions.serial`) 안에서 pin 기록을 읽고 쓴다.
+// - senpi는 실제로 시작한 실행(`before_agent_start`)에서 알린 지점을 앞으로 보낸다. opencode에는 입력을 받아들인 뒤의 훅이 없어
+//   `prompt` 훅에서 보낸다. 그래서 그 뒤에 입력이 실패하면 그 메시지의 변경·만료 줄은 다시 나오지 않는다(docs/senpi-parity.md).
 // - pin 뒤 변경 줄의 sync 출처(`synced from`)는 sync가 없어서 항상 비어 있다.
 // - senpi 도구 목록의 promptSnippet 한 줄과 Tool Guidelines 두 줄은 `src/todo/system.ts`처럼 system text part 하나로 넣는다.
 import { join } from "node:path"
@@ -133,12 +136,39 @@ export function createMemoryProjection(deps: {
   const block = async (sessionID: string): Promise<{ readonly identity: string; readonly text: string } | undefined> => {
     const opened = await open(sessionID)
     if (opened === undefined) return undefined
-    const current = (await pin(opened.repo, sessionID, opened.head)).pin
+    const current = (await deps.sessions.serial(sessionID, () => pin(opened.repo, sessionID, opened.head))).pin
     const compiled = await compile(opened.repo, opened.session, current)
     const text = await addMemoryPressureMetadata(compiled.block, current.revision, deps.settings.compileWarnTokens, (revision) =>
       estimatePressure(opened.repo, revision),
     )
     return { identity: opened.session.identity, text }
+  }
+
+  const advanceOpened = async (
+    sessionID: string,
+    opened: { readonly session: MemorySession; readonly repo: GitMemoryRepo; readonly head: string | null },
+  ): Promise<ProjectionTurn> => {
+    const { repo, head } = opened
+    const resolved = await pin(repo, sessionID, head)
+    if (resolved.repinned) return { revision: resolved.pin.revision, expired: [] }
+    let current = resolved.pin
+    const nowMs = deps.now()
+    const { expiries } = await compile(repo, opened.session, current)
+    const expired = newlyExpired(expiries, {
+      pinnedAtMs: current.pinnedAtMs,
+      noticedThroughMs: current.expiryNoticedThroughMs ?? current.pinnedAtMs,
+      nowMs,
+    })
+    const changes =
+      current.noticedThrough === head ? undefined : await projectedChangesBetween(repo, current.noticedThrough, head, { excludeSessionId: sessionID })
+    if (current.noticedThrough !== head) current = { ...current, noticedThrough: head }
+    if (expired.length > 0) current = { ...current, expiryNoticedThroughMs: nowMs }
+    if (current !== resolved.pin) await record(sessionID, current)
+    return {
+      revision: current.revision,
+      ...(changes === undefined || isEmptyProjectedChanges(changes) ? {} : { changes }),
+      expired,
+    }
   }
 
   return {
@@ -170,27 +200,9 @@ export function createMemoryProjection(deps: {
     async advance(sessionID: string): Promise<ProjectionTurn | undefined> {
       const opened = await open(sessionID)
       if (opened === undefined) return undefined
-      const { repo, head } = opened
-      const resolved = await pin(repo, sessionID, head)
-      if (resolved.repinned) return { revision: resolved.pin.revision, expired: [] }
-      let current = resolved.pin
-      const nowMs = deps.now()
-      const { expiries } = await compile(repo, opened.session, current)
-      const expired = newlyExpired(expiries, {
-        pinnedAtMs: current.pinnedAtMs,
-        noticedThroughMs: current.expiryNoticedThroughMs ?? current.pinnedAtMs,
-        nowMs,
-      })
-      const changes =
-        current.noticedThrough === head ? undefined : await projectedChangesBetween(repo, current.noticedThrough, head, { excludeSessionId: sessionID })
-      if (current.noticedThrough !== head) current = { ...current, noticedThrough: head }
-      if (expired.length > 0) current = { ...current, expiryNoticedThroughMs: nowMs }
-      if (current !== resolved.pin) await record(sessionID, current)
-      return {
-        revision: current.revision,
-        ...(changes === undefined || isEmptyProjectedChanges(changes) ? {} : { changes }),
-        expired,
-      }
+      // `context` 훅의 `pin`과 같은 pin 기록을 읽고 쓴다. 실행 중에 다음 메시지가 들어오면 두 훅이 겹칠 수 있으므로
+      // 세션별 직렬화 안에서 실행한다. 새 pin을 옛 기록으로 덮거나 같은 변경 줄을 두 번 알리지 않는다.
+      return deps.sessions.serial(sessionID, () => advanceOpened(sessionID, opened))
     },
     /** senpi `/recompile`(`bustPromptCache`): 캐시를 비우고, 모든 세션이 다음 turn에 HEAD로 다시 고정한다. 나중에 다시 연 세션도 같다. */
     refresh(): void {

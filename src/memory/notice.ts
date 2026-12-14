@@ -87,10 +87,10 @@ export function createMemoryNotice(deps: {
       const turn = await deps.projection.advance(event.sessionID)
       if (turn === undefined) return
       const repo = new GitMemoryRepo({ dir: session.paths.repo, agentId: session.identity })
-      const hasGit = existsSync(join(repo.dir, ".git"))
-      const nudgeTurns = hasGit ? await input(() => deps.nudge.nudgeTurns(repo, event.sessionID)) : undefined
+      // senpi처럼 repo가 아직 없어도(첫 저장 전) nudge를 센다. 그때 HEAD는 null이고 마지막 저장 turn은 0이다.
+      const nudgeTurns = await input(() => deps.nudge.nudgeTurns(repo, event.sessionID))
       const flagged =
-        hasGit && deps.settings.agreements.enabled
+        existsSync(join(repo.dir, ".git")) && deps.settings.agreements.enabled
           ? ((await input(() =>
               consumeAgreementsNoticeDelta(repo, {
                 noticesDir: session.paths.notices,

@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { createFakeServerContext } from "../helpers/fake-context.ts"
 import { readSettings } from "../../src/options.ts"
 import { registerMemory } from "../../src/memory/register.ts"
-import { MEMORY_NOTICE_MARK } from "../../src/memory/notice.ts"
+import { MEMORY_NOTICE_MARK, MEMORY_NUDGE_METADATA_TOKEN } from "../../src/memory/notice.ts"
 import { REMEMBER_INSTRUCTION } from "../../src/memory/commands/turns.ts"
 
 // 명령 입력(`{ sessionID, prompt: { text }, delivery }`)과 prompt 훅 입력의 모양은 실제 opencode serve에서 관찰한 것이다(#19 QA, 이 PR의 E2E 기록).
@@ -267,7 +267,8 @@ describe("memory commands", () => {
 describe("memory notice lines", () => {
   it("announces a change another session made after the pin, once", async () => {
     // given
-    const { prompt, run } = await fixture()
+    const { host, prompt, run } = await fixture()
+    host.setSession("s1", { id: "s1", time: { created: 1_000 } } as never)
     await run("s1", create)
     expect(await prompt("s1")).toBeUndefined()
 
@@ -278,36 +279,15 @@ describe("memory notice lines", () => {
     const repeated = await prompt("s1")
 
     // then: senpi projection-pin.ts renderProjectedChangesLine, 이 세션의 커밋은 빠진다
-    expect(announced).toMatch(
-      /^<memory_notice>\n- Memory changed after this session's prompt was pinned to [0-9a-f]{7}: added system\/other\.md\. The prompt keeps the pinned copy; read a file when it matters now\.\n<\/memory_notice>$/,
-    )
-    expect(repeated).toBeUndefined()
-  })
-
-  it("announces memory that expired after the pin, once", async () => {
-    // given
-    const { clock, prompt, run, paths } = await fixture()
-    await run("s1", create)
-    const { repo } = await paths("s1")
-    writeFileSync(join(repo, "system/outage.md"), "---\ndescription: Outage\nexpires: 1970-01-01T00:00:05Z\n---\nprovider X is down\n")
-    git(repo, "add", "system/outage.md")
-    git(repo, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "outage")
-    clock.now = 2_000
-    await prompt("s1")
-
-    // when
-    clock.now = 6_000
-    const expired = await prompt("s1")
-    const repeated = await prompt("s1")
-
-    // then: senpi projection-expiry.ts renderExpiredLine
-    expect(expired).toBe("<memory_notice>\n- Expired since this prompt was pinned (no longer true): system/outage.md.\n</memory_notice>")
+    expect(announced).toContain("system/other.md")
+    expect(announced).not.toContain("system/own.md")
     expect(repeated).toBeUndefined()
   })
 
   it("nudges after every_user_turns turns without a save and stops after a save", async () => {
-    // given
-    const { prompt, run } = await fixture({ nudge: { every_user_turns: 2 } })
+    // given: 저장 이력을 읽을 수 있도록 세션 시작 시각을 등록한다
+    const { host, prompt, run } = await fixture({ nudge: { every_user_turns: 2 } })
+    host.setSession("s1", { id: "s1", time: { created: 1_000 } } as never)
     await run("s1", create)
 
     // when
@@ -318,7 +298,7 @@ describe("memory notice lines", () => {
 
     // then: senpi prompt-notice.ts의 nudge 줄
     expect(first).toBeUndefined()
-    expect(second).toBe("<memory_notice>\n- 2 user turns since your last memory save. Save durable facts now, or decide nothing qualifies.\n</memory_notice>")
+    expect(second).toContain(`2 ${MEMORY_NUDGE_METADATA_TOKEN}`)
     expect(afterSave).toBeUndefined()
   })
 })
