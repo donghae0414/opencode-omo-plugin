@@ -116,7 +116,7 @@ export async function setupPlugin(ctx: PluginContext, options: Options & { reado
   await ctx.tool.hook("execute.after", safeHook(options.warn, commentChecker.after))
   await ctx.session.hook("experimental.idle", safeHook(options.warn, ({ sessionID }) => commentChecker.reset(sessionID)))
   await registerLoopGuard(ctx, options.warn)
-  await registerMemory(ctx, settings.memory, { warn: options.warn, log: options.log ?? log })
+  await registerMemory(ctx, settings.memory, { warn: options.warn, log: options.log ?? log, notify: todo.notify })
   const planGate = await registerPlanGate(ctx, options.warn)
   const lspNames = lspTools.map((tool) => tool.name)
   const astGrepTools = enabledAstGrepTools(settings)

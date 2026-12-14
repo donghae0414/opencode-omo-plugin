@@ -33,10 +33,12 @@ const git = (cwd: string, ...args: string[]) => {
 async function fixture(options: Record<string, unknown> = {}, host = createFakeServerContext({ directory: work }), extra: { readonly callTimeoutMs?: number } = {}) {
   const logs: string[] = []
   const warnings: unknown[] = []
+  const notices: Array<{ readonly sessionID: string; readonly message: string }> = []
   const memory = readSettings({ memory: options }, () => {}).memory
   const registered = await registerMemory(host.context, memory, {
     warn: (error) => void warnings.push(error),
     log: (message) => void logs.push(message),
+    notify: async (sessionID, notice) => void notices.push({ sessionID, message: notice.message }),
     memoryRoot,
     now: () => 1_000,
     ...extra,
@@ -58,7 +60,21 @@ async function fixture(options: Record<string, unknown> = {}, host = createFakeS
   }
   const identity = async (sessionID: string) => (await registered.sessions.get(sessionID))!
   const turns = (sessionID: string) => registered.sessions.userTurns(sessionID)
-  return { host, run, system, identity, turns, logs, warnings }
+  const command = (sessionID: string, text: string) => {
+    const agreements = host.commands().find((candidate) => candidate.name === "agreements")
+    if (!agreements) throw new Error("/agreements not registered")
+    return agreements.execute({ sessionID, prompt: { text } } as never)
+  }
+  return { host, run, system, identity, turns, logs, warnings, notices, command }
+}
+
+const flagged = { id: "0123456789", scope: "global", by: "agent", text: "Never push to main.", n: 3, since: "2026-12-01", last: "2026-12-14", status: "needs-human" } as const
+
+function seedLedger(repo: string, items: Parameters<typeof renderAgreementsFile>[1]) {
+  mkdirSync(join(repo, "system"), { recursive: true })
+  writeFileSync(join(repo, "system/agreements.md"), renderAgreementsFile(undefined, items))
+  git(repo, "add", "system/agreements.md")
+  git(repo, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "ledger")
 }
 
 const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex")
@@ -458,18 +474,55 @@ describe("memory wiring", () => {
     expect(git(paths.repo, "log", "--format=%s").trim().split("\n")).toHaveLength(3)
   })
 
+  it("/agreements adds, acknowledges and drops the person's agreements as human-command commits", async () => {
+    // given: needs-human이 된 자동 항목 하나
+    const { run, identity, notices, command } = await fixture()
+    await run("s1", create)
+    const { paths } = await identity("s1")
+    seedLedger(paths.repo, [flagged])
+
+    // when
+    await command("s1", "add --project Ask before deleting a branch.")
+    const id = /^([0-9a-f]{10}) {2}\[project\]/m.exec(notices.at(-1)!.message)![1]!
+    await command("s1", `ack ${flagged.id}`)
+    const acked = notices.at(-1)!.message
+    await command("s1", `drop ${id}`)
+    const unknown = await Promise.resolve(command("s1", `drop ${id}`)).catch((error: Error) => error.message)
+    const usage = await Promise.resolve(command("s1", "remove x")).catch((error: Error) => error.message)
+    await command("s1", "")
+
+    // then: senpi commands/agreements.ts의 목록 형식(needs-human 먼저)과 커밋 트레일러
+    expect(notices[0]!.message).toContain(
+      `\n${flagged.id}  [global] [agent] broken x3  NEEDS-HUMAN\n  Never push to main.\n  since 2026-12-01, last 2026-12-14\n${id}  [project] [human] broken x0\n  Ask before deleting a branch.\n  since 1970-01-01, last never`,
+    )
+    expect(acked).toContain(`\n${flagged.id}  [global] [agent] broken x0\n`)
+    expect(unknown).toBe(`no agreement has id ${id}`)
+    expect(usage).toBe("usage: /agreements [list] | add [--project] <agreement> | ack <id> | drop <id>")
+    expect(notices.at(-1)!.message).toBe(`${flagged.id}  [global] [agent] broken x0\n  Never push to main.\n  since 2026-12-01, last 2026-12-14`)
+    const log = git(paths.repo, "log", "-3", "--format=%s%n%b---")
+    expect(log).toContain(`drop agreement ${id}`)
+    expect(log).toContain(`ack agreement ${flagged.id}`)
+    expect(log).toContain("Omo-Writer: human-command")
+    expect(log).toContain("Omo-Session: s1")
+  })
+
+  it("/agreements refuses a session without a memory repository", async () => {
+    // given
+    const { command } = await fixture()
+
+    // when
+    const refused = await Promise.resolve(command("s1", "list")).catch((error: Error) => error.message)
+
+    // then
+    expect(refused).toBe("memory repository is not initialized yet; run /memfs init first")
+  })
+
   it("announces a newly needs-human agreement once, next to the prompt it was read on", async () => {
     // given: 원장에 needs-human 항목 하나가 커밋되어 있다
     const { host, run, identity } = await fixture()
     await run("s1", create)
     const { paths } = await identity("s1")
-    const ledger = renderAgreementsFile(undefined, [
-      { id: "0123456789", scope: "global", by: "agent", text: "Never push to main.", n: 3, since: "2026-12-01", last: "2026-12-14", status: "needs-human" },
-    ])
-    mkdirSync(join(paths.repo, "system"), { recursive: true })
-    writeFileSync(join(paths.repo, "system/agreements.md"), ledger)
-    git(paths.repo, "add", "system/agreements.md")
-    git(paths.repo, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "ledger")
+    seedLedger(paths.repo, [flagged])
     const prompt = (messageID: string) => ({ sessionID: "s1", messageID, prompt: { text: "hi" }, metadata: undefined as Record<string, unknown> | undefined })
 
     // when: 두 번의 사용자 프롬프트와, 표시된 메시지를 담은 요청

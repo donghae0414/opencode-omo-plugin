@@ -11,11 +11,14 @@ import { memoryHookChecker } from "./engine.ts"
 import { createOwnRepoReadPermission } from "./permission.ts"
 import { createMemoryProjection } from "./projection.ts"
 import { createMemoryReadVersionCapture } from "./read-versions.ts"
+import type { Notice } from "../goal/notice.ts"
+import { registerAgreementsCommand } from "./agreements-command.ts"
 import { createMemoryNotice } from "./notice.ts"
 import { createMemorySessions, type MemorySessions } from "./sessions.ts"
 import { registerMemoryTool } from "./tool.ts"
 
 type Context = Pick<Plugin.Context, "tool" | "event" | "storage"> & {
+  readonly command: Pick<Plugin.Context["command"], "transform">
   readonly session: Pick<Plugin.Context["session"], "hook" | "context">
   readonly permission: Pick<Plugin.Context["permission"], "hook">
   readonly location: { readonly directory: string }
@@ -27,6 +30,7 @@ export async function registerMemory(
   options: {
     readonly warn: Warn
     readonly log: (message: string) => void
+    readonly notify: (sessionID: string, notice: Notice) => Promise<void>
     readonly now?: () => number
     /** 테스트만 넘긴다. 기본값은 `~/.opencode-omo/memory`이다. */
     readonly memoryRoot?: string
@@ -54,6 +58,7 @@ export async function registerMemory(
     // 바인딩된 세션만 쓰는 훅(turn 수, 읽은 버전, 자기 repo 읽기 권한, hook 갱신)은 등록하지 않는다.
     const unbound: MemorySessions = { ...sessions, get: async () => undefined, peek: () => undefined }
     await registerMemoryTool(ctx.tool, { sessions: unbound, ...tool })
+    await registerAgreementsCommand(ctx.command, { sessions: unbound, notify: options.notify, now })
     const projection = createMemoryProjection({ sessions: unbound, session: ctx.session, storage: ctx.storage, settings, now, warn: options.warn })
     await ctx.session.hook("context", safeHook(options.warn, projection.context))
     return { sessions: unbound }
@@ -69,6 +74,7 @@ export async function registerMemory(
   const notice = createMemoryNotice({ sessions, settings, log: options.log })
 
   await registerMemoryTool(ctx.tool, { sessions, ...tool })
+  await registerAgreementsCommand(ctx.command, { sessions, notify: options.notify, now })
   await ctx.session.hook("context", safeHook(options.warn, projection.context))
   await ctx.session.hook("context", safeHook(options.warn, notice.context))
   // senpi `prompt.ts`처럼 notice 입력의 실패는 경고만 남기고 notice 없이 보낸다.
