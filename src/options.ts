@@ -34,6 +34,9 @@ export type MemorySettings = {
   readonly autoIdentity: "path" | "git"
   readonly projection: { readonly maxEntriesPerDirectory: number; readonly maxBytes: number }
   readonly compileWarnTokens: number
+  /** facts 추출기이다. `model`이 없으면 선언된 `categories.quick` 모델, 그다음 세션 모델을 쓴다. */
+  readonly facts: { readonly enabled: boolean; readonly debounceSettles: number; readonly model?: string }
+  readonly agreements: { readonly enabled: boolean; readonly needsHumanThreshold: number; readonly maxItems: number }
 }
 
 const MEMORY_DEFAULTS: MemorySettings = {
@@ -42,9 +45,14 @@ const MEMORY_DEFAULTS: MemorySettings = {
   autoIdentity: "path",
   projection: { maxEntriesPerDirectory: 0, maxBytes: 40960 },
   compileWarnTokens: 30000,
+  facts: { enabled: true, debounceSettles: 4 },
+  agreements: { enabled: true, needsHumanThreshold: 3, maxItems: 64 },
 }
-const MEMORY_KEYS = new Set(["enabled", "agent", "auto_identity", "projection", "compile_warn_tokens"])
+const MEMORY_KEYS = new Set(["enabled", "agent", "auto_identity", "projection", "compile_warn_tokens", "facts", "agreements"])
 const PROJECTION_KEYS = new Set(["max_entries_per_directory", "max_bytes"])
+const FACTS_KEYS = new Set(["enabled", "debounce_settles", "model"])
+const AGREEMENTS_KEYS = new Set(["enabled", "needs_human_threshold", "max_items"])
+const isBoolean = (item: unknown): item is boolean => typeof item === "boolean"
 
 const isCount = (value: unknown, min: number): value is number => Number.isSafeInteger(value) && (value as number) >= min
 
@@ -77,8 +85,12 @@ function readMemory(value: unknown, report: (problem: string) => void): MemorySe
     report(`option "memory.projection.${key}" must be an integer of 0 or more`)
     return fallback
   }
+  // senpi `schema/memory.ts`의 `OmoMemoryFactsSchema`, `schema/memory-agreements.ts`의 `OmoMemoryAgreementsSchema`와 같은 범위이다.
+  const facts = section("facts", FACTS_KEYS)
+  const agreements = section("agreements", AGREEMENTS_KEYS)
+  const model = facts.pick("model", (item): item is string => typeof item === "string" && item.length > 0, undefined, 'a non-empty "provider/model" string')
   return {
-    enabled: pick("enabled", (item): item is boolean => typeof item === "boolean", MEMORY_DEFAULTS.enabled, "true or false"),
+    enabled: pick("enabled", isBoolean, MEMORY_DEFAULTS.enabled, "true or false"),
     agent: pick("agent", (item): item is string => typeof item === "string" && item.length > 0, MEMORY_DEFAULTS.agent, 'a non-empty string, such as "auto"'),
     autoIdentity: pick("auto_identity", (item): item is "path" | "git" => item === "path" || item === "git", MEMORY_DEFAULTS.autoIdentity, '"path" or "git"'),
     projection: {
@@ -86,6 +98,31 @@ function readMemory(value: unknown, report: (problem: string) => void): MemorySe
       maxBytes: projectionCount("max_bytes", MEMORY_DEFAULTS.projection.maxBytes),
     },
     compileWarnTokens: pick("compile_warn_tokens", (item): item is number => isCount(item, 1), MEMORY_DEFAULTS.compileWarnTokens, "a positive integer"),
+    facts: {
+      enabled: facts.pick("enabled", isBoolean, MEMORY_DEFAULTS.facts.enabled, "true or false"),
+      debounceSettles: facts.pick("debounce_settles", (item): item is number => isCount(item, 1), MEMORY_DEFAULTS.facts.debounceSettles, "a positive integer"),
+      ...(model === undefined ? {} : { model }),
+    },
+    agreements: {
+      enabled: agreements.pick("enabled", isBoolean, MEMORY_DEFAULTS.agreements.enabled, "true or false"),
+      needsHumanThreshold: agreements.pick("needs_human_threshold", (item): item is number => isCount(item, 1), MEMORY_DEFAULTS.agreements.needsHumanThreshold, "a positive integer"),
+      maxItems: agreements.pick("max_items", (item): item is number => isCount(item, 8) && item <= 256, MEMORY_DEFAULTS.agreements.maxItems, "an integer from 8 to 256"),
+    },
+  }
+
+  function section(name: string, keys: ReadonlySet<string>) {
+    const object = pick(name, isRecord, {}, `an object with the keys ${[...keys].join(", ")}`)
+    for (const key of Object.keys(object).filter((key) => !keys.has(key)))
+      report(`option "memory.${name}.${key}" is not supported and is ignored`)
+    return {
+      pick<T, F extends T | undefined>(key: string, valid: (item: unknown) => item is T, fallback: F, shape: string): T | F {
+        const item = object[key]
+        if (item === undefined) return fallback
+        if (valid(item)) return item
+        report(`option "memory.${name}.${key}" must be ${shape}`)
+        return fallback
+      },
+    }
   }
 }
 

@@ -21,9 +21,9 @@
 | 상태 | 개수 |
 |---|---|
 | 완료 | 73 |
-| 진행 중 | 2 |
-| 예정 | 3 |
-| 미정 | 64 |
+| 진행 중 | 10 |
+| 예정 | 2 |
+| 미정 | 65 |
 | 제외 | 11 |
 
 ## todo
@@ -140,7 +140,14 @@ senpi memory core를 옮겼다. 원본 위치의 커밋은 oh-my-openagent `ceec
 | 훅 | `session.prompt`: user turn 수(`Omo-Turn`) | `omoa:packages/omo-senpi/src/components/memory/nudge-wiring.ts` | 완료 | #17 | `src/memory/sessions.ts`, `src/memory/register.ts` | `ctx.storage`의 `memory-turns:<sessionID>`. 세션별로 차례대로 세고 같은 메시지는 한 번만 셈. 입력 수락 전에 셈(senpi-parity) |
 | 훅 | memory repo git hook(pre-commit, commit-msg) | `omoa:packages/memory-core/src/memfs/hooks.ts`, `omoa:packages/memory-core/src/memfs/memory-hook.ts` | 완료 | #17 | `src/memory/core/memfs/`, `src/memory/engine.ts`, `src/memory/register.ts` | 검사기는 opencode 실행 파일을 `BUN_BE_BUN=1`로 써서 `memory-hook-cli.ts`를 실행. 커밋 전에 옛 omo hook을 현재 checker로 바꿈(senpi와 같음). post-commit(sync)는 없음 |
 | 옵션 | `memory.enabled`, `memory.agent`, `memory.auto_identity`, `memory.projection`, `memory.compile_warn_tokens` | `omoa:packages/omo-config-core/src/schema/memory.ts` | 완료 | #17 | `src/options.ts`, `src/server.ts`, `src/memory/register.ts` | 기본값은 senpi와 같음. `enabled: false`여도 도구는 등록하고 호출은 unbound 오류(senpi와 같음) |
-| 훅 | agreements 원장 채우기(facts 추출기, `record_agreement`, `/agreements`) | `omoa:packages/omo-senpi/src/components/memory/facts-wiring.ts`, `omoa:packages/omo-senpi/src/components/memory/facts-agreements.ts`, `omoa:packages/omo-senpi/src/components/memory/commands/agreements.ts` | 예정 | — | — | 원장 렌더와 쓰기 guard는 이미 있음 |
+| 훅 | agreements 원장 채우기(facts 추출기: settle 때 큐에 넣고 추출) | `omoa:packages/omo-senpi/src/components/memory/facts-wiring.ts`, `omoa:packages/omo-senpi/src/components/memory/facts-runner.ts`, `omoa:packages/memory-core/src/facts/` | 진행 중 | #19 | `src/memory/extractor.ts`, `src/memory/transcript.ts`, `src/memory/facts/`, `src/memory/core/facts/`, `src/memory/core/agreements/` | `experimental.idle`(정상 종료)과 `compaction` 훅에서 `session.context`를 큐에 넣고, `memory.facts.debounce_settles`마다 숨은 에이전트의 자식 세션에서 추출한 뒤 그 세션을 지운다. 압축 뒤 첫 큐 항목의 lead는 `ctx.storage`의 `facts-lead:<sessionID>`(세션 삭제 때 지움). people 경로는 꺼짐(fact는 `notes/facts/`), 한도를 넘는 한 항목의 단독 실행은 없음(오너 결정). senpi-parity agreements 절 참고 |
+| 서브에이전트 | `memory-facts`(facts 추출, 숨김) | `omoa:packages/omo-senpi/src/components/memory/facts-in-process-launch.ts`, `omoa:packages/memory-core/src/facts/assets/facts-persona.md` | 진행 중 | #19 | `src/memory/extractor.ts` | system prompt는 facts persona 원문. 두 record 도구만 허용. 서브에이전트 목록에 보이지 않음 |
+| 도구 | `record_fact`(추출 세션 전용) | `omoa:packages/omo-senpi/src/components/memory/facts-record-tool.ts` | 진행 중 | #19 | `src/memory/facts/facts-record-tool.ts`, `src/memory/extractor.ts` | 이름·설명·매개변수·거부 문구·한도 원문. 다른 세션의 요청에는 보이지 않음. Code Mode 밖 |
+| 도구 | `record_agreement`(추출 세션 전용) | `omoa:packages/omo-senpi/src/components/memory/facts-agreement-tool.ts` | 진행 중 | #19 | `src/memory/facts/facts-agreement-tool.ts`, `src/memory/extractor.ts` | 위와 같음 |
+| 명령 | `/agreements` (list, add, ack, drop) | `omoa:packages/omo-senpi/src/components/memory/commands/agreements.ts` | 진행 중 | #19 | `src/memory/agreements-command.ts` | 결과는 TUI info 알림이라 저장되지 않고 나중에 연 TUI에는 보이지 않음(오너 결정). human-command 커밋. repo가 없으면 senpi 원문(`run /memfs init first`)으로 거부(오너 결정). memory가 꺼져도 등록 |
+| 옵션 | `memory.facts`(`enabled`, `debounce_settles`, `model`), `memory.agreements`(`enabled`, `needs_human_threshold`, `max_items`) | `omoa:packages/omo-config-core/src/schema/memory.ts`, `omoa:packages/omo-config-core/src/schema/memory-agreements.ts` | 진행 중 | #19 | `src/options.ts` | 기본값과 범위는 senpi와 같음 |
+| 훅 | `session.prompt`·`session.context`: needs-human 약속 `<memory_notice>` 줄 | `omoa:packages/omo-senpi/src/components/memory/prompt-notice.ts`, `omoa:packages/omo-senpi/src/components/memory/wiring-notice-inputs.ts` | 진행 중 | #19 | `src/memory/notice.ts` | 새로 표시된 항목을 watermark로 한 번만 읽어 그 사용자 메시지 뒤의 숨은 메시지로 넣음 |
+| TUI | needs-human 약속 알림("Agreement · keeps being broken") | `omoa:packages/omo-senpi/src/components/memory/agreement-notice.ts` | 진행 중 | #19 | `src/memory/notice.ts` | senpi는 사람 전용 세션 항목으로 남긴다. 여기서는 TUI 경고 알림이라 저장되지 않고 나중에 연 TUI에는 보이지 않음(오너 결정 D3) |
 | 훅 | memory recall(`<recalled-memory>`, kibitzer) | `omoa:packages/omo-senpi/src/components/memory/kibitzer/`, `omoa:packages/omo-senpi/src/components/memory/recall-wiring.ts` | 미정 | — | — | REMINDER의 recall 문장은 원문 그대로 둠 |
 | 훅 | memory reflection·dream | `omoa:packages/omo-senpi/src/components/memory/dream-trigger.ts`, `omoa:packages/memory-core/src/reflection/` | 미정 | — | — | 시드 persona·self-aware 문구가 이것을 전제로 함 |
 | 훅 | memory sync(post-commit mirror push, desktop sync) | `omoa:packages/omo-senpi/src/components/memory/memory-rpc-sync.ts`, `omoa:packages/memory-core/src/sync/` | 미정 | — | — | 도구 설명의 sync 문장은 원문 그대로 둠 |
@@ -149,7 +156,8 @@ senpi memory core를 옮겼다. 원본 위치의 커밋은 oh-my-openagent `ceec
 | 훅 | memory usage ledger | `omoa:packages/omo-senpi/src/components/memory/memory-usage-ledger.ts` | 미정 | — | — |  |
 | 훅 | memory nudge(N턴마다 저장 리마인더) | `omoa:packages/omo-senpi/src/components/memory/nudge-wiring.ts` | 미정 | — | — |  |
 | 명령 | `/memory`, `/recompile` 등 | `omoa:packages/omo-senpi/src/components/memory/commands/` | 미정 | — | — | `/recompile`이 들어오면 projection 다시 고정(refresh)도 넣음 |
-| 훅 | pin 뒤 변경 알림(`<memory_notice>`: 변경 목록, 만료, soul·agreements 알림) | `omoa:packages/omo-senpi/src/components/memory/prompt-notice.ts`, `omoa:packages/omo-senpi/src/components/memory/projection-expiry.ts` | 미정 | — | — |  |
+| 명령 | `/memfs` (status, init, sync, repair, reset, backup, restore, diff, tokens) | `omoa:packages/omo-senpi/src/components/memory/commands/memfs-runtime.ts` | 미정 | — | — | 다음 작업으로 고려해야 함. `/agreements`는 repo가 없을 때 senpi 원문대로 `run /memfs init first`라고 거부하므로(오너 결정), `/memfs`가 들어오면 그 문구가 사실이 됨 |
+| 훅 | pin 뒤 변경 알림(`<memory_notice>`: 변경 목록, 만료, soul 알림) | `omoa:packages/omo-senpi/src/components/memory/prompt-notice.ts`, `omoa:packages/omo-senpi/src/components/memory/projection-expiry.ts` | 미정 | — | — |  |
 | TUI | memory 쓰기 알림 줄(write notice 렌더러) | `omoa:packages/omo-senpi/src/components/memory/memory-write-render.ts` | 미정 | — | — |  |
 | 훅 | 다른 identity의 memory 파일 접근 guard | `omoa:packages/omo-senpi/src/components/memory/guard.ts`, `omoa:packages/omo-senpi/src/components/memory/guard-foreign-roots.ts` | 미정 | — | — | senpi는 다른 identity 파일 읽기·쓰기를 막음 |
 | 훅 | 프로젝트 memory 범위(project scope, 읽기 grant) | `omoa:packages/memory-core/src/identity/project-scope.ts`, `omoa:packages/omo-senpi/src/components/memory/project-memory-grants.ts` | 미정 | — | — |  |

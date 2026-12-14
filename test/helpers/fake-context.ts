@@ -26,6 +26,9 @@ type SessionPromptInput = Parameters<ServerContext["session"]["prompt"]>[0]
 type SessionUpdateInput = Parameters<ServerContext["session"]["update"]>[0]
 type SessionInterruptInput = Parameters<ServerContext["session"]["interrupt"]>[0]
 type SessionWaitInput = Parameters<ServerContext["session"]["wait"]>[0]
+type SessionCreateInput = NonNullable<Parameters<ServerContext["session"]["create"]>[0]>
+type SessionRemoveInput = Parameters<ServerContext["session"]["remove"]>[0]
+type ModelList = Awaited<ReturnType<ServerContext["model"]["list"]>>
 type SessionContextInput = Parameters<ServerContext["session"]["context"]>[0]
 export type SessionInfo = Awaited<ReturnType<ServerContext["session"]["get"]>>
 export type SessionMessages = Awaited<ReturnType<ServerContext["session"]["context"]>>
@@ -40,7 +43,8 @@ export type PermissionEvaluation = Parameters<Parameters<ServerContext["permissi
 
 export type FakeServerContext = {
   readonly tool: ServerContext["tool"]
-  readonly session: Pick<ServerContext["session"], "hook" | "get" | "context" | "synthetic" | "prompt" | "update" | "interrupt" | "wait">
+  readonly session: Pick<ServerContext["session"], "hook" | "get" | "context" | "synthetic" | "prompt" | "update" | "interrupt" | "wait" | "create" | "remove">
+  readonly model: Pick<ServerContext["model"], "list">
   readonly storage: ServerContext["storage"]
   readonly event: ServerContext["event"]
   readonly rpc: Pick<ServerContext["rpc"], "register">
@@ -109,6 +113,11 @@ export interface FakeServerHarness {
   readonly updates: SessionUpdateInput[]
   readonly interrupts: SessionInterruptInput[]
   readonly waits: SessionWaitInput[]
+  readonly creates: SessionCreateInput[]
+  readonly removes: SessionRemoveInput[]
+  /** `session.wait`가 끝나는 시점을 테스트가 정한다. 기본은 바로 끝남이다. */
+  setWait(wait: (input: SessionWaitInput) => Promise<void>): void
+  setModels(models: ModelList["data"]): void
   readonly rpcDefinitions: Rpc.PortableDefinition[]
   readonly rpcEmits: RecordedRpcEmit[]
   /** Invokes a handler registered with `rpc.register` by its method name. */
@@ -200,6 +209,10 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
   const updates: SessionUpdateInput[] = []
   const interrupts: SessionInterruptInput[] = []
   const waits: SessionWaitInput[] = []
+  const creates: SessionCreateInput[] = []
+  const removes: SessionRemoveInput[] = []
+  let waitFor = async (_input: SessionWaitInput) => {}
+  let models: ModelList["data"] = []
   const tools = new Map<string, ToolInfo>()
   const commands: CommandDefinition[] = []
   const hooks = new Map<string, Array<(input: never) => Promise<void> | void>>()
@@ -366,8 +379,21 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
         }),
       wait: async (input: SessionWaitInput) => {
         waits.push(input)
+        await waitFor(input)
+      },
+      create: async (input?: SessionCreateInput) => {
+        creates.push(input ?? {})
+        const id = `ses_child${creates.length}`
+        const session = { id, ...(input?.parentID ? { parentID: input.parentID } : {}), ...(input?.agent ? { agent: input.agent } : {}) } as unknown as SessionInfo
+        sessions.set(id, session)
+        return session as never
+      },
+      remove: async (input: SessionRemoveInput) => {
+        removes.push(input)
+        sessions.delete(input.sessionID)
       },
     },
+    model: { list: async () => ({ location: { directory: options.directory ?? "/test" }, data: models }) as ModelList },
     storage: {
       get: (key) => guard("storage.get", () => store.get(key)),
       set: (key, value) =>
@@ -436,6 +462,10 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
     updates,
     interrupts,
     waits,
+    creates,
+    removes,
+    setWait: (wait) => void (waitFor = wait),
+    setModels: (list) => void (models = list),
     rpcDefinitions,
     rpcEmits,
     tools: () => [...tools.values()],

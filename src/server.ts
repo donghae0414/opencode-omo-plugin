@@ -11,7 +11,7 @@ import { staleGoalTodoReminder, todoResultAddsOpenTasks } from "./goal/gate.ts"
 import { createNotifier, goalSnapshot, publishGoalWrites } from "./goal/notice.ts"
 import { createGoalStore, currentBoot } from "./goal/store.ts"
 import { registerGoalTools } from "./goal/tools.ts"
-import { safeHook } from "./hooks.ts"
+import { safeHook, skipSessionHooks } from "./hooks.ts"
 import { REMOTE_RESEARCH, hideRemoteResearch, registerRemoteResearchTool } from "./agents/remote-research.ts"
 import { registerGateReviewerAgent } from "./gate-reviewer/agent.ts"
 import { registerLibrarianAgent } from "./librarian/agent.ts"
@@ -55,7 +55,8 @@ type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick
   readonly agent: Pick<Plugin.Context["agent"], "transform">
   readonly permission: Pick<Plugin.Context["permission"], "assert" | "hook">
   readonly location: { readonly directory: string }
-  readonly session: Pick<Plugin.Context["session"], "interrupt" | "wait">
+  readonly session: Pick<Plugin.Context["session"], "interrupt" | "wait" | "create" | "prompt" | "remove">
+  readonly model: Pick<Plugin.Context["model"], "list">
 }
 
 export async function setupTodo(ctx: TodoContext, options: SetupOptions = { boot: currentBoot(), warn, clock }) {
@@ -86,7 +87,12 @@ export async function setupTodo(ctx: TodoContext, options: SetupOptions = { boot
   return { reader, rpc, announce, notify }
 }
 
-export async function setupPlugin(ctx: PluginContext, options: Options & { readonly log?: Log } = { boot: currentBoot(), warn, clock }) {
+export async function setupPlugin(host: PluginContext, options: Options & { readonly log?: Log } = { boot: currentBoot(), warn, clock }) {
+  // senpi의 facts 자식은 persona만 받는 bare 실행이다. 그래서 memory facts 추출 세션에서는 이 플러그인의 세션 훅과 도구 훅을
+  // 실행하지 않는다. 권한 훅은 추출 에이전트의 제한을 지키므로 그대로 둔다. 추출 세션은 memory를 등록한 뒤에 알 수 있다.
+  // memory는 추출 요청을 직접 줄이므로 거르지 않은 context를 받고, 자신의 다른 훅은 스스로 거른다.
+  let extraction = (_sessionID: string) => false
+  const ctx = skipSessionHooks(host, (sessionID) => extraction(sessionID))
   const builtin = createBuiltinGoalDetector(ctx.plugin, options.warn)
   const stored = createGoalStore({ storage: ctx.storage, session: ctx.session, now: options.clock.now })
   const compatChanged = await registerCompatGoalRpc(ctx.rpc, stored, options.warn)
@@ -116,7 +122,8 @@ export async function setupPlugin(ctx: PluginContext, options: Options & { reado
   await ctx.tool.hook("execute.after", safeHook(options.warn, commentChecker.after))
   await ctx.session.hook("experimental.idle", safeHook(options.warn, ({ sessionID }) => commentChecker.reset(sessionID)))
   await registerLoopGuard(ctx, options.warn)
-  await registerMemory(ctx, settings.memory, { warn: options.warn, log: options.log ?? log })
+  const memory = await registerMemory(host, settings.memory, { warn: options.warn, log: options.log ?? log, notify: todo.notify, categories: settings.categories })
+  if (memory.facts !== undefined) extraction = memory.facts.isExtraction
   const planGate = await registerPlanGate(ctx, options.warn)
   const lspNames = lspTools.map((tool) => tool.name)
   const astGrepTools = enabledAstGrepTools(settings)
@@ -141,12 +148,17 @@ export async function setupPlugin(ctx: PluginContext, options: Options & { reado
     await hideRemoteResearch(ctx.agent)
   }
   await removeDisabledTools(ctx.tool, settings.disabledTools)
-  return { ...todo, store, stopLsp, planGate }
+  // 종료 때 senpi 종료 drain처럼 실행 중인 facts 추출을 멈추고 기다린 뒤 LSP를 끄다.
+  const stop = async () => {
+    await memory.facts?.stop()
+    await stopLsp?.()
+  }
+  return { ...todo, store, stopLsp, stop, planGate }
 }
 
 export default Plugin.define({
   id: todoRpc.id,
   async setup(ctx) {
-    return (await setupPlugin(ctx)).stopLsp
+    return (await setupPlugin(ctx)).stop
   },
 })

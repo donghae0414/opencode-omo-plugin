@@ -344,14 +344,13 @@ oh-my-openagent 커밋 `428ec99350`의 `packages/senpi-task/src/agents/invocatio
 
 oh-my-openagent 커밋 `ceec5ecc4b`의 `packages/memory-core/src/`, `packages/omo-senpi/src/components/memory/`, `packages/omo-config-core/src/schema/memory.ts`와 비교한다. memory-core는 필요한 파일만 `src/memory/core/`로 옮겼고 파일 배치와 코드는 원본과 같다. 아래 표는 원본과 다른 곳만 적는다. 표에 없는 동작(id 규칙, repo 레이아웃과 시드, git 설정, writer lock, 7개 명령과 오류 문구, frontmatter, 경로 규칙, 비밀 검사, provenance 규칙과 트레일러, 컴파일과 골든 출력, external 목록 한도)은 match이다.
 
-테스트 범위: upstream `packages/memory-core/src/`의 테스트 파일 420개 중 옮긴 core 파일에 해당하는 121개를 `test/memory/core/`로 옮겼다. 옮긴 파일의 테스트 이름과 기대값은 같고, import 경로와 fixture의 자식 프로세스·checker 경로만 다르다. 다음은 옮기지 않았거나 달리 옮겼다.
+테스트 범위: upstream `packages/memory-core/src/`의 테스트 파일 420개 중 옮긴 core 파일에 해당하는 156개를 `test/memory/core/`로 옮겼다(agreements 원장 채우기에서 facts·journal·people·personas·agreements 테스트를 더함). 옮긴 파일의 테스트 이름과 기대값은 같고, import 경로와 fixture의 자식 프로세스·checker 경로만 다르다. 다음은 옮기지 않았거나 달리 옮겼다.
 
 - 옮긴 파일에서 지운 테스트 정의 11개: post-commit mirror push 5개, 루트 재정의(`OMO_MEMORY_HOME`) 5개, facts persona 1개. 기능을 옮기지 않기로 한 오너 결정에 따른다.
 - Q10에서 제외한 lease 모듈(`counting-lease`, `recall-wake-domain`, `reflection-run-domain`)의 테스트: `locks/recall-wake-domain.test.ts` 전체와 `locks/lock-wait-backoff.test.ts`의 recall-wake 사례 1개.
 - `memfs/hooks-provenance.test.ts`의 sync adapter 사례와 `concurrency/two-process.test.ts`의 reflection 예약 경합 사례: 옮기지 않은 sync·reflection 모듈이 필요하다.
-- `memfs/hooks-agreements-provenance.test.ts`: 옮기지 않은 `agreements/mutate.ts`(`addHumanAgreement`)가 필요하다.
 - `seeds/seeds.test.ts`의 통합 사례 6개는 upstream의 `describe(async ...)`가 bun에서 테스트로 세어지지 않아서 `it`으로 등록했다. 이름과 본문은 같다.
-- 옮기지 않은 299개는 위의 두 파일(`recall-wake-domain`, `hooks-agreements-provenance`)과, 옮기지 않은 core 파일(recall, reflection, dream, sync, facts, people, palace 등)의 테스트이다.
+- 옮기지 않은 264개는 위의 `recall-wake-domain`과, 옮기지 않은 core 파일(recall, reflection, dream, sync, palace 등)의 테스트이다.
 - Windows 전용 테스트(`git/exec.windows-console.test.ts`, `concurrency/windows-process-tree.test.ts`)는 fixture로 win32 분기를 확인한다. 실제 Windows에서는 실행하지 않았다.
 
 주석: `src/memory/` 연결 코드와 core에서 이 포트가 새로 쓴 주석은 AGENTS.md에 따라 한국어이다. upstream 그대로인 core 파일의 영어 주석은 원본과 비교하기 쉽게 원문을 둔다(이 규칙의 예외).
@@ -385,10 +384,33 @@ oh-my-openagent 커밋 `ceec5ecc4b`의 `packages/memory-core/src/`, `packages/om
 | 영수증 읽기 알림(`receipt-read-guard.ts`, `unverifiedReceiptNotice`) | 없음 | skipped | memory 파일의 provenance 영수증을 읽을 때 붙는 알림이다. 다음 작업이다(harness-status). |
 | memory 읽기 표시(`read-classifier-wiring.ts`의 UI 쪽) | 없음 | skipped | `read` 결과를 memory 읽기로 표시하는 TUI 부분이다. 분류 함수(`memoryReadLocation`)는 읽은 버전 기록에만 쓴다. 다음 작업이다(harness-status). |
 | 다른 identity 접근 guard(`guard.ts`), 프로젝트 범위 grant(`project-memory-grants.ts`) | 없음 | skipped | 다음 작업이다. |
-| recall, reflection, dream, sync, facts, people, palace, usage ledger, nudge, 명령 | 없음 | skipped | 이 범위 밖이다. 기능이 없어서 틀린 문구(REMINDER의 recall 문장, 시드의 reflection 문장, memory pressure 줄의 `/dream`)는 원문 그대로 둔다(오너 결정). |
-| 설정(`schema/memory.ts`) | `src/options.ts` | adapted | `enabled`, `agent`, `auto_identity`, `projection`, `compile_warn_tokens`만 읽는다. 기본값은 같다. 다른 키는 경고하고 무시한다. 정수는 zod `int()`처럼 safe integer만 받는다. 잘못된 값은 그 값만 보고하고 기본값을 쓴다. senpi도 잘못된 값만 진단과 함께 빼고 기본값을 쓰므로(`omo-config-core` `loader/layer-validation.ts`, `loader.ts`) 동작은 같다. |
+| recall, reflection, dream, sync, people, palace, usage ledger, nudge, `/agreements` 밖의 명령 | 없음 | skipped | 이 범위 밖이다. facts 추출기와 `/agreements`는 아래 [agreements 원장 채우기](#agreements-원장-채우기) 절이다. 기능이 없어서 틀린 문구(REMINDER의 recall 문장, 시드의 reflection 문장, memory pressure 줄의 `/dream`)는 원문 그대로 둔다(오너 결정). |
+| 설정(`schema/memory.ts`, `schema/memory-agreements.ts`) | `src/options.ts` | adapted | `enabled`, `agent`, `auto_identity`, `projection`, `compile_warn_tokens`, `facts`(`enabled`, `debounce_settles`, `model`), `agreements`(`enabled`, `needs_human_threshold`, `max_items`)만 읽는다. identity별 덮어쓰기(`agents`)는 읽지 않는다. 기본값은 같다. 다른 키는 경고하고 무시한다. 정수는 zod `int()`처럼 safe integer만 받는다. 잘못된 값은 그 값만 보고하고 기본값을 쓴다. senpi도 잘못된 값만 진단과 함께 빼고 기본값을 쓰므로(`omo-config-core` `loader/layer-validation.ts`, `loader.ts`) 동작은 같다. |
 | import 경로(`#memory-external-projection`, `../soul`, `@oh-my-opencode/utils/home-directory`) | `src/memory/core/` | adapted | 이 패키지에는 workspace import map이 없다. `./external-projection`, `../soul/paths`, `identity/home-directory.ts`(utils 파일과 바이트 같음)를 쓴다. 빠진 soul 파일을 끌어오지 않기 위함이다. |
 | 테스트 배치(소스 옆 `*.test.ts`) | `test/memory/core/` | adapted | 테스트는 `test/memory/core/`에 같은 배치로 둔다. fixture의 자식 프로세스와 checker 경로만 바꾼다. |
 | `tools/memory-apply-patch.ts` wrapper(`runMemoryApplyPatch`), `seeds/index.ts` barrel | `src/memory/core/tools/memory-apply-patch.ts`, `src/memory/core/seeds/index.ts` | match | upstream과 같게 둔다. 제품 코드는 쓰지 않고 이식한 upstream 테스트만 wrapper를 쓴다. 실제 `apply_patch` 명령은 `tools/memory.ts` 경로이다. seeds barrel은 아무 곳에서도 import하지 않는다. |
 | lease 모듈(`locks/counting-lease.ts`, `recall-wake-domain.ts`, `reflection-run-domain.ts`) | 없음 | skipped | recall과 reflection이 없어서 옮기지 않는다(오너 결정). locks barrel은 writer lock과 sweep이 쓰는 export만 둔다. |
 | 실제 실행 | `qa/scenarios/e34.ts`, `qa/scenarios/e35.ts`, `qa/lib/qa-env.ts`, `qa/e2e.ts` | adapted | 모든 QA 시나리오에서 서버 HOME은 실행 루트 아래이고, `qa/e2e.ts`는 실행 뒤 실제 사용자 홈에 `~/.opencode-omo`가 새로 생기면 실패로 보고한다. E35: `memory.enabled: false`에서 도구는 등록되고 호출은 unbound 오류이며, projection 블록과 memory 디렉터리는 없고, `## memory` 도구 섹션은 하나 있다. QA 설정은 Code Mode이므로 E34와 E35는 memory가 `execute` 안에 있을 때 도구 섹션이 들어가는 것도 확인한다(프로브가 요청의 도구 이름을 기록한다). E34는 끝에 repo 안의 링크를 지나 repo 밖을 읽는 경우가 허용되지 않는지도 확인한다. E34: opencode 기본 권한에서 첫 쓰기의 repo 생성, git 설정과 시드, 트레일러, projection, pin, 자기 repo 읽기, stale-read, user_quote 낮춤, `Omo-Turn`, 새 세션 projection, 디렉터리별 identity를 확인한다. |
+
+### agreements 원장 채우기
+
+oh-my-openagent 커밋 `ceec5ecc4b`의 `packages/omo-senpi/src/components/memory/`의 facts·agreements 파일(`facts-wiring.ts`, `facts-runner.ts`, `facts-run-*.ts`, `facts-terminal-writes.ts`, `facts-batch-apply.ts`, `facts-record-tool.ts`, `facts-agreement-tool.ts`, `facts-agreements.ts`, `facts-model.ts`, `facts-in-process-launch.ts`, `prompt-notice.ts`, `wiring-notice-inputs.ts`, `agreement-notice.ts`, `commands/agreements.ts`)과 memory-core `facts/`, `agreements/`, `journal/`와 비교한다. 큐·실패 기록·backoff·park·묶음 한도·run 디렉터리·영수증·복구 envelope의 형식과 한도, record 도구의 이름·설명·매개변수·거부 문구·한도, facts persona와 프롬프트, 원장 변경 규칙과 커밋 트레일러, `/agreements`의 검증·목록 형식·오류 문구, `<memory_notice>`의 agreements 줄은 match이다. 아래 표는 다른 곳만 적는다.
+
+테스트 범위: omo-senpi facts 테스트 28개 파일 중 25개를 `test/memory/facts/`로 옮겼다. senpi 세션·모델 레지스트리·onboarding apply·apply RPC·people 경로에만 해당하는 사례는 옮기지 않았다(`facts-apply-rpc`, `facts-provider`, `facts-engine-boundary`의 세션 생애 사례, 대체 모델 사례, 한도를 넘는 단독 실행 사례 등).
+
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| 프로세스 안 자식 에이전트로 추출(`facts-in-process-launch.ts` `buildStart`) | `src/memory/extractor.ts`, `src/memory/facts/facts-launch.ts` | adapted | opencode에는 같은 자식이 없다. 숨은 에이전트 `memory-facts`(system prompt는 facts persona 원문, 권한은 두 record 도구만)로 settle된 세션의 자식 세션을 만들어 한 턴 돌리고, 끝나면 그 세션을 지운다(오너 결정 D1). record 도구는 Code Mode 밖의 플러그인 도구이고, 실행 중인 추출 세션에서만 요청에 보이고 실행된다. 결과는 자식 세션의 `outcome`이다. 대체 모델 사슬은 없다. |
+| persona만 받는 bare 자식 | `src/server.ts`, `src/hooks.ts`, `src/memory/register.ts`, `src/memory/extractor.ts` | match | senpi의 facts 자식은 persona와 두 record 도구만 받는다. 추출 세션에서는 이 플러그인의 다른 세션 훅과 도구 훅(todo 작업 절, 첫 턴 리마인더, plan-gate, category, goal 계속 진행, comment-checker, loop-guard, memory projection·notice·turn 수 등)을 실행하지 않는다. 권한 훅은 추출 에이전트의 제한을 지키므로 실행한다. opencode는 모든 세션 요청에 자신의 system 부분(모델 이름, Code Mode 도구 목록 등)과 모든 도구를 넣는다(실측). 그래서 추출기의 `context` 훅이 추출 요청을 persona 부분과 두 record 도구로 줄인다. E36으로 확인한다. |
+| settle 이벤트(`agent_settled`)와 journal(`journal-wiring.ts`) | `src/memory/extractor.ts`, `src/memory/transcript.ts` | adapted | settle은 `experimental.idle` 훅(정상 종료 때만)이다. 대화는 senpi journal 대신 `session.context`의 메시지를 같은 journal 줄 형식으로 바꾸어 읽는다. opencode는 압축하면 앞의 메시지를 읽기에서 빼므로 `compaction` 훅에서도 압축 전의 새 부분을 큐에 넣는다. 그래서 큐에 들어가는 내용은 같다. 압축으로 앞 메시지가 읽기에서 빠지면 첫 큐 항목의 `lead`(바로 앞 줄)가 없어지므로, 플러그인은 큐에 넣을 때마다 마지막 줄을 `ctx.storage`의 `facts-lead:<sessionID>`에 덮어써 두고 그 줄을 앞에 붙인다. 그래서 압축 뒤 첫 사용자 답도 senpi처럼 바로 앞 제안과 동의로 묶인다(오너 결정 D38). 키는 세션을 지울 때 지운다. |
+| 세션 종료 drain(`shutdown-drain.ts` `enqueueFinalDelta`) | `src/server.ts` | adapted | opencode에는 세션 종료 이벤트가 없다. 다음 idle에 같은 부분이 큐에 들어간다. 플러그인 종료 때 실행 중인 추출을 멈추고 기다린다(`cancelActive`와 같음). |
+| RPC task 자식에서 추출하지 않음 | `src/memory/extractor.ts` | adapted | 부모가 있는 세션(opencode 서브에이전트 세션)과 추출 세션에서는 추출하지 않는다. |
+| 모델 선택(`facts-model.ts`) | `src/memory/extractor.ts` | adapted | 순서는 같다: `memory.facts.model`, 선언된 `categories.quick` 모델, 세션 모델. 설정의 기본 모델을 쓰는 opencode 세션에는 `model`이 없으므로(실측) 그때는 마지막 assistant 메시지의 모델이 세션 모델이다. senpi 레지스트리 대신 `model.list`에 있고 켜진 모델이어야 한다. `exclude_models`는 이 플러그인에 없다. |
+| people 경로(`facts-people-payload.ts`, `person-routing.ts`) | `src/memory/facts/` | adapted | people 기록은 다음 작업이다. people 경로는 꺼진 것으로 고정되어 모든 fact가 `notes/facts/<YYYY-MM>.md`로 간다(senpi의 `people.enabled: false`와 같음). persona의 person 문장은 원문 그대로 둔다. |
+| 묶음 한도를 넘는 한 항목의 단독 실행(`facts-oversized-child.ts`) | 없음 | skipped | senpi 세션의 스트림·압축·잘림 감시가 필요하다. 그런 항목은 senpi가 허용하지 않을 때와 같은 실패·park 경로로 간다(오너 결정 D5). |
+| `<memory_notice>` 숨은 custom 메시지(`prompt.ts`) | `src/memory/notice.ts` | adapted | `prompt` 훅이 watermark를 읽고 notice 텍스트를 그 사용자 메시지의 메타데이터에 남긴다. `context` 훅이 그 메시지 바로 뒤에 숨은 사용자 메시지로 넣는다. 모델이 보는 자리와 생애(압축 때 빠짐)는 같다. 다른 notice 줄(압축 수, nudge, soul, pin 뒤 변경, 만료)은 기능이 없어서 없다. |
+| needs-human 사람용 세션 항목(`agreement-notice.ts`) | `src/memory/notice.ts` | adapted | 사람 전용 세션 항목이 없어서 같은 제목과 줄을 TUI 경고 알림으로 한 번 보인다(오너 결정 D3). 저장되지 않아 나중에 연 TUI에는 보이지 않는다. |
+| `/agreements` 결과(`respond`) | `src/memory/agreements-command.ts` | adapted | `/todo`처럼 TUI info 알림이고, 오류는 명령 오류로 던진다(오너 결정 D3). |
+| repo가 없을 때의 `/agreements`(`run /memfs init first`) | `src/memory/agreements-command.ts` | match | 원문 문구 그대로 거부한다(오너 결정 D4, 기능이 없어서만 틀린 문구는 원문 유지). 이 플러그인에는 아직 `/memfs`가 없다(harness-status 미정 행). repo는 첫 memory 쓰기 때 만들어진다(memory 도구 또는 facts 추출기). |
+| `bustPromptCache` | 없음 | skipped | 컴파일 캐시는 revision을 키로 쓰므로 새 커밋은 새로 컴파일한다. projection 고정은 #17과 같다. |
+| 실제 실행 | `qa/scenarios/e36.ts`, `qa/probe/index.ts` | adapted | E36은 `/agreements`(repo 없음 거부, add의 human-command 커밋, 바뀐 것이 없는 ack 거부, drop, 지운 id 거부)와 실제 대화의 교정이 추출기 커밋으로 원장에 들어가 다음 세션 projection에 보이는지, 추출 세션의 요청(persona, 도구는 두 record 도구뿐, persona 밖의 플러그인 system 텍스트와 더해진 메시지 없음), 사용자 세션에 record 도구가 없는지, 추출 세션이 지워지는지 확인한다. |
