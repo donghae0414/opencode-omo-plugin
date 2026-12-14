@@ -18,6 +18,8 @@ describe("memory settings", () => {
       autoIdentity: "path",
       projection: { maxEntriesPerDirectory: 0, maxBytes: 40960 },
       compileWarnTokens: 30000,
+      facts: { enabled: true, debounceSettles: 4 },
+      agreements: { enabled: true, needsHumanThreshold: 3, maxItems: 64 },
     })
     expect(problems).toEqual([])
   })
@@ -30,6 +32,8 @@ describe("memory settings", () => {
       auto_identity: "git",
       projection: { max_entries_per_directory: 5, max_bytes: 0 },
       compile_warn_tokens: 1000,
+      facts: { enabled: false, debounce_settles: 2, model: "openai/gpt-6-luna" },
+      agreements: { enabled: false, needs_human_threshold: 5, max_items: 32 },
     })
 
     // then
@@ -39,6 +43,8 @@ describe("memory settings", () => {
       autoIdentity: "git",
       projection: { maxEntriesPerDirectory: 5, maxBytes: 0 },
       compileWarnTokens: 1000,
+      facts: { enabled: false, debounceSettles: 2, model: "openai/gpt-6-luna" },
+      agreements: { enabled: false, needsHumanThreshold: 5, maxItems: 32 },
     })
     expect(problems).toEqual([])
   })
@@ -69,6 +75,25 @@ describe("memory settings", () => {
     expect(problems).toEqual([
       'option "memory.projection.max_bytes" must be an integer of 0 or more',
       'option "memory.compile_warn_tokens" must be a positive integer',
+    ])
+  })
+
+  it("keeps senpi's facts and agreements ranges", () => {
+    // given / when: OmoMemoryFactsSchema debounce_settles min 1, model min 1; OmoMemoryAgreementsSchema max_items 8..256
+    const { memory, problems } = read({
+      facts: { debounce_settles: 0, model: "", category: "quick" },
+      agreements: { needs_human_threshold: 0, max_items: 257 },
+    })
+
+    // then
+    expect(memory.facts).toEqual({ enabled: true, debounceSettles: 4 })
+    expect(memory.agreements).toEqual({ enabled: true, needsHumanThreshold: 3, maxItems: 64 })
+    expect(problems).toEqual([
+      'option "memory.facts.category" is not supported and is ignored',
+      'option "memory.facts.model" must be a non-empty "provider/model" string',
+      'option "memory.facts.debounce_settles" must be a positive integer',
+      'option "memory.agreements.needs_human_threshold" must be a positive integer',
+      'option "memory.agreements.max_items" must be an integer from 8 to 256',
     ])
   })
 
