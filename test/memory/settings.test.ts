@@ -21,6 +21,17 @@ describe("memory settings", () => {
       facts: { enabled: true, debounceSettles: 4 },
       agreements: { enabled: true, needsHumanThreshold: 3, maxItems: 64 },
       nudge: { enabled: true, everyUserTurns: 10 },
+      reflection: {
+        enabled: true,
+        trigger: { step_count: 25, on_compaction: true },
+        merge: "auto",
+        category: "quick",
+        timeout_minutes: 15,
+        max_concurrent_runs: 1,
+        sandbox: "auto",
+      },
+      soul: { edit_notice: true },
+      agents: {},
     })
     expect(problems).toEqual([])
   })
@@ -36,6 +47,17 @@ describe("memory settings", () => {
       facts: { enabled: false, debounce_settles: 2, model: "openai/gpt-6-luna" },
       agreements: { enabled: false, needs_human_threshold: 5, max_items: 32 },
       nudge: { enabled: false, every_user_turns: 3 },
+      reflection: {
+        enabled: false,
+        trigger: { step_count: 0, on_compaction: false },
+        merge: "integration",
+        category: "deep",
+        timeout_minutes: 5,
+        max_concurrent_runs: 2,
+        sandbox: "required",
+      },
+      soul: { edit_notice: false },
+      agents: { "backend-lead": { reflection: { trigger: { step_count: 3 }, sandbox: "off" }, soul: { edit_notice: true } } },
     })
 
     // then
@@ -48,8 +70,39 @@ describe("memory settings", () => {
       facts: { enabled: false, debounceSettles: 2, model: "openai/gpt-6-luna" },
       agreements: { enabled: false, needsHumanThreshold: 5, maxItems: 32 },
       nudge: { enabled: false, everyUserTurns: 3 },
+      reflection: {
+        enabled: false,
+        trigger: { step_count: 0, on_compaction: false },
+        merge: "integration",
+        category: "deep",
+        timeout_minutes: 5,
+        max_concurrent_runs: 2,
+        sandbox: "required",
+      },
+      soul: { edit_notice: false },
+      agents: { "backend-lead": { reflection: { trigger: { step_count: 3 }, sandbox: "off" }, soul: { edit_notice: true } } },
     })
     expect(problems).toEqual([])
+  })
+
+  it("keeps senpi's reflection ranges and refuses max_concurrent_runs in an agent override", () => {
+    // given / when: OmoMemoryReflectionSchema timeout_minutes positive, sandbox enum; agent layer omits max_concurrent_runs
+    const { memory, problems } = read({
+      reflection: { timeout_minutes: 0, sandbox: "strict", trigger: { step_count: -1 } },
+      agents: { a: { reflection: { max_concurrent_runs: 2 } } },
+    })
+
+    // then
+    expect(memory.reflection.timeout_minutes).toBe(15)
+    expect(memory.reflection.sandbox).toBe("auto")
+    expect(memory.reflection.trigger.step_count).toBe(25)
+    expect(memory.agents).toEqual({ a: { reflection: {} } })
+    expect(problems).toEqual([
+      'option "memory.reflection.trigger.step_count" must be an integer of 0 or more',
+      'option "memory.reflection.timeout_minutes" must be a positive integer',
+      'option "memory.reflection.sandbox" must be "auto", "required" or "off"',
+      'option "memory.agents.a.reflection.max_concurrent_runs" is not supported and is ignored',
+    ])
   })
 
   it("reports a wrong value and keeps the default for that key only", () => {

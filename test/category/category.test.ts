@@ -197,7 +197,7 @@ describe("categories option", () => {
 
     // when
     const settings = readSettings({
-      categories: { quick: { model: "openai/gpt-6-luna", temperature: 0.2, reasoningEffort: "high", fallback_models: [] } },
+      categories: { quick: { model: "openai/gpt-6-luna", temperature: 0.2, reasoningEffort: "high" } },
     }, (problem) => problems.push(problem))
 
     // then
@@ -205,7 +205,28 @@ describe("categories option", () => {
     expect(problems).toEqual([
       'option "categories.quick.temperature" is not supported and is ignored',
       'option "categories.quick.reasoningEffort" is not supported and is ignored',
-      'option "categories.quick.fallback_models" is not supported and is ignored',
     ])
+  })
+
+  test("read models and fallback_models for the memory model ladder like omo's category schema", () => {
+    // given
+    const problems: string[] = []
+
+    // when: OmoFallbackModelsSchema takes one string or a list; models entries are strings or { model, variant }
+    const settings = readSettings({
+      categories: {
+        quick: { models: ["openai/gpt-6-luna", { model: "google/gemini-3.6-flash", variant: "low" }], fallback_models: "openai/gpt-6-sol" },
+        deep: { fallback_models: ["no-slash"] },
+      },
+      exclude_models: ["openai/gpt-6-luna-fast"],
+    }, (problem) => problems.push(problem))
+
+    // then
+    expect(settings.categories).toEqual({
+      quick: { models: ["openai/gpt-6-luna", { model: "google/gemini-3.6-flash", variant: "low" }], fallbackModels: ["openai/gpt-6-sol"] },
+    })
+    expect(settings.excludeModels).toEqual(["openai/gpt-6-luna-fast"])
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toStartWith('option "categories.deep" must be an object like')
   })
 })
