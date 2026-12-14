@@ -13,7 +13,6 @@ import { createMemoryProjection } from "./projection.ts"
 import { createMemoryReadVersionCapture } from "./read-versions.ts"
 import type { Notice } from "../goal/notice.ts"
 import { registerAgreementsCommand } from "./agreements-command.ts"
-import { resolveSettingsIdentity } from "./binding.ts"
 import { registerMemoryCommands } from "./commands/register.ts"
 import { MEMORY_COMMAND_SOURCE, type MemoryCommandDeps } from "./commands/shared.ts"
 import { createMemoryNudge } from "./nudge.ts"
@@ -52,7 +51,7 @@ export async function registerMemory(
   const directory = ctx.location.directory
   const memoryRoot = options.memoryRoot ?? defaultMemoryRoot()
   const sessions = createMemorySessions({ storage: ctx.storage, settings, directory, memoryRoot, now, log: options.log })
-  const commandDeps = (deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "resolveIdentity" | "launchFacts">): MemoryCommandDeps => ({
+  const commandDeps = (deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts">): MemoryCommandDeps => ({
     ...deps,
     settings,
     notify: options.notify,
@@ -104,10 +103,6 @@ export async function registerMemory(
     commandDeps({
       sessions,
       bustPromptCache: projection.refresh,
-      resolveIdentity: () => {
-        const resolved = resolveSettingsIdentity(settings, directory, memoryRoot)
-        return { identity: resolved.id, paths: resolved.paths }
-      },
       launchFacts: facts.launch,
     }),
   )

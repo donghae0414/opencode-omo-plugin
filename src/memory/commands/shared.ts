@@ -24,8 +24,6 @@ export interface MemoryCommandIdentity {
 
 export interface MemoryCommandDeps {
   readonly sessions: Pick<MemorySessions, "get">
-  /** `/memfs init`이 세션 바인딩 없이 쓰는 설정의 identity이다. memory가 꺼져 있으면 없다. */
-  readonly resolveIdentity?: () => MemoryCommandIdentity
   readonly settings: Pick<MemorySettings, "compileWarnTokens" | "projection">
   readonly notify: (sessionID: string, notice: Notice) => Promise<void>
   /** `/remember`, `/memory-init`이 사용자 turn을 보낸다. */

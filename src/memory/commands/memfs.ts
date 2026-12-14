@@ -14,10 +14,10 @@ import { memoryHookChecker } from "../engine.ts"
 import {
   CommandOutput,
   hasGitRepo,
+  NOT_BOUND,
   openRepo,
   parseCommandArgs,
   requireExistingRepo,
-  requireIdentity,
   runGit,
   shortSha,
   type MemoryCommandDeps,
@@ -60,16 +60,12 @@ export async function runMemfs(deps: MemoryCommandDeps, sessionID: string, args:
     return out.fail(`unknown /memfs subcommand: ${subcommand}; expected one of ${SUBCOMMANDS.join(", ")}`)
   const handler = HANDLERS[subcommand as keyof typeof HANDLERS]
 
-  // senpi `identityForInit`: init은 바인딩이 없어도 설정에서 푼 identity로 repo를 만든다.
+  // senpi `identityForInit`은 지금 세션의 컨텍스트로만 identity를 정한다. 여기서는 그 값이 세션 바인딩이다.
+  // 충돌로 바인딩되지 않은 세션은 init도 거부한다. 그래서 guard가 막은 identity의 repo를 이 명령이 만들지 않는다.
   const bound = await deps.sessions.get(sessionID)
-  const identity =
-    subcommand === "init"
-      ? bound === undefined
-        ? deps.resolveIdentity?.()
-        : { identity: bound.identity, paths: bound.paths }
-      : await requireIdentity(deps, out, sessionID)
-  if (identity === undefined) return out.fail("no memory identity resolved; check the memory config for this project")
-  return handler({ deps, out, parsed, identity })
+  if (bound === undefined)
+    return out.fail(subcommand === "init" ? "no memory identity resolved; check the memory config for this project" : NOT_BOUND)
+  return handler({ deps, out, parsed, identity: { identity: bound.identity, paths: bound.paths } })
 }
 
 async function memfsStatus({ out, identity }: MemfsInput): Promise<void> {
