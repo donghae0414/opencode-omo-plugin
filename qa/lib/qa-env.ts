@@ -244,14 +244,16 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
     await writeFile(join(config, "opencode.json"), JSON.stringify({
       $schema: "https://opencode.ai/config.json", model, small_model: model, permission: "allow", plugins, ...extra,
     }))
-    const legacy = await optionalFile(join(homedir(), ".local", "share", "opencode", "auth.json"))
+    // 살아 있는 사용자 서비스의 로그인을 먼저 쓴다. 서비스는 OAuth 토큰을 갱신하므로, 옛 경로의 auth.json은 오래되어 401을 줄 수 있다.
+    // 옛 파일은 서비스가 없을 때만 쓴다.
+    const source = await userService()
+    const legacy = source === undefined ? await optionalFile(join(homedir(), ".local", "share", "opencode", "auth.json")) : undefined
     if (legacy !== undefined) {
       rememberCredentials(parseCredentials(legacy))
       await writeFile(join(data, "auth.json"), legacy, { mode: 0o600 })
     }
     await start()
     if (legacy === undefined) {
-      const source = await userService()
       if (!source) throw new QaError("no opencode credentials available")
       const out = track(Bun.spawn(["opencode", "auth", "export", "--server", source.url], {
         cwd: work, env: { ...env, OPENCODE_SERVER_PASSWORD: source.password },
