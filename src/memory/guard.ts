@@ -11,13 +11,20 @@
 //   가지치기 없는 호스트에서 하는 대로 확인한다. 정책의 바인딩 없는 세션 처리(두 memory 영역 모두 거부)는 여기에서 한다.
 // - opencode `patch` 도구의 patch 문자열은 `patchText`이다(omo `apply_patch`는 `input`). bash 안내는 opencode `shell` 도구에 붙인다.
 // - project-memory-grants(`isGrantedProjectMemoryRead`)는 bundle 6으로 미뤘다(오너 결정 B2-Q2).
+// - omo는 senpi가 `~`를 푼 정규 경로로 정책에서 한 번 더 막는다. opencode에는 그 정책이 없다. 그래서 guard가 opencode 파일 도구와
+//   같은 규칙(`resolveToolPath`)으로 `~`와 Windows 드라이브 표기를 푼다.
+// - 바인딩 전에 도구 종류를 본다. 파일 도구가 아니면 바인딩하지 않는다. 파일 도구의 바인딩이 실패하면 바인딩 없는 세션처럼 두 memory
+//   영역을 막는다(omo `getContext`는 바인딩된 문맥을 동기로 읽으므로 이 실패가 없다).
+// - Code Mode 호출은 스크립트가 `output`을 받는다(opencode `core/src/codemode/tool.ts`의 `resultValue`). 그래서 영수증 알림을
+//   `output`에도 넣는다.
+import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { Error as ToolError } from "@opencode/plugin/promise/tool"
 import { lstatSync, readdirSync, realpathSync } from "./core/fs/resilient"
 import { AGENTS_DIRNAME } from "./core/identity/layout"
 import { isWithin as isWithinPath, scanForeignRoots, type AreaEntry, type ForeignRootScan } from "./guard-foreign-roots.ts"
 import { isDarwinAutomountTriggerPath } from "./read-path.ts"
-import { unverifiedReceiptNotice } from "./receipt-read-guard.ts"
+import { UNVERIFIED_RECEIPT_NOTICE, unverifiedReceiptNotice } from "./receipt-read-guard.ts"
 import type { MemorySession, MemorySessions } from "./sessions.ts"
 import { TRANSIENT_DIRNAME } from "./transient-identity.ts"
 
@@ -38,7 +45,7 @@ type BeforeEvent = {
   readonly input: unknown
 }
 type Content = string | ReadonlyArray<{ readonly type: string; readonly text?: string }>
-type AfterEvent = Omit<BeforeEvent, "input"> &
+type AfterEvent = Omit<BeforeEvent, "input"> & { readonly codemode: boolean } &
   ({ readonly status: "completed"; result: { content?: Content; output?: unknown; metadata?: unknown } } | { readonly status: "error"; error: ToolError })
 
 /** 조상 열거를 허용할 때 쓴 값이다. 결과가 오면 다시 목록을 본다. */
@@ -58,11 +65,17 @@ type GuardRoots = {
 
 export function createMemoryGuard(input: {
   readonly sessions: Pick<MemorySessions, "get">
-  /** 세션 디렉터리이다. 상대 경로는 opencode 파일 도구처럼 여기에서 푼다. */
+  /**
+   * 플러그인 인스턴스의 디렉터리(`ctx.location.directory`)이다. 상대 경로는 여기에서 푼다. opencode는 세션 cwd에서 푼다. 둘은
+   * `machines` 실험 플래그가 꺼져 있을 때만 같다(플래그가 켜지면 `cd` 도구가 세션 cwd를 바꾼다).
+   */
   readonly directory: string
   readonly memoryRoot: string
   readonly log: (message: string) => void
+  /** 테스트만 넘긴다. 기본값은 opencode `Global.Path.home`과 같은 home이다. */
+  readonly home?: string
 }) {
+  const home = input.home ?? toolHome()
   const warnedShellSessions = new Set<string>()
   // 세션마다, `execute.before`에서 허용했고 결과가 아직 오지 않은 조상 열거이다.
   const pendingAncestorChecks = new Map<string, Map<string, PendingAncestorCheck>>()
@@ -72,15 +85,16 @@ export function createMemoryGuard(input: {
   return {
     async before(event: BeforeEvent): Promise<void> {
       if (!isRecord(event.input)) return
-      const session = await input.sessions.get(event.sessionID)
-      if (session === undefined) return denyUnbound(event, event.input)
-      const roots = resolveGuardRoots(session)
       if (matchesToolName(event.tool, "bash") || matchesToolName(event.tool, "shell")) {
-        adviseShellOnce(event, event.input, roots)
+        const session = await input.sessions.get(event.sessionID)
+        if (session !== undefined) adviseShellOnce(event, event.input, resolveGuardRoots(session))
         return
       }
       const operation = classifyFileOperation(event.tool, event.info)
       if (operation === undefined) return
+      const session = await boundSession(event.sessionID)
+      if (session === undefined) return denyUnbound(event, event.input, operation)
+      const roots = resolveGuardRoots(session)
 
       const recursive = ENUMERATION_TOOL_NAMES.has(operation)
       let ancestor: PendingAncestorCheck | undefined
@@ -120,7 +134,9 @@ export function createMemoryGuard(input: {
       if (event.status !== "completed" || event.result.content === undefined) return
       const content = typeof event.result.content === "string" ? [{ type: "text", text: event.result.content }] : event.result.content
       const noticed = unverifiedReceiptNotice(event.tool, content)
-      if (noticed !== undefined) event.result.content = noticed
+      if (noticed === undefined) return
+      event.result.content = noticed
+      if (event.codemode) event.result.output = outputWithNotice(event.result.output)
     },
 
     forget(sessionID: string): void {
@@ -141,18 +157,26 @@ export function createMemoryGuard(input: {
     return scan.kind === "clear" ? undefined : ancestorDenyReason(check.toolName, check.rawPath, scan)
   }
 
-  // opencode 파일 도구는 세션 디렉터리에서 `path.resolve`한 대상을 연다. 이름으로만 분류한 다른 도구는 문자열을 그대로 열 수 있다.
+  // 바인딩 오류는 서버 로그에 남기고, 바인딩 없는 세션으로 다룬다. 확인하지 못한 파일 도구 호출은 막는 쪽으로 실패한다.
+  async function boundSession(sessionID: string): Promise<MemorySession | undefined> {
+    try {
+      return await input.sessions.get(sessionID)
+    } catch (error) {
+      input.log(`omo-senpi memory guard: session ${sessionID} could not be bound, memory areas are denied: ${error instanceof Error ? error.message : String(error)}`)
+      return undefined
+    }
+  }
+
+  // opencode 파일 도구는 `resolveToolPath`로 푼 대상을 연다. 이름으로만 분류한 다른 도구는 문자열을 그대로 열 수 있다.
   // omo #11354와 같은 가정이다: 정규화한 이름이 operation과 같거나 apply_patch일 때만 cwd에서 푼 대상을 연다고 본다.
   function targetPath(toolName: string, operation: string, rawPath: string): string {
     const name = normalizeToolName(toolName)
-    if (name === operation || name === "apply_patch") return resolve(input.directory, rawPath)
+    if (name === operation || name === "apply_patch") return resolveToolPath(input.directory, rawPath, home)
     return isAbsolute(rawPath) ? rawPath : `${input.directory}/${rawPath}`
   }
 
   // omo `policy-guard.ts`의 바인딩 없는 세션 판정이다. 정책 요청의 operation(read, enumerate, write)과 정규 경로로 알린다.
-  function denyUnbound(event: BeforeEvent, toolInput: Record<string, unknown>): void {
-    const operation = classifyFileOperation(event.tool, event.info)
-    if (operation === undefined) return
+  function denyUnbound(event: BeforeEvent, toolInput: Record<string, unknown>, operation: string): void {
     for (const rawPath of extractTargetPaths(toolInput, operation === "patch")) {
       if (rawPath.includes("\0")) continue
       const target = targetPath(event.tool, operation, rawPath)
@@ -172,6 +196,50 @@ export function createMemoryGuard(input: {
     warnedShellSessions.add(event.sessionID)
     input.log(`${BASH_ADVISORY} (session ${event.sessionID})`)
   }
+}
+
+/**
+ * opencode `FileAccess.resolvePath`(core/src/file-access.ts:120-129)와 같은 규칙이다. 맨 앞의 `~`, `~/`(win32에서는 `~\`도)를
+ * home으로 바꾸고, win32에서는 `FSUtil.windowsPath`처럼 `/c/…`, `/cygdrive/c/…`, `/mnt/c/…`를 `C:/…`로 바꾼 뒤 푼다.
+ */
+export function resolveToolPath(directory: string, rawPath: string, home: string, platform: NodeJS.Platform = process.platform): string {
+  const normalized = windowsPath(rawPath, platform)
+  return resolve(
+    directory,
+    normalized === "~"
+      ? home
+      : normalized.startsWith("~/") || (platform === "win32" && normalized.startsWith("~\\"))
+        ? join(home, normalized.slice(2))
+        : normalized,
+  )
+}
+
+/** opencode `FSUtil.windowsPath`(util/src/fs-util.ts:250-257)와 같다. */
+export function windowsPath(path: string, platform: NodeJS.Platform = process.platform): string {
+  if (platform !== "win32") return path
+  return path
+    .replace(/^\/([a-zA-Z]):(?:[\\/]|$)/, (_, drive: string) => `${drive.toUpperCase()}:/`)
+    .replace(/^\/([a-zA-Z])(?:\/|$)/, (_, drive: string) => `${drive.toUpperCase()}:/`)
+    .replace(/^\/cygdrive\/([a-zA-Z])(?:\/|$)/, (_, drive: string) => `${drive.toUpperCase()}:/`)
+    .replace(/^\/mnt\/([a-zA-Z])(?:\/|$)/, (_, drive: string) => `${drive.toUpperCase()}:/`)
+}
+
+/** opencode `Global.Path.home`(util/src/global.ts:16-17)과 같다. 플러그인은 서버 프로세스 안에서 실행되므로 같은 값이다. */
+function toolHome(): string {
+  return process.env["OPENCODE_TEST_HOME"] ?? homedir()
+}
+
+/**
+ * Code Mode 스크립트가 받는 `output`에 알림을 더한다. read의 텍스트 `output`은 `{ type: "text", offset, content, next? }`
+ * (opencode `core/src/tool/read-filesystem.ts`의 `TextContent`)이다. 모양을 그대로 두고 `content` 문자열 끝에 알림을 붙인다.
+ * 그래서 `.content`를 돌려주는 스크립트도, 결과 전체를 돌려주는 스크립트도 알림을 받는다. `output`이 없으면 Code Mode는 `content`의
+ * 텍스트를 주므로 이미 알림이 있다.
+ */
+function outputWithNotice(output: unknown): unknown {
+  const notice = `\n\n${UNVERIFIED_RECEIPT_NOTICE}`
+  if (typeof output === "string") return output + notice
+  if (isRecord(output) && output["type"] === "text" && typeof output["content"] === "string") return { ...output, content: output["content"] + notice }
+  return output
 }
 
 function listForeignRoots(check: AncestorCheck): ForeignRootScan {

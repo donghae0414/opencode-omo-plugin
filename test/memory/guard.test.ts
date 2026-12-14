@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { buildIdentityPaths } from "../../src/memory/core/identity/layout"
-import { createMemoryGuard } from "../../src/memory/guard.ts"
+import { createMemoryGuard, resolveToolPath, windowsPath } from "../../src/memory/guard.ts"
 import { UNVERIFIED_RECEIPT_NOTICE } from "../../src/memory/receipt-read-guard.ts"
 import type { MemorySession } from "../../src/memory/sessions.ts"
 import { resolveIdentityRunPaths } from "../../src/memory/transient-identity.ts"
@@ -13,6 +13,8 @@ import { resolveIdentityRunPaths } from "../../src/memory/transient-identity.ts"
 //   Code Mode 안의 호출은 `codemode: true`이다.
 // - execute.after(완료): `{ ..., status: "completed", result: { content: [{ type: "text", text: "Read file <경로>, lines 1-5\n1: ---..." }] } }`.
 // - execute.before에서 던진 호출에는 execute.after가 오지 않는다(막힌 read·patch·grep 뒤에 after 기록이 없음).
+// - read의 `output`은 `{ type: "text", offset, content }`이다(opencode `core/src/tool/plugin/read.ts`의 `toOutput`, E40 프로브 기록).
+//   Code Mode 스크립트는 `output`을 받는다(`core/src/codemode/tool.ts`의 `resultValue`).
 let root = ""
 let memoryRoot = ""
 let work = ""
@@ -33,8 +35,8 @@ function session(oneShot = false): MemorySession {
   return { identity: IDENTITY, paths: run.paths, durableRoot: run.durableRoot, run, observedVersions: new Map(), observedAliases: new Map() }
 }
 
-function guardFor(bound: MemorySession | undefined, logs: string[] = []) {
-  return createMemoryGuard({ sessions: { get: async () => bound }, directory: work, memoryRoot, log: (line) => logs.push(line) })
+function guardFor(bound: MemorySession | undefined, logs: string[] = [], get: () => Promise<MemorySession | undefined> = async () => bound) {
+  return createMemoryGuard({ sessions: { get }, directory: work, memoryRoot, home: root, log: (line) => logs.push(line) })
 }
 
 function foreignFile() {
@@ -65,9 +67,60 @@ describe("memory guard before a tool runs", () => {
     )
   })
 
-  it("denies a call inside Code Mode the same way", async () => {
+  it("resolves a leading ~ like opencode file tools, so a home-relative read, patch, or ancestor grep is checked", async () => {
+    foreignFile()
+    const guard = guardFor(session())
+    const read = "~/memory/agents/qa-foreign-00000000/repo/system/secret.md"
+    await expect(guard.before(before("read", { path: read }))).rejects.toThrow(
+      `cross-identity memory access denied: read to ${read} belongs to another memory identity`,
+    )
+    const added = "~/memory/agents/qa-foreign-00000000/repo/system/planted.md"
+    const patchText = `*** Begin Patch\n*** Add File: ${added}\n+planted\n*** End Patch`
+    await expect(guard.before(before("patch", { patchText }))).rejects.toThrow(
+      `cross-identity memory access denied: patch to ${added} belongs to another memory identity`,
+    )
+    await expect(guard.before(before("grep", { pattern: "x", path: "~" }))).rejects.toThrow(
+      `cross-identity memory access denied: grep to ~ would enumerate another memory identity found under ${join(memoryRoot, "agents")}`,
+    )
+  })
+
+  it("follows opencode resolvePath for ~ forms and, on win32 only, shell drive paths", () => {
+    expect(resolveToolPath(work, "~", root, "linux")).toBe(root)
+    expect(resolveToolPath(work, "~/a", root, "linux")).toBe(join(root, "a"))
+    expect(resolveToolPath(work, "~\\a", root, "linux")).toBe(join(work, "~\\a"))
+    expect(resolveToolPath(work, "~\\a", root, "win32")).toBe(join(root, "a"))
+    expect(resolveToolPath(work, "~a", root, "linux")).toBe(join(work, "~a"))
+    expect(["/c/Users/x", "/c:/x", "/cygdrive/d/x", "/mnt/e/x", "/c"].map((path) => windowsPath(path, "win32"))).toEqual([
+      "C:/Users/x", "C:/x", "D:/x", "E:/x", "C:/",
+    ])
+    expect(windowsPath("/c/Users/x", "linux")).toBe("/c/Users/x")
+  })
+
+  it("does not bind a memory session for a tool that touches no files", async () => {
+    let binds = 0
+    const guard = guardFor(session(), [], async () => {
+      binds += 1
+      return session()
+    })
+    await guard.before(before("todo", { op: "view" }))
+    await guard.before(before("webfetch", { url: "https://example.com" }))
+    expect(binds).toBe(0)
+    await guard.before(before("read", { path: join(work, "README.md") }))
+    expect(binds).toBe(1)
+  })
+
+  it("denies both memory areas to a file tool whose session could not be bound, and logs why", async () => {
     const file = foreignFile()
-    await expect(guardFor(session()).before(before("read", { path: file }, { codemode: true }))).rejects.toThrow("cross-identity memory access denied")
+    const logs: string[] = []
+    const guard = guardFor(undefined, logs, async () => {
+      throw new Error("storage unavailable")
+    })
+    await expect(guard.before(before("read", { path: file }))).rejects.toThrow(`cross-identity memory access denied: read ${file}`)
+    await expect(guard.before(before("read", { path: "~/memory/transient-runs/x" }))).rejects.toThrow(
+      `cross-identity memory access denied: read ${join(memoryRoot, "transient-runs", "x")}`,
+    )
+    await guard.before(before("read", { path: join(work, "README.md") }))
+    expect(logs[0]).toBe("omo-senpi memory guard: session ses_1 could not be bound, memory areas are denied: storage unavailable")
   })
 
   it("allows the session's own repo and paths outside memory", async () => {
@@ -92,11 +145,14 @@ describe("memory guard before a tool runs", () => {
     const guard = guardFor(session())
     await guard.before(before("grep", { pattern: "x", path: memoryRoot }))
     foreignFile()
-    const event = { tool: "grep", sessionID: "ses_1", id: "call_1", status: "completed" as const, result: { content: [{ type: "text", text: "secret" }] as Array<{ type: string; text?: string }> } }
+    const event = {
+      tool: "grep", codemode: true, sessionID: "ses_1", id: "call_1", status: "completed" as const,
+      result: { content: [{ type: "text", text: "secret" }], output: { matches: ["secret"] }, metadata: { count: 1 } } as { content?: Array<{ type: string; text?: string }>; output?: unknown; metadata?: unknown },
+    }
     guard.after(event)
-    expect(event.result.content).toEqual([
-      { type: "text", text: `cross-identity memory access denied: grep to ${memoryRoot} would enumerate another memory identity found under ${join(memoryRoot, "agents")}` },
-    ])
+    expect(event.result).toEqual({
+      content: [{ type: "text", text: `cross-identity memory access denied: grep to ${memoryRoot} would enumerate another memory identity found under ${join(memoryRoot, "agents")}` }],
+    })
   })
 
   it("denies a transient run its own durable sibling under agents/", async () => {
@@ -126,16 +182,30 @@ describe("memory guard before a tool runs", () => {
 })
 
 describe("memory guard after a tool runs", () => {
+  const receiptText = "Read file /m/repo/reference/qa-receipt.md, lines 1-5\n1: ---\n2: description: QA receipt\n3: provenance: user said keep tabs\n4: ---\n5: Keep tabs."
+  const receiptOutput = { type: "text", offset: 1, content: "---\ndescription: QA receipt\nprovenance: user said keep tabs\n---\nKeep tabs.\n" }
+  const receiptRead = (codemode: boolean) => ({
+    tool: "read", codemode, sessionID: "ses_1", id: "call_1", status: "completed" as const,
+    result: { content: [{ type: "text", text: receiptText }], output: receiptOutput } as { content?: Array<{ type: string; text?: string }>; output?: unknown },
+  })
+
   it("appends the UNVERIFIED notice to a completed read of a provenance receipt", () => {
-    const text = "Read file /m/repo/reference/qa-receipt.md, lines 1-5\n1: ---\n2: description: QA receipt\n3: provenance: user said keep tabs\n4: ---\n5: Keep tabs."
-    const event = { tool: "read", sessionID: "ses_1", id: "call_1", status: "completed" as const, result: { content: [{ type: "text", text }] as Array<{ type: string; text?: string }> } }
+    const event = receiptRead(false)
     guardFor(session()).after(event)
-    expect(event.result.content).toEqual([{ type: "text", text }, { type: "text", text: UNVERIFIED_RECEIPT_NOTICE }])
+    expect(event.result.content).toEqual([{ type: "text", text: receiptText }, { type: "text", text: UNVERIFIED_RECEIPT_NOTICE }])
+    expect(event.result.output).toEqual(receiptOutput)
+  })
+
+  it("also puts the notice in the output a Code Mode script receives, keeping the read output shape", () => {
+    const event = receiptRead(true)
+    guardFor(session()).after(event)
+    expect(event.result.content).toEqual([{ type: "text", text: receiptText }, { type: "text", text: UNVERIFIED_RECEIPT_NOTICE }])
+    expect(event.result.output).toEqual({ ...receiptOutput, content: `${receiptOutput.content}\n\n${UNVERIFIED_RECEIPT_NOTICE}` })
   })
 
   it("leaves an agent-stamped read untouched", () => {
     const text = "Read file /m/repo/system/qa-build.md, lines 1-5\n1: ---\n2: description: QA build command\n3: provenance: \"agent suggestion, not a user decision\"\n4: ---\n5: The build command is bun run build."
-    const event = { tool: "read", sessionID: "ses_1", id: "call_1", status: "completed" as const, result: { content: [{ type: "text", text }] as Array<{ type: string; text?: string }> } }
+    const event = { tool: "read", codemode: false, sessionID: "ses_1", id: "call_1", status: "completed" as const, result: { content: [{ type: "text", text }] as Array<{ type: string; text?: string }> } }
     guardFor(session()).after(event)
     expect(event.result.content).toEqual([{ type: "text", text }])
     expect(existsSync(memoryRoot)).toBe(false)
