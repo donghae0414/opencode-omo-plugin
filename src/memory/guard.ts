@@ -169,10 +169,12 @@ export function createMemoryGuard(input: {
 
   // opencode 파일 도구는 `resolveToolPath`로 푼 대상을 연다. 이름으로만 분류한 다른 도구는 문자열을 그대로 열 수 있다.
   // omo #11354와 같은 가정이다: 정규화한 이름이 operation과 같거나 apply_patch일 때만 cwd에서 푼 대상을 연다고 본다.
+  // win32 장치 네임스페이스 표기는 먼저 보통 표기로 바꾼다. 도구는 같은 파일을 열지만 사전식 비교는 다른 경로로 본다.
   function targetPath(toolName: string, operation: string, rawPath: string): string {
+    const path = win32DevicePath(rawPath)
     const name = normalizeToolName(toolName)
-    if (name === operation || name === "apply_patch") return resolveToolPath(input.directory, rawPath, home)
-    return isAbsolute(rawPath) ? rawPath : `${input.directory}/${rawPath}`
+    if (name === operation || name === "apply_patch") return resolveToolPath(input.directory, path, home)
+    return isAbsolute(path) ? path : `${input.directory}/${path}`
   }
 
   // omo `policy-guard.ts`의 바인딩 없는 세션 판정이다. 정책 요청의 operation(read, enumerate, write)과 정규 경로로 알린다.
@@ -222,6 +224,19 @@ export function windowsPath(path: string, platform: NodeJS.Platform = process.pl
     .replace(/^\/([a-zA-Z])(?:\/|$)/, (_, drive: string) => `${drive.toUpperCase()}:/`)
     .replace(/^\/cygdrive\/([a-zA-Z])(?:\/|$)/, (_, drive: string) => `${drive.toUpperCase()}:/`)
     .replace(/^\/mnt\/([a-zA-Z])(?:\/|$)/, (_, drive: string) => `${drive.toUpperCase()}:/`)
+}
+
+/**
+ * win32에서 `\\?\C:\…`와 `\\.\C:\…`는 `C:\…`로, `\\?\UNC\server\share\…`와 `\\.\UNC\server\share\…`는
+ * `\\server\share\…`로 바꾼다. Windows는 이 표기들로 같은 파일을 연다. 그런데 `path.win32`는 이 표기를 다른 루트로 보므로,
+ * 바꾸지 않으면 memory 영역 밖으로 판정된다. opencode `resolvePath`는 이 표기를 그대로 둔다. 구분자는 `\`와 `/`를 모두 받는다.
+ * 관리 공유(`\\localhost\C$\…`)와 볼륨 GUID(`\\?\Volume{…}\…`)는 사전식으로 판정할 수 없어서 바꾸지 않는다(harness-status).
+ */
+export function win32DevicePath(path: string, platform: NodeJS.Platform = process.platform): string {
+  if (platform !== "win32") return path
+  const unc = /^[\\/]{2}[?.][\\/]UNC[\\/]/i.exec(path)
+  if (unc !== null) return `\\\\${path.slice(unc[0].length)}`
+  return /^[\\/]{2}[?.][\\/][a-zA-Z]:(?:[\\/]|$)/.test(path) ? path.slice(4) : path
 }
 
 /** opencode `Global.Path.home`(util/src/global.ts:16-17)과 같다. 플러그인은 서버 프로세스 안에서 실행되므로 같은 값이다. */

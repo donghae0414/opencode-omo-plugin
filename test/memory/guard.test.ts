@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, win32 } from "node:path"
 import { buildIdentityPaths } from "../../src/memory/core/identity/layout"
-import { createMemoryGuard, resolveToolPath, windowsPath } from "../../src/memory/guard.ts"
+import { createMemoryGuard, resolveToolPath, win32DevicePath, windowsPath } from "../../src/memory/guard.ts"
+import { isWithin } from "../../src/memory/guard-foreign-roots.ts"
 import { UNVERIFIED_RECEIPT_NOTICE } from "../../src/memory/receipt-read-guard.ts"
 import type { MemorySession } from "../../src/memory/sessions.ts"
 import { resolveIdentityRunPaths } from "../../src/memory/transient-identity.ts"
@@ -112,6 +113,27 @@ describe("memory guard before a tool runs", () => {
       "C:/Users/x", "C:/x", "D:/x", "E:/x", "C:/",
     ])
     expect(windowsPath("/c/Users/x", "linux")).toBe("/c/Users/x")
+  })
+
+  // 순수 경로 규칙이므로 Linux에서도 `path.win32`로 확인한다. 판정은 `classifyTarget`처럼 푼 대상이 영역 안인지이다.
+  it("compares win32 device namespace forms as the drive or UNC path they open", () => {
+    const agents = "C:\\Users\\x\\.opencode-omo\\memory\\agents"
+    const own = `${agents}\\${IDENTITY}`
+    const resolved = (raw: string) => win32.resolve("C:\\work", win32DevicePath(raw, "win32"))
+    const foreign = [
+      "\\\\?\\C:\\Users\\x\\.opencode-omo\\memory\\agents\\qa-foreign\\repo\\a.md",
+      "\\\\.\\C:\\Users\\x\\.opencode-omo\\memory\\agents\\qa-foreign\\repo\\a.md",
+      "//?/c:/users/x/.opencode-omo/memory/agents/qa-foreign/repo/a.md",
+    ]
+    for (const raw of foreign) {
+      expect(isWithin(agents, resolved(raw), win32)).toBe(true)
+      expect(isWithin(own, resolved(raw), win32)).toBe(false)
+    }
+    expect(isWithin(own, resolved(`\\\\?\\${own}\\repo\\system\\persona.md`), win32)).toBe(true)
+    const share = "\\\\server\\share\\memory\\agents"
+    expect(isWithin(share, resolved("\\\\?\\UNC\\server\\share\\memory\\agents\\qa-foreign\\repo"), win32)).toBe(true)
+    expect(isWithin(share, resolved("\\\\.\\unc\\server\\share\\memory\\agents\\qa-foreign"), win32)).toBe(true)
+    expect(win32DevicePath("\\\\?\\C:\\x", "linux")).toBe("\\\\?\\C:\\x")
   })
 
   it("does not bind a memory session for a tool that touches no files", async () => {
