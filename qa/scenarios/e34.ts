@@ -108,7 +108,8 @@ export async function e34(host: QaHost) {
 
   // when / then: 승인이 아닌 user_quote는 agent로 낮아지고, turn 수는 사용자 메시지 수이다
   await host.prompt(session, DOWNGRADE)
-  const downgraded = git(repo, "log", "-1", "--format=%B")
+  // facts 추출기가 settle 뒤에 따로 커밋할 수 있다(실측: HEAD가 `chore(facts): extract 1 fact`). 이 호출의 커밋을 reason으로 찾는다.
+  const downgraded = git(repo, "log", "-1", "--format=%B", "--grep=^remember the preference$")
   host.observations.downgradeCommit = downgraded
   // 이 세션의 다섯 번째 사용자 프롬프트이다(create, 자기 repo 읽기, 밖 파일 읽기, str_replace, 이 프롬프트).
   check(downgraded.includes("Omo-Turn: 5") && downgraded.includes("Omo-Claim-Source: agent") && downgraded.includes("Omo-Claim-Downgraded: unverified-user-quote"),
