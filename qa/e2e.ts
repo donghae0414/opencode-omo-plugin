@@ -44,11 +44,14 @@ import { E36_OPTIONS, e36 } from "./scenarios/e36.ts"
 import { e37 } from "./scenarios/e37.ts"
 import { e38 } from "./scenarios/e38.ts"
 import { E39_OPTIONS, e39 } from "./scenarios/e39.ts"
+import { e40 } from "./scenarios/e40.ts"
+import { e41 } from "./scenarios/e41.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
   E20: e20, E21: e21, E22: e22, E23: e23, E24: e24, E25: e25, E26: e26, E27: e27, E28: e28, E29: e29,
   E30: e30, E31: e31, E32: e32, E33: e33, E34: e34, E35: e35, E36: e36, E37: e37, E38: e38, E39: e39,
+  E40: e40, E41: e41,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12 runs a subset; the default is every scenario.
@@ -125,7 +128,8 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       // E33은 category 설정을 가진 플러그인, 프로브, opencode `agents.artistry` 설정을 로드한다.
       id === "E33" ? { pluginSpec: categories, plugins: ["-opencode.goal", categories, probe], config: { agents: E33_AGENTS } } :
       // E34는 opencode 기본 권한과 프로브로 memory를 확인한다. 서버 HOME은 모든 시나리오에서 실행 루트 아래이다.
-      id === "E34" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E34_CONFIG } :
+      // E40(memory guard, 영수증 알림)과 E41(일회성 identity)도 E34와 같은 권한과 프로브를 쓴다.
+      id === "E34" || id === "E40" || id === "E41" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E34_CONFIG } :
       // E35는 memory를 끈 플러그인과 프로브를 로드한다.
       id === "E35" ? { pluginSpec: memoryOff, plugins: ["-opencode.goal", memoryOff, probe] } :
       // E36은 facts 추출을 settle마다 돌리는 플러그인과 프로브를 로드한다.
