@@ -55,7 +55,8 @@ type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick
   readonly agent: Pick<Plugin.Context["agent"], "transform">
   readonly permission: Pick<Plugin.Context["permission"], "assert" | "hook">
   readonly location: { readonly directory: string }
-  readonly session: Pick<Plugin.Context["session"], "interrupt" | "wait">
+  readonly session: Pick<Plugin.Context["session"], "interrupt" | "wait" | "create" | "prompt" | "remove">
+  readonly model: Pick<Plugin.Context["model"], "list">
 }
 
 export async function setupTodo(ctx: TodoContext, options: SetupOptions = { boot: currentBoot(), warn, clock }) {
@@ -116,7 +117,7 @@ export async function setupPlugin(ctx: PluginContext, options: Options & { reado
   await ctx.tool.hook("execute.after", safeHook(options.warn, commentChecker.after))
   await ctx.session.hook("experimental.idle", safeHook(options.warn, ({ sessionID }) => commentChecker.reset(sessionID)))
   await registerLoopGuard(ctx, options.warn)
-  await registerMemory(ctx, settings.memory, { warn: options.warn, log: options.log ?? log, notify: todo.notify })
+  const memory = await registerMemory(ctx, settings.memory, { warn: options.warn, log: options.log ?? log, notify: todo.notify, categories: settings.categories })
   const planGate = await registerPlanGate(ctx, options.warn)
   const lspNames = lspTools.map((tool) => tool.name)
   const astGrepTools = enabledAstGrepTools(settings)
@@ -141,12 +142,17 @@ export async function setupPlugin(ctx: PluginContext, options: Options & { reado
     await hideRemoteResearch(ctx.agent)
   }
   await removeDisabledTools(ctx.tool, settings.disabledTools)
-  return { ...todo, store, stopLsp, planGate }
+  // 종료 때 senpi 종료 drain처럼 실행 중인 facts 추출을 멈추고 기다린 뒤 LSP를 끄다.
+  const stop = async () => {
+    await memory.facts?.stop()
+    await stopLsp?.()
+  }
+  return { ...todo, store, stopLsp, stop, planGate }
 }
 
 export default Plugin.define({
   id: todoRpc.id,
   async setup(ctx) {
-    return (await setupPlugin(ctx)).stopLsp
+    return (await setupPlugin(ctx)).stop
   },
 })

@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test"
+import { spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { createFakeServerContext, type SessionInfo } from "../helpers/fake-context.ts"
+import { readSettings } from "../../src/options.ts"
+import { agreementItemsOf } from "../../src/memory/core/agreements/ledger-file"
+import { FACTS_AGENT } from "../../src/memory/extractor.ts"
+import { registerMemory } from "../../src/memory/register.ts"
+
+// 메시지·세션·모델 모양은 실제 opencode serve에서 본 값을 따른다: session.context 메시지(QA E11 영수증), 세션의 `outcome`,
+// model.list의 `limit`(client generated types).
+let root = ""
+let work = ""
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "memory-extractor-")))
+  work = join(root, "proj")
+  mkdirSync(work)
+})
+afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+const git = (cwd: string, ...args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8" }).stdout
+
+const conversation = [
+  { id: "msg_u1", type: "user", text: "Stop adding emojis to commit messages. I told you before.", time: { created: 1797210346664 } },
+  {
+    id: "msg_a1", type: "assistant", agent: "build", model: { id: "gpt-6-luna", providerID: "openai" },
+    time: { created: 1797210346681 }, content: [{ type: "text", text: "Understood, no emojis in commit messages." }],
+  },
+]
+const luna = { id: "gpt-6-luna", modelID: "gpt-6-luna", providerID: "openai", enabled: true, limit: { context: 400000, output: 128000 } }
+
+async function fixture() {
+  const host = createFakeServerContext({ directory: work })
+  const memory = readSettings({ memory: { facts: { debounce_settles: 1 } } }, () => {}).memory
+  const warnings: unknown[] = []
+  const registered = await registerMemory(host.context, memory, {
+    warn: (error) => void warnings.push(error),
+    log: () => {},
+    notify: async () => {},
+    memoryRoot: join(root, "memory"),
+  })
+  const tool = (name: string) => host.tools().find((candidate) => candidate.name === name)!
+  const call = (name: string, sessionID: string, input: Record<string, unknown>) =>
+    tool(name).execute(input as never, { sessionID, messageID: `msg-${sessionID}`, id: "call-1", signal: new AbortController().signal } as never)
+  // 첫 memory 쓰기가 repo를 만든다
+  await call("memory", "s1", { command: "create", reason: "seed", file_path: "system/build.md", description: "Build", file_text: "bun run build", source: "agent" })
+  host.setSession("s1", { id: "s1", model: { providerID: "openai", id: "gpt-6-luna" } } as unknown as SessionInfo)
+  host.setMessages("s1", conversation as never)
+  host.setModels([luna] as never)
+  const repo = (await registered.sessions.get("s1"))!.paths.repo
+  return { host, registered, call, repo, warnings }
+}
+
+describe("facts extractor", () => {
+  it("runs the extractor in a removed child session and commits the agreement it records", async () => {
+    // given: 자식 세션의 모델이 사용자의 교정을 약속으로 기록하고 정상으로 끝난다
+    const { host, registered, call, repo } = await fixture()
+    host.setWait(async ({ sessionID }) => {
+      await call("record_agreement", sessionID, {
+        action: "new", applies: "global", text: "Never put emojis in commit messages.", date: "2026-12-14",
+        source: { sessionId: "s1", messageId: "msg_u1" },
+      })
+      host.setSession(sessionID, { id: sessionID, parentID: "s1", outcome: "succeeded" } as unknown as SessionInfo)
+    })
+
+    // when
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts!.settled()
+
+    // then
+    expect(host.creates).toEqual([{ parentID: "s1", agent: FACTS_AGENT, model: { providerID: "openai", id: "gpt-6-luna" }, title: "memory facts extraction" }])
+    expect(host.prompts[0]!.text).toStartWith("Extract durable facts from this payload and record each accepted fact with record_fact.\n\n")
+    expect(host.prompts[0]!.text).toContain('"source_message_id": "msg_u1"')
+    expect(host.removes).toEqual([{ sessionID: "ses_child1" }])
+    const items = agreementItemsOf(readFileSync(join(repo, "system", "agreements.md"), "utf8"))
+    expect(items.map((item) => [item.by, item.text, item.n])).toEqual([["agent", "Never put emojis in commit messages.", 1]])
+    expect(git(repo, "log", "-1", "--format=%B")).toContain("Omo-Writer: facts-extractor")
+  })
+
+  it("registers a hidden agent that can only record, and keeps the record tools out of other sessions", async () => {
+    // given
+    const { host, call } = await fixture()
+    const request = { sessionID: "s1", tools: { record_fact: {}, record_agreement: {}, memory: {} }, system: [], messages: [] }
+
+    // when
+    await host.fire("context", request as never)
+    const outside = await host.evaluate({ sessionID: "s1", agent: "build", action: "record_fact", resources: ["*"], effect: "allow" } as never)
+    const inside = await host.evaluate({ sessionID: "x", agent: FACTS_AGENT, action: "bash", resources: ["*"], effect: "allow" } as never)
+    const stray = await Promise.resolve(call("record_fact", "s1", { scope: "project", text: "x", date: "2026-12-14" })).catch((error: Error) => error.message)
+
+    // then
+    const agent = host.agents().get(FACTS_AGENT)!
+    expect([agent.mode, agent.hidden, agent.system?.startsWith("# Facts extractor")]).toEqual(["subagent", true, true])
+    expect(Object.keys(request.tools)).toEqual(["memory"])
+    expect([outside.effect, inside.effect]).toEqual(["deny", "deny"])
+    expect(stray).toBe("record_fact: the facts run is no longer active")
+    expect(host.tools().filter((tool) => tool.name.startsWith("record_")).map((tool) => tool.options?.codemode)).toEqual([false, false])
+  })
+
+  it("does not extract from a subagent session", async () => {
+    // given
+    const { host, registered } = await fixture()
+    host.setSession("s1", { id: "s1", parentID: "parent", model: { providerID: "openai", id: "gpt-6-luna" } } as unknown as SessionInfo)
+
+    // when
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts!.settled()
+
+    // then
+    expect(host.creates).toEqual([])
+  })
+})

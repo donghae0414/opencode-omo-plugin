@@ -3,7 +3,7 @@
 import type { Plugin } from "@opencode/plugin"
 import type { Warn } from "../hooks.ts"
 import { safeHook } from "../hooks.ts"
-import type { MemorySettings } from "../options.ts"
+import type { CategorySettings, MemorySettings } from "../options.ts"
 import { useMemoryHookMigration } from "./core/git/hook-migration"
 import { defaultMemoryRoot } from "./core/identity/layout"
 import { migrateMemoryHooks } from "./core/memfs/hooks"
@@ -13,13 +13,16 @@ import { createMemoryProjection } from "./projection.ts"
 import { createMemoryReadVersionCapture } from "./read-versions.ts"
 import type { Notice } from "../goal/notice.ts"
 import { registerAgreementsCommand } from "./agreements-command.ts"
+import { registerFactsExtractor } from "./extractor.ts"
 import { createMemoryNotice } from "./notice.ts"
 import { createMemorySessions, type MemorySessions } from "./sessions.ts"
 import { registerMemoryTool } from "./tool.ts"
 
 type Context = Pick<Plugin.Context, "tool" | "event" | "storage"> & {
   readonly command: Pick<Plugin.Context["command"], "transform">
-  readonly session: Pick<Plugin.Context["session"], "hook" | "context">
+  readonly agent: Pick<Plugin.Context["agent"], "transform">
+  readonly model: Pick<Plugin.Context["model"], "list">
+  readonly session: Pick<Plugin.Context["session"], "hook" | "context" | "get" | "create" | "prompt" | "wait" | "interrupt" | "remove">
   readonly permission: Pick<Plugin.Context["permission"], "hook">
   readonly location: { readonly directory: string }
 }
@@ -31,6 +34,8 @@ export async function registerMemory(
     readonly warn: Warn
     readonly log: (message: string) => void
     readonly notify: (sessionID: string, notice: Notice) => Promise<void>
+    /** facts 추출기가 `categories.quick` 모델을 고를 때 읽는다. */
+    readonly categories?: Readonly<Record<string, CategorySettings>>
     readonly now?: () => number
     /** 테스트만 넘긴다. 기본값은 `~/.opencode-omo/memory`이다. */
     readonly memoryRoot?: string
@@ -72,18 +77,22 @@ export async function registerMemory(
   const reads = createMemoryReadVersionCapture(sessions, directory)
   const permission = createOwnRepoReadPermission(sessions, directory)
   const notice = createMemoryNotice({ sessions, settings, log: options.log })
+  const facts = await registerFactsExtractor(ctx, { sessions, settings, categories: options.categories ?? {}, warn: options.warn, log: options.log })
+  // senpi의 facts 자식은 persona만 받는 bare 실행이다. 추출 세션에는 projection, notice, turn 수를 넣지 않는다.
+  const user = <Event>(hook: (event: Event) => void | Promise<void>) => (event: Event & { readonly sessionID: string }) =>
+    facts.isExtraction(event.sessionID) ? undefined : hook(event)
 
   await registerMemoryTool(ctx.tool, { sessions, ...tool })
   await registerAgreementsCommand(ctx.command, { sessions, notify: options.notify, now })
-  await ctx.session.hook("context", safeHook(options.warn, projection.context))
-  await ctx.session.hook("context", safeHook(options.warn, notice.context))
+  await ctx.session.hook("context", safeHook(options.warn, user(projection.context)))
+  await ctx.session.hook("context", safeHook(options.warn, user(notice.context)))
   // senpi `prompt.ts`처럼 notice 입력의 실패는 경고만 남기고 notice 없이 보낸다.
-  await ctx.session.hook("prompt", safeHook(options.warn, notice.prompt))
+  await ctx.session.hook("prompt", safeHook(options.warn, user(notice.prompt)))
   // Omo-Turn 트레일러의 user turn 수이다. automation과 goal이 보낸 프롬프트는 사용자 입력이 아니다(senpi는 extension 입력을 세지 않는다).
   // opencode에는 입력을 받아들인 뒤의 세션 훅이 없다. `prompt` 훅은 첨부와 스킬을 풀기 전에 실행되므로, 그 단계에서 실패한
   // 입력도 센다(senpi는 받아들인 입력만 센다).
   await ctx.session.hook("prompt", safeHook(options.warn, async (event) => {
-    if (event.metadata?.["automation"] !== undefined || event.metadata?.["source"] === "goal") return
+    if (event.metadata?.["automation"] !== undefined || event.metadata?.["source"] === "goal" || facts.isExtraction(event.sessionID)) return
     await sessions.countUserTurn(event.sessionID, event.messageID)
   }))
   await ctx.tool.hook("execute.before", safeHook(options.warn, async (event) => {
@@ -101,5 +110,5 @@ export async function registerMemory(
     await Promise.all([sessions.forget(sessionID), projection.forget(sessionID)])
   })
   void safeHook(options.warn, async () => { for await (const event of events) await forget(event.data.sessionID) })()
-  return { sessions }
+  return { sessions, facts }
 }
