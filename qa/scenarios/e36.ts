@@ -76,7 +76,10 @@ export async function e36(host: QaHost) {
 
   // when: 사용자가 교정을 한다. 턴이 정상으로 끝나면 추출기가 자식 세션에서 repo를 만들고 원장에 약속을 쓴다
   await host.prompt(talk, CORRECTION)
-  host.observations.talkSession = await host.client.session.get({ sessionID: talk.sessionID }, host.options)
+  const talkSession = await host.client.session.get({ sessionID: talk.sessionID }, host.options)
+  host.observations.talkSession = talkSession
+  // 대화 턴이 실패하면 추출기는 돌지 않는다(`experimental.idle`은 정상 종료 때만 실행됨). 추출기 결함과 환경 문제를 나눈다.
+  check(isRecord(talkSession) && talkSession.outcome === "succeeded", "the correction turn did not succeed")
   const learned = await until(async () => agreementItemsOf(await ledger()).find((item) => item.by === "agent"), EXTRACTION_DEADLINE_MS, host.options.signal)
   host.observations.learned = learned
   host.observations.ledgerAfterExtraction = await ledger()
@@ -94,9 +97,19 @@ export async function e36(host: QaHost) {
   const childID = seenIDs.find((sessionID) => sessionID !== talk.sessionID)
   check(childID !== undefined, "no extraction session made a model request")
   const childRequests = await host.contexts({ sessionID: childID }, "extractionRequests")
-  check(childRequests[0]?.system.some((part) => part.head.startsWith("# Facts extractor")) === true, "the extraction request lacks the facts extractor persona")
-  check(childRequests[0]?.tools.includes("record_agreement") && childRequests[0].tools.includes("record_fact"), "the extraction request lacks the record tools")
-  check(memoryPart(childRequests[0], identity.id) === undefined, "the extraction request carries a memory projection")
+  host.observations.extractionRequest = childRequests[0] === undefined ? undefined : {
+    system: childRequests[0].system.map((part) => ({ type: part.type, head: part.head, length: part.length })),
+    tools: childRequests[0].tools,
+    messages: childRequests[0].messages.map((message) => ({ role: message.role, head: message.head, length: message.length })),
+  }
+  // senpi의 facts 자식처럼 추출 요청은 bare이다. system은 persona 하나, 도구는 두 record 도구뿐이고, 추출 프롬프트 밖의 메시지가 없다.
+  check(childRequests.length > 0 && childRequests.every((request) => request.system.length === 1 && request.system[0]!.head.startsWith("# Facts extractor")),
+    "the extraction request carries system text beyond the facts extractor persona")
+  check(childRequests.every((request) => JSON.stringify([...request.tools].sort()) === JSON.stringify(["record_agreement", "record_fact"])),
+    "the extraction request offers tools other than the record tools")
+  const [prompt, ...extra] = childRequests[0]!.messages
+  check(extra.length === 0 && prompt?.role === "user" && prompt.head.startsWith("Extract durable facts from this payload"),
+    "the extraction request carries messages beyond the extraction prompt")
   const talkRequests = await host.contexts(talk, "talkRequests")
   check(talkRequests.length > 0 && talkRequests.every((request) => !request.tools.includes("record_fact") && !request.tools.includes("record_agreement")),
     "the user session saw the record tools")
