@@ -23,7 +23,7 @@
 | 완료 | 73 |
 | 진행 중 | 10 |
 | 예정 | 2 |
-| 미정 | 64 |
+| 미정 | 65 |
 | 제외 | 11 |
 
 ## todo
@@ -144,7 +144,7 @@ senpi memory core를 옮겼다. 원본 위치의 커밋은 oh-my-openagent `ceec
 | 서브에이전트 | `memory-facts`(facts 추출, 숨김) | `omoa:packages/omo-senpi/src/components/memory/facts-in-process-launch.ts`, `omoa:packages/memory-core/src/facts/assets/facts-persona.md` | 진행 중 | 작업 중 | `src/memory/extractor.ts` | system prompt는 facts persona 원문. 두 record 도구만 허용. 서브에이전트 목록에 보이지 않음 |
 | 도구 | `record_fact`(추출 세션 전용) | `omoa:packages/omo-senpi/src/components/memory/facts-record-tool.ts` | 진행 중 | 작업 중 | `src/memory/facts/facts-record-tool.ts`, `src/memory/extractor.ts` | 이름·설명·매개변수·거부 문구·한도 원문. 다른 세션의 요청에는 보이지 않음. Code Mode 밖 |
 | 도구 | `record_agreement`(추출 세션 전용) | `omoa:packages/omo-senpi/src/components/memory/facts-agreement-tool.ts` | 진행 중 | 작업 중 | `src/memory/facts/facts-agreement-tool.ts`, `src/memory/extractor.ts` | 위와 같음 |
-| 명령 | `/agreements` (list, add, ack, drop) | `omoa:packages/omo-senpi/src/components/memory/commands/agreements.ts` | 진행 중 | 작업 중 | `src/memory/agreements-command.ts` | 결과는 TUI info 알림(오너 결정). human-command 커밋. memory가 꺼져도 등록 |
+| 명령 | `/agreements` (list, add, ack, drop) | `omoa:packages/omo-senpi/src/components/memory/commands/agreements.ts` | 진행 중 | 작업 중 | `src/memory/agreements-command.ts` | 결과는 TUI info 알림이라 저장되지 않고 나중에 연 TUI에는 보이지 않음(오너 결정). human-command 커밋. repo가 없으면 senpi 원문(`run /memfs init first`)으로 거부(오너 결정). memory가 꺼져도 등록 |
 | 옵션 | `memory.facts`(`enabled`, `debounce_settles`, `model`), `memory.agreements`(`enabled`, `needs_human_threshold`, `max_items`) | `omoa:packages/omo-config-core/src/schema/memory.ts`, `omoa:packages/omo-config-core/src/schema/memory-agreements.ts` | 진행 중 | 작업 중 | `src/options.ts` | 기본값과 범위는 senpi와 같음 |
 | 훅 | `session.prompt`·`session.context`: needs-human 약속 `<memory_notice>` 줄 | `omoa:packages/omo-senpi/src/components/memory/prompt-notice.ts`, `omoa:packages/omo-senpi/src/components/memory/wiring-notice-inputs.ts` | 진행 중 | 작업 중 | `src/memory/notice.ts` | 새로 표시된 항목을 watermark로 한 번만 읽어 그 사용자 메시지 뒤의 숨은 메시지로 넣음 |
 | TUI | needs-human 약속 알림("Agreement · keeps being broken") | `omoa:packages/omo-senpi/src/components/memory/agreement-notice.ts` | 진행 중 | 작업 중 | `src/memory/notice.ts` | senpi는 사람 전용 세션 항목으로 남긴다. 여기서는 TUI 경고 알림이라 저장되지 않고 나중에 연 TUI에는 보이지 않음(오너 결정 D3) |
@@ -156,6 +156,7 @@ senpi memory core를 옮겼다. 원본 위치의 커밋은 oh-my-openagent `ceec
 | 훅 | memory usage ledger | `omoa:packages/omo-senpi/src/components/memory/memory-usage-ledger.ts` | 미정 | — | — |  |
 | 훅 | memory nudge(N턴마다 저장 리마인더) | `omoa:packages/omo-senpi/src/components/memory/nudge-wiring.ts` | 미정 | — | — |  |
 | 명령 | `/memory`, `/recompile` 등 | `omoa:packages/omo-senpi/src/components/memory/commands/` | 미정 | — | — | `/recompile`이 들어오면 projection 다시 고정(refresh)도 넣음 |
+| 명령 | `/memfs` (status, init, sync, repair, reset, backup, restore, diff, tokens) | `omoa:packages/omo-senpi/src/components/memory/commands/memfs-runtime.ts` | 미정 | — | — | 다음 작업으로 고려해야 함. `/agreements`는 repo가 없을 때 senpi 원문대로 `run /memfs init first`라고 거부하므로(오너 결정), `/memfs`가 들어오면 그 문구가 사실이 됨 |
 | 훅 | pin 뒤 변경 알림(`<memory_notice>`: 변경 목록, 만료, soul 알림) | `omoa:packages/omo-senpi/src/components/memory/prompt-notice.ts`, `omoa:packages/omo-senpi/src/components/memory/projection-expiry.ts` | 미정 | — | — |  |
 | TUI | memory 쓰기 알림 줄(write notice 렌더러) | `omoa:packages/omo-senpi/src/components/memory/memory-write-render.ts` | 미정 | — | — |  |
 | 훅 | 다른 identity의 memory 파일 접근 guard | `omoa:packages/omo-senpi/src/components/memory/guard.ts`, `omoa:packages/omo-senpi/src/components/memory/guard-foreign-roots.ts` | 미정 | — | — | senpi는 다른 identity 파일 읽기·쓰기를 막음 |

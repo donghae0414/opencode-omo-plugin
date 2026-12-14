@@ -18,6 +18,10 @@ export const toolProbeRpc = Rpc.define({
       input: { type: "object", required: ["sessionID"], properties: { sessionID: { type: "string" } } },
       output: { type: "object", required: ["requests"], properties: { requests: { type: "array", items: { type: "object" } } } },
     },
+    sessions: {
+      input: { type: "object" },
+      output: { type: "object", required: ["sessionIDs"], properties: { sessionIDs: { type: "array", items: { type: "string" } } } },
+    },
   },
   events: {},
 } as const)
@@ -79,6 +83,10 @@ export default Plugin.define({
       async contexts(input) {
         const { sessionID } = input as { readonly sessionID: string }
         return { requests: requests.get(sessionID) ?? [] }
+      },
+      // 플러그인이 만들고 지운 세션(예: memory facts 추출)도 찾을 수 있도록 요청을 본 세션 id를 모두 돌려준다.
+      async sessions() {
+        return { sessionIDs: [...requests.keys()] }
       },
     })
   },
