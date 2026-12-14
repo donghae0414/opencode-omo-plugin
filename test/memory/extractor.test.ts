@@ -131,6 +131,29 @@ describe("facts extractor", () => {
     expect(host.tools().filter((tool) => tool.name.startsWith("record_")).map((tool) => tool.options?.codemode)).toEqual([false, false])
   })
 
+  it("gives the running extraction request only the persona and the two record tools", async () => {
+    // given: opencode는 에이전트 system 뒤에 자신의 system 부분을 붙이고, 모든 도구를 context 훅에 넘긴다(QA E36에서 본 추출 요청)
+    const { host, registered } = await fixture()
+    const persona = host.agents().get(FACTS_AGENT)!.system!
+    const request = {
+      system: [{ type: "text", text: persona }, { type: "text", text: "# Your Model\n- Name: GPT-6 Luna" }, { type: "text", text: "# Code Mode\n" }],
+      tools: { record_fact: {}, record_agreement: {}, read: {}, todo: {}, execute: {} },
+      messages: [],
+    }
+    host.setWait(async ({ sessionID }) => {
+      await host.fire("context", { ...request, sessionID } as never)
+      host.setSession(sessionID, { id: sessionID, parentID: "s1", outcome: "succeeded" } as unknown as SessionInfo)
+    })
+
+    // when
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts!.settled()
+
+    // then
+    expect(request.system).toEqual([{ type: "text", text: persona }])
+    expect(Object.keys(request.tools)).toEqual(["record_fact", "record_agreement"])
+  })
+
   it("uses the model of the last turn and creates the repository when nothing wrote memory yet", async () => {
     // given: memory 도구로 쓴 적이 없고, 세션에 `model`이 없다
     const { host, registered, call, repo } = await fixture({ seedRepo: false, sessionModel: false })

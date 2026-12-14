@@ -173,12 +173,13 @@ export async function registerFactsExtractor(
     }
   }
 
+  const persona = loadFactsPersona()
   await ctx.agent.transform((editor) => {
     editor.update(FACTS_AGENT, (item) => {
       item.description = "Extracts durable facts and working agreements from a finished conversation for memory."
       item.mode = "subagent"
       item.hidden = true
-      item.system = loadFactsPersona()
+      item.system = persona
       item.permissions = [
         { action: "*", resource: "*", effect: "deny" },
         ...FACTS_TOOLS.map((action) => ({ action, resource: "*", effect: "allow" as const })),
@@ -215,9 +216,13 @@ export async function registerFactsExtractor(
     event.effect = "deny"
     event.message = event.agent === FACTS_AGENT ? `The ${FACTS_AGENT} agent can only record facts and agreements.` : `${event.action} is only for memory facts extraction.`
   })
-  await ctx.session.hook("context", (event: Pick<SessionContext, "sessionID" | "tools">) => {
-    if (runs.has(event.sessionID)) return
-    for (const name of FACTS_TOOLS) delete event.tools[name]
+  await ctx.session.hook("context", (event: Pick<SessionContext, "sessionID" | "tools" | "system">) => {
+    const extraction = runs.has(event.sessionID)
+    for (const name of Object.keys(event.tools))
+      if ((FACTS_TOOLS as readonly string[]).includes(name) !== extraction) delete event.tools[name]
+    // senpi의 facts 자식은 persona와 두 record 도구만 받는다. opencode가 모든 세션에 넣는 system 부분(모델 이름, Code Mode 도구 목록 등)과
+    // 다른 도구는 추출 요청에서 뺀다. 뺀 도구는 opencode가 실행하지 않는다.
+    if (extraction) event.system.splice(0, event.system.length, ...event.system.filter((part) => part.type === "text" && part.text === persona))
   })
   await ctx.session.hook("experimental.idle", safeHook(deps.warn, async (event: Pick<SessionIdle, "sessionID">) => {
     const found = await conversation(event.sessionID)
