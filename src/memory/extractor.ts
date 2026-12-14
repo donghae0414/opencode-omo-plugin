@@ -11,6 +11,7 @@
 import type { Plugin } from "@opencode/plugin"
 import type { SessionCompaction, SessionContext, SessionIdle } from "@opencode/plugin/promise/session"
 import { Error as ToolError } from "@opencode/plugin/promise/tool"
+import { safeHook } from "../hooks.ts"
 import type { CategorySettings, MemorySettings } from "../options.ts"
 import { loadFactsPersona } from "./core/facts/assets/assets"
 import { FACTS_AGREEMENT_TOOL_NAME } from "./facts/facts-agreement-tool"
@@ -215,26 +216,20 @@ export async function registerFactsExtractor(
     if (runs.has(event.sessionID)) return
     for (const name of FACTS_TOOLS) delete event.tools[name]
   })
-  await ctx.session.hook("experimental.idle", async (event: Pick<SessionIdle, "sessionID">) => {
-    const found = await conversation(event.sessionID).catch((error: unknown) => {
-      deps.warn(error)
-      return undefined
-    })
+  await ctx.session.hook("experimental.idle", safeHook(deps.warn, async (event: Pick<SessionIdle, "sessionID">) => {
+    const found = await conversation(event.sessionID)
     await found?.wiring.onSettled(event.sessionID, found.entries)
     await found?.remember()
-  })
-  await ctx.session.hook("compaction", async (event: Pick<SessionCompaction, "sessionID">) => {
-    const found = await conversation(event.sessionID).catch((error: unknown) => {
-      deps.warn(error)
-      return undefined
-    })
+  }))
+  await ctx.session.hook("compaction", safeHook(deps.warn, async (event: Pick<SessionCompaction, "sessionID">) => {
+    const found = await conversation(event.sessionID)
     await found?.wiring.enqueueSettled(event.sessionID, found.entries)
     await found?.remember()
-  })
+  }))
   return {
     isExtraction: (sessionID: string) => runs.has(sessionID),
     forget: (sessionID: string) => ctx.storage.remove(leadKey(sessionID)),
-    /** 끝나지 않은 추출과 복구가 모두 끝날 때까지 기다린다. */
+    /** 테스트만 쓴다. 끝나지 않은 추출과 복구가 모두 끝날 때까지 기다린다. 추출을 멈추지 않는 점이 `stop()`과 다르다. */
     async settled() {
       while (inFlight.size > 0) await Promise.allSettled([...inFlight])
     },
