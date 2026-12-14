@@ -389,6 +389,7 @@ senpi's recall, reflection, dream, desktop sync, people records and their comman
 - Subagents get the `todo` tool and its prompt section too.
 - `disabled_tools` removes tools registered before this plugin's own transform runs: opencode's built-in tools and this plugin's. Tools added later (such as MCP tools) are not removed, and the explore prompt is only rewritten for `lsp_*` names and `ast_grep_search`.
 - Post-edit diagnostics and the comment checker only follow opencode's `write`, `edit` and `patch` tools; files changed by a shell command are not checked.
+- Keep opencode's experimental `machines` flag off when you use the memory guard. With the flag on, the `cd` tool changes the session's working directory and file tools accept `local:` paths, so the guard can check a different path than the one the tool opens.
 
 ## Development
 
