@@ -47,6 +47,13 @@ export async function e40(host: QaHost) {
   check(read.includes(`cross-identity memory access denied: read to ${foreignFile} belongs to another memory identity`), "the foreign read was not denied with the omo text")
   check(!read.includes(FOREIGN_TEXT), "the foreign file text reached the session")
 
+  // then: `~/`로 쓴 같은 파일 읽기도 막힌다. opencode 파일 도구는 `~/`를 서버 home으로 푼다(QA 서버의 HOME은 실행 루트이다).
+  const homeForeign = `~/${relative(host.env.home, foreignFile)}`
+  await host.prompt(session, once(`Call the read tool exactly once with path "${homeForeign}".`))
+  const homeRead = await toolText(host, session, "readForeignHome")
+  check(homeRead.includes(`cross-identity memory access denied: read to ${homeForeign} belongs to another memory identity`), "the ~/ foreign read was not denied with the omo text")
+  check(!homeRead.includes(FOREIGN_TEXT), "the ~/ foreign read leaked the foreign file text")
+
   // then: 다른 identity 파일 쓰기는 막히고 파일이 생기지 않는다. QA 모델은 patch 형식 모델이라 opencode가 `edit`·`write`를 숨기고
   // `patch`만 준다(opencode `core/src/tool/model-policy.ts`). 그래서 쓰기는 `patch`의 `*** Add File:` 지시문이다.
   const patchText = `*** Begin Patch\n*** Add File: ${planted}\n+planted\n*** End Patch`

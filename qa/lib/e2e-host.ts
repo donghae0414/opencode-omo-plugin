@@ -247,7 +247,7 @@ export type ProbedMessage = {
 }
 export type ProbedToolEvent = {
   readonly hook: "before" | "after"; readonly tool: string; readonly id: string; readonly codemode: boolean; readonly info: boolean
-  readonly input?: unknown; readonly status?: string; readonly content?: unknown; readonly error?: string
+  readonly input?: unknown; readonly status?: string; readonly content?: unknown; readonly output?: unknown; readonly error?: string
 }
 export type ProbedSystemPart = { readonly type: string; readonly head: string; readonly tail: string; readonly length: number }
 export type ProbedRequest = {

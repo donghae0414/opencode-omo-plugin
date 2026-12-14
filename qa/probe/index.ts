@@ -86,7 +86,11 @@ export default Plugin.define({
       recordTool(event.sessionID, {
         hook: "after", tool: event.tool, id: event.id, codemode: event.codemode, info: event.info !== undefined, status: event.status,
         ...(event.status === "completed"
-          ? { content: typeof event.result.content === "string" ? event.result.content.slice(-2000) : event.result.content?.map((part) => (part.type === "text" ? { type: "text", text: part.text.slice(-2000) } : { type: part.type })) }
+          ? {
+              content: typeof event.result.content === "string" ? event.result.content.slice(-2000) : event.result.content?.map((part) => (part.type === "text" ? { type: "text", text: part.text.slice(-2000) } : { type: part.type })),
+              // Code Mode 스크립트가 받는 값이다(영수증 알림 확인).
+              ...(event.result.output === undefined ? {} : { output: event.result.output }),
+            }
           : { error: event.error.message }),
       })
     })
