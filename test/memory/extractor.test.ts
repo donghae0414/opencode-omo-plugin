@@ -32,7 +32,7 @@ const conversation = [
 ]
 const luna = { id: "gpt-6-luna", modelID: "gpt-6-luna", providerID: "openai", enabled: true, limit: { context: 400000, output: 128000 } }
 
-async function fixture() {
+async function fixture({ seedRepo = true, sessionModel = true } = {}) {
   const host = createFakeServerContext({ directory: work })
   const memory = readSettings({ memory: { facts: { debounce_settles: 1 } } }, () => {}).memory
   const warnings: unknown[] = []
@@ -46,8 +46,9 @@ async function fixture() {
   const call = (name: string, sessionID: string, input: Record<string, unknown>) =>
     tool(name).execute(input as never, { sessionID, messageID: `msg-${sessionID}`, id: "call-1", signal: new AbortController().signal } as never)
   // 첫 memory 쓰기가 repo를 만든다
-  await call("memory", "s1", { command: "create", reason: "seed", file_path: "system/build.md", description: "Build", file_text: "bun run build", source: "agent" })
-  host.setSession("s1", { id: "s1", model: { providerID: "openai", id: "gpt-6-luna" } } as unknown as SessionInfo)
+  if (seedRepo) await call("memory", "s1", { command: "create", reason: "seed", file_path: "system/build.md", description: "Build", file_text: "bun run build", source: "agent" })
+  // 설정의 기본 모델을 쓰는 실제 세션에는 `model`이 없다(QA E36 영수증의 세션 기록)
+  host.setSession("s1", { id: "s1", ...(sessionModel ? { model: { providerID: "openai", id: "gpt-6-luna" } } : {}) } as unknown as SessionInfo)
   host.setMessages("s1", conversation as never)
   host.setModels([luna] as never)
   const repo = (await registered.sessions.get("s1"))!.paths.repo
@@ -98,6 +99,27 @@ describe("facts extractor", () => {
     expect([outside.effect, inside.effect]).toEqual(["deny", "deny"])
     expect(stray).toBe("record_fact: the facts run is no longer active")
     expect(host.tools().filter((tool) => tool.name.startsWith("record_")).map((tool) => tool.options?.codemode)).toEqual([false, false])
+  })
+
+  it("uses the model of the last turn and creates the repository when nothing wrote memory yet", async () => {
+    // given: memory 도구로 쓴 적이 없고, 세션에 `model`이 없다
+    const { host, registered, call, repo } = await fixture({ seedRepo: false, sessionModel: false })
+    host.setWait(async ({ sessionID }) => {
+      await call("record_agreement", sessionID, {
+        action: "new", applies: "global", text: "Never put emojis in commit messages.", date: "2026-12-14",
+        source: { sessionId: "s1", messageId: "msg_u1" },
+      })
+      host.setSession(sessionID, { id: sessionID, parentID: "s1", outcome: "succeeded" } as unknown as SessionInfo)
+    })
+
+    // when
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts!.settled()
+
+    // then: 마지막 assistant 메시지의 모델로 돌고, 추출기가 시드와 함께 repo를 만들었다
+    expect(host.creates[0]?.model).toEqual({ providerID: "openai", id: "gpt-6-luna" })
+    expect(git(repo, "ls-files").split("\n")).toContain("system/persona.md")
+    expect(agreementItemsOf(readFileSync(join(repo, "system", "agreements.md"), "utf8")).map((item) => item.text)).toEqual(["Never put emojis in commit messages."])
   })
 
   it("does not extract from a subagent session", async () => {

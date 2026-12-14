@@ -8,7 +8,6 @@
 //   opencode는 압축하면 앞의 메시지를 읽기에서 빼므로, `compaction` 훅에서도 압축 전의 새 부분을 큐에 넣는다.
 // - senpi는 RPC task 자식에서 추출하지 않는다. 여기서는 부모가 있는 세션(서브에이전트 세션)에서 추출하지 않는다.
 // - 모델은 senpi처럼 `memory.facts.model`, 선언된 `categories.quick` 모델, 세션 모델 순서이고, 지금 쓸 수 있는 모델 목록에 있어야 한다.
-import { join } from "node:path"
 import type { Plugin } from "@opencode/plugin"
 import type { SessionCompaction, SessionContext, SessionIdle } from "@opencode/plugin/promise/session"
 import { Error as ToolError } from "@opencode/plugin/promise/tool"
@@ -107,8 +106,10 @@ export async function registerFactsExtractor(
     return { kind: "resolved", model: selector, contextWindow: found.limit.context, maxTokens: found.limit.output }
   }
 
+  // senpi는 세션의 현재 모델을 쓴다. opencode에서 설정의 기본 모델을 쓰는 세션은 `model`이 없다(실측). 그때는 마지막 턴이 쓴 모델이다.
   const sessionModel = async (sessionID: string) => {
     const model = (await ctx.session.get({ sessionID })).model
+      ?? (await ctx.session.context({ sessionID })).findLast((message) => message.type === "assistant")?.model
     return model === undefined ? undefined : `${model.providerID}/${model.id}`
   }
 
@@ -149,7 +150,7 @@ export async function registerFactsExtractor(
     if (runs.has(sessionID) || !deps.settings.facts.enabled) return undefined
     if ((await ctx.session.get({ sessionID })).parentID !== undefined) return undefined
     const session = await deps.sessions.get(sessionID)
-    if (session === undefined || !requireRepo(session)) return undefined
+    if (session === undefined) return undefined
     return { wiring: extractor(session, sessionID), entries: transcriptEntries(await ctx.session.context({ sessionID })) }
   }
 
@@ -227,6 +228,3 @@ export async function registerFactsExtractor(
   }
 }
 
-function requireRepo(session: MemorySession) {
-  return Bun.file(join(session.paths.repo, ".git", "HEAD")).size > 0
-}
