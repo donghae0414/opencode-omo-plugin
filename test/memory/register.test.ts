@@ -519,7 +519,7 @@ describe("memory wiring", () => {
 
   it("announces a newly needs-human agreement once, next to the prompt it was read on", async () => {
     // given: 원장에 needs-human 항목 하나가 커밋되어 있다
-    const { host, run, identity } = await fixture()
+    const { host, run, identity, notices } = await fixture()
     await run("s1", create)
     const { paths } = await identity("s1")
     seedLedger(paths.repo, [flagged])
@@ -545,5 +545,10 @@ describe("memory wiring", () => {
     expect(first.metadata).toEqual({ [MEMORY_NOTICE_MARK]: notice })
     expect(second.metadata).toBeUndefined()
     expect(request.messages.map((message) => message.content[0]!.text)).toEqual(["hi", notice, "ok", "hi"])
+    // 사람에게는 senpi agreement-notice.ts의 내용을 TUI 경고 알림으로 한 번 보인다(오너 결정 D3)
+    expect(notices).toEqual([{
+      sessionID: "s1",
+      message: '"Never push to main." was broken 3 times.\n/agreements ack 0123456789 resets it; /agreements drop 0123456789 removes it.\n0123456789 · learned by the agent',
+    }])
   })
 })

@@ -76,7 +76,7 @@ export async function registerMemory(
   const projection = createMemoryProjection({ sessions, session: ctx.session, storage: ctx.storage, settings, now, warn: options.warn })
   const reads = createMemoryReadVersionCapture(sessions, directory)
   const permission = createOwnRepoReadPermission(sessions, directory)
-  const notice = createMemoryNotice({ sessions, settings, log: options.log })
+  const notice = createMemoryNotice({ sessions, settings, log: options.log, notify: options.notify })
   const facts = await registerFactsExtractor(ctx, { sessions, settings, categories: options.categories ?? {}, warn: options.warn, log: options.log })
   // senpi의 facts 자식은 persona만 받는 bare 실행이다. 추출 세션에는 projection, notice, turn 수를 넣지 않는다.
   const user = <Event>(hook: (event: Event) => void | Promise<void>) => (event: Event & { readonly sessionID: string }) =>
