@@ -241,8 +241,8 @@ it("serializes an overlapping prompt and context so a stale notice write cannot 
       }
       return storage.set(key, value)
     } },
-    sessions: { ...sessions, serial(id, run) {
-      const queued = sessions.serial(id, run)
+    sessions: { ...sessions, pinSerial(id, run) {
+      const queued = sessions.pinSerial(id, run)
       // 두 훅이 같은 큐에 있을 때만 첫 쓰기를 먼저 재개한다.
       if (!compacted) promptQueued = true
       else if (promptQueued) release.resolve()
@@ -264,4 +264,33 @@ it("serializes an overlapping prompt and context so a stale notice write cannot 
   expect(announced).toContain("system/overlap.md")
   expect(await f.stored()).toMatchObject({ revision: head, noticedThrough: head, compactionId: "msg_compacted" })
   expect(await prompt(notice)).toBeUndefined()
+})
+
+it("does not hold a user message's pin advance behind an in-flight memory tool call", async () => {
+  // given: 같은 세션의 memory 도구 호출이 도구 queue에서 실행 중이다(src/memory/tool.ts와 같은 `serial`)
+  const f = await fixture()
+  const order: string[] = []
+  const release = Promise.withResolvers<void>()
+  const { sessions } = f.projectionDeps
+  const toolCall = sessions.serial(sessionID, async () => {
+    await release.promise
+    order.push("tool call")
+  })
+  const projection = createMemoryProjection({
+    ...f.projectionDeps,
+    // 회귀하면 pin 진행이 도구 queue에 줄을 선다. 그때 도구 호출을 끝내서 교착 대신 순서로 실패하게 한다.
+    sessions: { ...sessions, serial(id, run) {
+      release.resolve()
+      return sessions.serial(id, run)
+    } },
+  })
+
+  // when: 사용자 메시지의 `prompt` 훅이 pin을 진행한 뒤에 도구 호출을 끝낸다
+  await projection.advance(sessionID).then(() => { order.push("prompt advance") })
+  release.resolve()
+  await toolCall
+
+  // then: pin 진행은 도구 호출을 기다리지 않고 먼저 끝난다
+  expect(order).toEqual(["prompt advance", "tool call"])
+  expect(await f.stored()).toMatchObject({ revision: f.initial })
 })
