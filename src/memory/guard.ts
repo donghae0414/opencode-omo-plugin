@@ -322,22 +322,25 @@ function extractTargetPaths(input: Record<string, unknown>, patchTool: boolean):
   return paths
 }
 
-// opencode patch 파서(util/src/patch.ts)는 줄마다 `trim()`한 뒤 Add·Update·Delete 헤더를 찾는다. 그래서 줄 앞의 공백과 탭을
-// 허용한다(omo 원본은 줄 맨 앞만 본다. senpi 정책이 실제 쓰기 경로로 한 번 더 막기 때문이다). `*** Move to:`는 opencode가
-// `trimEnd()`만 하므로 줄 맨 앞에서만 찾는다.
+const PATCH_FILE_HEADERS = ["*** Add File: ", "*** Update File: ", "*** Delete File: "] as const
+const PATCH_MOVE_HEADER = "*** Move to: "
+
+// opencode patch 파서(util/src/patch.ts `parse`)와 같은 줄 모델로 헤더를 읽는다. `\n`으로만 줄을 나누고 줄 끝의 `\r` 하나만
+// 지운다. Add·Update·Delete 헤더는 줄을 `trim()`한 뒤 찾고, `*** Move to:`는 `trimEnd()`한 뒤 찾는다. 경로는 접두사 뒤를
+// `trim()`한 값이다. 정규식의 `m` 플래그는 `\r`, U+2028, U+2029에서도 줄을 끝내므로 경로의 앞부분만 읽게 된다. 파서가 헤더로
+// 보지 않는 줄(예: Update 뒤가 아닌 Move)에서 경로를 더 읽는 것은 막는 쪽이므로 해가 없다. omo 원본은 줄 맨 앞의 헤더만
+// 정규식으로 본다. senpi 정책이 실제 쓰기 경로로 한 번 더 막기 때문이다. opencode에는 그 정책이 없다.
 function extractPatchDirectivePaths(patch: string): string[] {
   const paths: string[] = []
-  const directive = /^[^\S\n]*\*\*\* (?:Add|Update|Delete) File:\s*(.+?)\s*$/gm
-  const move = /^\*\*\* Move to:\s*(.+?)\s*$/gm
-  for (const expression of [directive, move]) {
-    let match = expression.exec(patch)
-    while (match !== null) {
-      const path = match[1]
-      if (path !== undefined && path.length > 0) paths.push(path)
-      match = expression.exec(patch)
-    }
+  for (const raw of patch.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw
+    const header = line.trim()
+    const prefix = PATCH_FILE_HEADERS.find((candidate) => header.startsWith(candidate))
+    if (prefix !== undefined) paths.push(header.slice(prefix.length).trim())
+    const move = line.trimEnd()
+    if (move.startsWith(PATCH_MOVE_HEADER)) paths.push(move.slice(PATCH_MOVE_HEADER.length).trim())
   }
-  return paths
+  return paths.filter((path) => path.length > 0)
 }
 
 /**

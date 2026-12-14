@@ -86,6 +86,31 @@ describe("memory guard before a tool runs", () => {
     )
   })
 
+  // opencode patch 파서는 `\n`으로만 줄을 나누고 줄 끝의 `\r` 하나만 지운다. 그래서 경로 중간의 `\r`, U+2028, U+2029는 경로의
+  // 일부이고, `/tmp\r/..`는 lexical resolve에서 없어진다.
+  it("reads patch header paths with the opencode parser's line model, so \\r, U+2028, and U+2029 inside a path stay in it", async () => {
+    foreignFile()
+    const foreign = join(memoryRoot, "agents", "qa-foreign-00000000", "repo", "system", "planted.md")
+    const own = join(memoryRoot, "agents", IDENTITY, "repo", "system", "note.md")
+    const relativeForeign = `x\r/../../memory/agents/qa-foreign-00000000/repo/system/planted.md`
+    const patches = [
+      { patch: `*** Add File: ${foreign}\n+planted`, path: foreign },
+      ...["\r", "\u2028", "\u2029"].map((mark) => ({ patch: `*** Add File: /tmp${mark}/..${foreign}\n+planted`, path: `/tmp${mark}/..${foreign}` })),
+      { patch: `*** Add File: ${relativeForeign}\n+planted`, path: relativeForeign },
+      { patch: `*** Update File: ${join(work, "a.md")}\n*** Move to: /tmp\r/..${foreign}\n@@\n-a\n+b`, path: `/tmp\r/..${foreign}` },
+    ]
+    for (const [index, { patch, path }] of patches.entries()) {
+      const patchText = `*** Begin Patch\n${patch}\n*** End Patch`
+      await expect(guardFor(session()).before(before("patch", { patchText }, { id: `call_${index}` }))).rejects.toThrow(
+        `cross-identity memory access denied: patch to ${path} belongs to another memory identity`,
+      )
+      await expect(guardFor(undefined).before(before("patch", { patchText }, { id: `call_${index}` }))).rejects.toThrow(
+        `cross-identity memory access denied: write ${foreign}`,
+      )
+    }
+    await guardFor(session()).before(before("patch", { patchText: `*** Begin Patch\n*** Add File: /tmp\r/..${own}\n+note\n*** End Patch` }))
+  })
+
   it("resolves a leading ~ like opencode file tools, so a home-relative read, patch, or ancestor grep is checked", async () => {
     foreignFile()
     const guard = guardFor(session())
