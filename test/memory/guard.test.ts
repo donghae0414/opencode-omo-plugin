@@ -87,7 +87,8 @@ describe("memory guard before a tool runs", () => {
   })
 
   // opencode patch 파서는 `\n`으로만 줄을 나누고 줄 끝의 `\r` 하나만 지운다. 그래서 경로 중간의 `\r`, U+2028, U+2029는 경로의
-  // 일부이고, `/tmp\r/..`는 lexical resolve에서 없어진다.
+  // 일부이고, `/tmp\r/..`는 lexical resolve에서 없어진다. 파서는 접두사 뒤의 경로를 `trim()`하므로 접두사 뒤의 공백, 탭, `\r`는
+  // 경로에 들어가지 않는다. guard가 이 `trim()`을 하지 않으면 경로를 작업 디렉터리 아래의 상대 경로로 보고 허용한다.
   it("reads patch header paths with the opencode parser's line model, so \\r, U+2028, and U+2029 inside a path stay in it", async () => {
     foreignFile()
     const foreign = join(memoryRoot, "agents", "qa-foreign-00000000", "repo", "system", "planted.md")
@@ -98,6 +99,8 @@ describe("memory guard before a tool runs", () => {
       ...["\r", "\u2028", "\u2029"].map((mark) => ({ patch: `*** Add File: /tmp${mark}/..${foreign}\n+planted`, path: `/tmp${mark}/..${foreign}` })),
       { patch: `*** Add File: ${relativeForeign}\n+planted`, path: relativeForeign },
       { patch: `*** Update File: ${join(work, "a.md")}\n*** Move to: /tmp\r/..${foreign}\n@@\n-a\n+b`, path: `/tmp\r/..${foreign}` },
+      ...["   ", "\t", "\r"].map((space) => ({ patch: `*** Add File: ${space}${foreign}\n+planted`, path: foreign })),
+      { patch: `*** Update File: ${join(work, "a.md")}\n*** Move to:  ${foreign}\n@@\n-a\n+b`, path: foreign },
     ]
     for (const [index, { patch, path }] of patches.entries()) {
       const patchText = `*** Begin Patch\n${patch}\n*** End Patch`
