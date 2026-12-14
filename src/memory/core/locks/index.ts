@@ -5,6 +5,7 @@ export {
   memoryMaintenanceLockPath,
   memoryWriterLockPath,
   noticeLockPath,
+  receiptsLockPath,
   runFinalizationLockPath,
 } from "./domains"
 export type { LockDomain } from "./domains"
