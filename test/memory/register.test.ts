@@ -8,6 +8,8 @@ import { readSettings } from "../../src/options.ts"
 import { memoryHookChecker } from "../../src/memory/engine.ts"
 import { registerMemory } from "../../src/memory/register.ts"
 import { MEMORY_PROMPT_SNIPPET } from "../../src/memory/tool.ts"
+import { MEMORY_NOTICE_MARK } from "../../src/memory/notice.ts"
+import { renderAgreementsFile } from "../../src/memory/core/agreements/ledger-file"
 
 // 기대값 출처: senpi가 만든 실제 memory repo에서 관찰한 `git config --local --list`와 `git log` 출력이다.
 let root = ""
@@ -454,5 +456,41 @@ describe("memory wiring", () => {
     expect(order).toEqual(["read 1", "call 1 done", "read 2"])
     expect(results.every((result) => String((result as { content: string }).content).startsWith("Memory create committed locally"))).toBe(true)
     expect(git(paths.repo, "log", "--format=%s").trim().split("\n")).toHaveLength(3)
+  })
+
+  it("announces a newly needs-human agreement once, next to the prompt it was read on", async () => {
+    // given: 원장에 needs-human 항목 하나가 커밋되어 있다
+    const { host, run, identity } = await fixture()
+    await run("s1", create)
+    const { paths } = await identity("s1")
+    const ledger = renderAgreementsFile(undefined, [
+      { id: "0123456789", scope: "global", by: "agent", text: "Never push to main.", n: 3, since: "2026-12-01", last: "2026-12-14", status: "needs-human" },
+    ])
+    mkdirSync(join(paths.repo, "system"), { recursive: true })
+    writeFileSync(join(paths.repo, "system/agreements.md"), ledger)
+    git(paths.repo, "add", "system/agreements.md")
+    git(paths.repo, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "ledger")
+    const prompt = (messageID: string) => ({ sessionID: "s1", messageID, prompt: { text: "hi" }, metadata: undefined as Record<string, unknown> | undefined })
+
+    // when: 두 번의 사용자 프롬프트와, 표시된 메시지를 담은 요청
+    const first = prompt("m1")
+    await host.fire("prompt", first as never)
+    const second = prompt("m2")
+    await host.fire("prompt", second as never)
+    const request = {
+      sessionID: "s1", system: [], tools: {},
+      messages: [
+        { role: "user", content: [{ type: "text", text: "hi" }], metadata: first.metadata },
+        { role: "assistant", content: [{ type: "text", text: "ok" }] },
+        { role: "user", content: [{ type: "text", text: "hi" }], metadata: second.metadata },
+      ],
+    }
+    await host.fire("context", request as never)
+
+    // then: senpi prompt-notice.ts의 줄 하나가 첫 프롬프트 바로 뒤에만 있다
+    const notice = '<memory_notice>\n- Agreement NEEDS-HUMAN (broken x3): "Never push to main." Do not break it again this session; if the task needs it, stop and ask your person.\n</memory_notice>'
+    expect(first.metadata).toEqual({ [MEMORY_NOTICE_MARK]: notice })
+    expect(second.metadata).toBeUndefined()
+    expect(request.messages.map((message) => message.content[0]!.text)).toEqual(["hi", notice, "ok", "hi"])
   })
 })

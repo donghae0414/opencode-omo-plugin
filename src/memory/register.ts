@@ -11,6 +11,7 @@ import { memoryHookChecker } from "./engine.ts"
 import { createOwnRepoReadPermission } from "./permission.ts"
 import { createMemoryProjection } from "./projection.ts"
 import { createMemoryReadVersionCapture } from "./read-versions.ts"
+import { createMemoryNotice } from "./notice.ts"
 import { createMemorySessions, type MemorySessions } from "./sessions.ts"
 import { registerMemoryTool } from "./tool.ts"
 
@@ -65,9 +66,13 @@ export async function registerMemory(
   const projection = createMemoryProjection({ sessions, session: ctx.session, storage: ctx.storage, settings, now, warn: options.warn })
   const reads = createMemoryReadVersionCapture(sessions, directory)
   const permission = createOwnRepoReadPermission(sessions, directory)
+  const notice = createMemoryNotice({ sessions, settings, log: options.log })
 
   await registerMemoryTool(ctx.tool, { sessions, ...tool })
   await ctx.session.hook("context", safeHook(options.warn, projection.context))
+  await ctx.session.hook("context", safeHook(options.warn, notice.context))
+  // senpi `prompt.ts`처럼 notice 입력의 실패는 경고만 남기고 notice 없이 보낸다.
+  await ctx.session.hook("prompt", safeHook(options.warn, notice.prompt))
   // Omo-Turn 트레일러의 user turn 수이다. automation과 goal이 보낸 프롬프트는 사용자 입력이 아니다(senpi는 extension 입력을 세지 않는다).
   // opencode에는 입력을 받아들인 뒤의 세션 훅이 없다. `prompt` 훅은 첨부와 스킬을 풀기 전에 실행되므로, 그 단계에서 실패한
   // 입력도 센다(senpi는 받아들인 입력만 센다).
