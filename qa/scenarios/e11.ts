@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { REMOTE_RESEARCH } from "../../src/agents/remote-research.ts"
 import { EXPLORE_DESCRIPTION, buildExplorePrompt } from "../../src/explore/prompt.ts"
 import { LSP_TOOL_NAMES } from "../../src/lsp/tools.ts"
 import { check, isRecord, tools } from "../lib/e2e-host.ts"
@@ -21,7 +22,8 @@ export async function e11(host: QaHost) {
   await host.plugin()
   await host.events()
   const explore = await host.agent("explore", "explore")
-  check(explore.system === buildExplorePrompt(new Set([...LSP_TOOL_NAMES, "ast_grep_search"])),
+  // QA 설정은 disabled_tools를 쓰지 않는다. 그래서 explore는 기본 도구 세트(lsp_*, ast_grep_search, remote_research)를 받는다.
+  check(explore.system === buildExplorePrompt(new Set([...LSP_TOOL_NAMES, "ast_grep_search", REMOTE_RESEARCH])),
     "explore agent does not carry the senpi prompt")
   check(explore.description === EXPLORE_DESCRIPTION, "explore agent does not carry the senpi description")
 
