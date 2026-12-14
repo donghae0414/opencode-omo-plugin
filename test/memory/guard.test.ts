@@ -67,6 +67,24 @@ describe("memory guard before a tool runs", () => {
     )
   })
 
+  it("reads indented patch headers like the opencode patch parser, which trims each header line", async () => {
+    foreignFile()
+    const guard = guardFor(session())
+    const foreign = (name: string) => join(memoryRoot, "agents", "qa-foreign-00000000", "repo", "system", name)
+    const headers = [`  *** Add File: ${foreign("planted.md")}\n+planted`, `\t*** Update File: ${foreign("secret.md")}\n@@\n-secret\n+changed`, ` *** Delete File: ${foreign("secret.md")}`]
+    for (const [index, header] of headers.entries()) {
+      const target = header.slice(header.indexOf(": ") + 2).split("\n")[0]
+      await expect(guard.before(before("patch", { patchText: `*** Begin Patch\n${header}\n*** End Patch` }, { id: `call_${index}` }))).rejects.toThrow(
+        `cross-identity memory access denied: patch to ${target} belongs to another memory identity`,
+      )
+    }
+    const own = join(memoryRoot, "agents", IDENTITY, "repo", "system", "note.md")
+    await guard.before(before("patch", { patchText: `*** Begin Patch\n  *** Add File: ${own}\n+note\n*** End Patch` }))
+    await expect(guardFor(undefined).before(before("patch", { patchText: `*** Begin Patch\n\t*** Add File: ${foreign("planted.md")}\n+planted\n*** End Patch` }))).rejects.toThrow(
+      `cross-identity memory access denied: write ${foreign("planted.md")}`,
+    )
+  })
+
   it("resolves a leading ~ like opencode file tools, so a home-relative read, patch, or ancestor grep is checked", async () => {
     foreignFile()
     const guard = guardFor(session())

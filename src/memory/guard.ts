@@ -307,9 +307,12 @@ function extractTargetPaths(input: Record<string, unknown>, patchTool: boolean):
   return paths
 }
 
+// opencode patch 파서(util/src/patch.ts)는 줄마다 `trim()`한 뒤 Add·Update·Delete 헤더를 찾는다. 그래서 줄 앞의 공백과 탭을
+// 허용한다(omo 원본은 줄 맨 앞만 본다. senpi 정책이 실제 쓰기 경로로 한 번 더 막기 때문이다). `*** Move to:`는 opencode가
+// `trimEnd()`만 하므로 줄 맨 앞에서만 찾는다.
 function extractPatchDirectivePaths(patch: string): string[] {
   const paths: string[] = []
-  const directive = /^\*\*\* (?:Add|Update|Delete) File:\s*(.+?)\s*$/gm
+  const directive = /^[^\S\n]*\*\*\* (?:Add|Update|Delete) File:\s*(.+?)\s*$/gm
   const move = /^\*\*\* Move to:\s*(.+?)\s*$/gm
   for (const expression of [directive, move]) {
     let match = expression.exec(patch)
