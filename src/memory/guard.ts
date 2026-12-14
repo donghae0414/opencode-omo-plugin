@@ -74,8 +74,11 @@ export function createMemoryGuard(input: {
   readonly log: (message: string) => void
   /** 테스트만 넘긴다. 기본값은 opencode `Global.Path.home`과 같은 home이다. */
   readonly home?: string
+  /** 테스트만 넘긴다. win32 경로 표기(`~\`, 쉘 드라이브 표기, 장치 표기)를 바꿀지 정한다. 기본값은 `process.platform`이다. */
+  readonly platform?: NodeJS.Platform
 }) {
   const home = input.home ?? toolHome()
+  const platform = input.platform ?? process.platform
   const warnedShellSessions = new Set<string>()
   // 세션마다, `execute.before`에서 허용했고 결과가 아직 오지 않은 조상 열거이다.
   const pendingAncestorChecks = new Map<string, Map<string, PendingAncestorCheck>>()
@@ -171,9 +174,9 @@ export function createMemoryGuard(input: {
   // omo #11354와 같은 가정이다: 정규화한 이름이 operation과 같거나 apply_patch일 때만 cwd에서 푼 대상을 연다고 본다.
   // win32 장치 네임스페이스 표기는 먼저 보통 표기로 바꾼다. 도구는 같은 파일을 열지만 사전식 비교는 다른 경로로 본다.
   function targetPath(toolName: string, operation: string, rawPath: string): string {
-    const path = win32DevicePath(rawPath)
+    const path = win32DevicePath(rawPath, platform)
     const name = normalizeToolName(toolName)
-    if (name === operation || name === "apply_patch") return resolveToolPath(input.directory, path, home)
+    if (name === operation || name === "apply_patch") return resolveToolPath(input.directory, path, home, platform)
     return isAbsolute(path) ? path : `${input.directory}/${path}`
   }
 

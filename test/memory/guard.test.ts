@@ -161,6 +161,20 @@ describe("memory guard before a tool runs", () => {
     expect(win32DevicePath("\\\\?\\C:\\x", "linux")).toBe("\\\\?\\C:\\x")
   })
 
+  // guard의 판정 경로(`targetPath` → `classifyTarget`)가 장치 표기를 바꾸는지 확인한다. Linux의 `node:path`는 `C:/…`를 상대
+  // 경로로 보고 작업 디렉터리에서 푼다. 그래서 memory 루트를 `<work>/C:/memory`에 두면 바꾼 `C:/memory/…`가 그 루트로 풀린다.
+  it("normalizes win32 device namespace targets inside the guard decision when the platform is win32", async () => {
+    memoryRoot = join(work, "C:", "memory")
+    foreignFile()
+    const guard = createMemoryGuard({ sessions: { get: async () => session() }, directory: work, memoryRoot, home: root, log: () => {}, platform: "win32" })
+    for (const raw of ["\\\\?\\C:/memory/agents/qa-foreign-00000000/repo/system/secret.md", "\\\\.\\C:/memory/agents/qa-foreign-00000000/repo/system/secret.md"]) {
+      await expect(guard.before(before("read", { path: raw }))).rejects.toThrow(
+        `cross-identity memory access denied: read to ${raw} belongs to another memory identity`,
+      )
+    }
+    await guard.before(before("read", { path: `\\\\?\\C:/memory/agents/${IDENTITY}/repo/system/persona.md` }))
+  })
+
   it("does not bind a memory session for a tool that touches no files", async () => {
     let binds = 0
     const guard = guardFor(session(), [], async () => {
