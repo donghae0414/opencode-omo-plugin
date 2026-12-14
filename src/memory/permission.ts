@@ -12,7 +12,8 @@
 //   곳으로 풀리면 허용하지 않는다.
 // - 대상의 정규 경로가 고정한 루트 안이어야 한다. 대상이 없으면 존재하는 가장 가까운 부모를 풀고 나머지 이름을 붙인다. 끊긴
 //   링크와 `.`/`..` 나머지는 거부한다. 경로를 풀 수 없으면 문자열 기준으로 허용하지 않는다.
-// - 첫 구성 요소가 `.git`이면 허용하지 않는다. win32는 대소문자를 구분하지 않는 볼륨이므로 소문자로 바꾸어 비교한다.
+// - 첫 구성 요소가 `.git`이면 허용하지 않는다. senpi처럼 모든 플랫폼에서 소문자로 바꾸어 비교한다. 대소문자를 구분하지 않는
+//   볼륨(win32, macOS 기본 APFS, Linux casefold)에서는 `.GIT`도 실제 git 메타데이터이다. 루트 비교는 win32에서만 소문자로 한다.
 // `read`로 repo 안의 디렉터리를 읽으면(디렉터리 목록) 같은 규칙으로 허용한다. senpi는 자기 repo 읽기를 묻지 않기 때문이다.
 import { posix, win32 } from "node:path"
 import { lstatSync, realpathSync } from "./core/fs/resilient"
@@ -72,7 +73,7 @@ export function createOwnRepoReadPermission(sessions: MemorySessions, directory:
     const rel = paths.relative(windows ? root.toLowerCase() : root, windows ? canonical.toLowerCase() : canonical)
     if (rel === ".." || rel.startsWith(`..${paths.sep}`) || paths.isAbsolute(rel)) return undefined
     const first = rel.split(paths.sep)[0] ?? ""
-    if ((windows ? first.toLowerCase() : first) === ".git") return undefined
+    if (first.toLowerCase() === ".git") return undefined
     return rel
   }
 

@@ -404,7 +404,7 @@ describe("memory wiring", () => {
     expect([foreign, codemodeRead, twoExecutes, codemodeWrite]).toEqual(["ask", "allow", "ask", "ask"])
   })
 
-  it.skipIf(process.platform !== "win32")("refuses the git metadata in any letter case on Windows", async () => {
+  it("refuses the git metadata in any letter case on every platform, like senpi", async () => {
     // given
     const { host, run, identity } = await fixture()
     await run("s1", create)
