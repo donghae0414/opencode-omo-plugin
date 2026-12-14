@@ -50,6 +50,23 @@ function record(): ReflectionCompletionRecord {
 }
 
 describe("reflection completion flow", () => {
+  test("#given a six-day-old and an eight-day-old pending completion #when a live session drains them #then only the six-day-old one is delivered and both are consumed", async () => {
+    const root = realpathSync.native(await mkdtemp(join(tmpdir(), "reflection-completion-")))
+    roots.push(root)
+    const daysAgo = (days: number) => new Date(FIXED_NOW_MS - days * 24 * 60 * 60_000).toISOString()
+    await recordReflectionCompletion(root, { ...record(), runId: "run-six-days", finishedAt: daysAgo(6) })
+    await recordReflectionCompletion(root, { ...record(), runId: "run-eight-days", finishedAt: daysAgo(8) })
+    const api = new CapturedCompletionApi()
+
+    const consumed = await consumePendingReflectionCompletions(root, "agent-test", { sessionId: "new-session", api }, FIXED_NOW_MS)
+
+    expect(api.entries.map((entry) => (entry.data as { runId?: string }).runId)).toEqual(["run-six-days"])
+    expect(consumed.map((item) => [item.runId, item.delivery.status]).sort()).toEqual([
+      ["run-eight-days", "consumed"],
+      ["run-six-days", "consumed"],
+    ])
+  })
+
   test("#given a legacy completion without enrichment fields #when it renders #then backward compatibility is preserved", () => {
     const legacy = record()
     const api = new CapturedCompletionApi()
