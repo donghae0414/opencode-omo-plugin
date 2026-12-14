@@ -8,7 +8,12 @@ import { useMemoryHookMigration } from "./core/git/hook-migration"
 import { defaultMemoryRoot } from "./core/identity/layout"
 import { migrateMemoryHooks } from "./core/memfs/hooks"
 import { memoryHookChecker } from "./engine.ts"
+import { createMemoryGuard } from "./guard.ts"
 import { createOwnRepoReadPermission } from "./permission.ts"
+import { finalizeIdentityRun, isOneShotSession, type TransientWarn } from "./transient-identity.ts"
+import { sweepTransientMemoryRuns } from "./transient-sweep.ts"
+import { scheduleTransientSweepOnce } from "./transient-sweep-once.ts"
+import { Error as ToolError } from "@opencode/plugin/promise/tool"
 import { createMemoryProjection } from "./projection.ts"
 import { createMemoryReadVersionCapture } from "./read-versions.ts"
 import type { Notice } from "../goal/notice.ts"
@@ -50,7 +55,11 @@ export async function registerMemory(
   const now = options.now ?? Date.now
   const directory = ctx.location.directory
   const memoryRoot = options.memoryRoot ?? defaultMemoryRoot()
-  const sessions = createMemorySessions({ storage: ctx.storage, settings, directory, memoryRoot, now, log: options.log })
+  const sessions = createMemorySessions({
+    storage: ctx.storage, settings, directory, memoryRoot, now, log: options.log,
+    // omo `isOneShotSurface`처럼 알 수 없는 세션(세션 정보를 읽지 못함)은 대화형으로 보고 durable 경로를 쓴다.
+    oneShot: (sessionID) => ctx.session.get({ sessionID }).then(isOneShotSession, () => false),
+  })
   const commandDeps = (deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts">): MemoryCommandDeps => ({
     ...deps,
     settings,
@@ -73,7 +82,7 @@ export async function registerMemory(
     const projection = createMemoryProjection({ sessions: unbound, session: ctx.session, storage: ctx.storage, settings, now, warn: options.warn })
     await registerMemoryCommands(ctx.command, commandDeps({ sessions: unbound, bustPromptCache: projection.refresh }))
     await ctx.session.hook("context", safeHook(options.warn, projection.context))
-    return { sessions: unbound }
+    return { sessions: unbound, stop: async () => {} }
   }
   // senpi `wiring.ts`와 같다. 이 프로세스가 여는 모든 memory repo는 커밋 전에 옛 omo hook을 이 패키지의 checker로 바꾼다.
   // 없는 hook은 만들지 않고, omo가 설치하지 않은 hook은 그대로 둔다. 등록은 프로세스에 하나이고, 다시 불러도 같은 동작이다.
@@ -83,6 +92,19 @@ export async function registerMemory(
   const projection = createMemoryProjection({ sessions, session: ctx.session, storage: ctx.storage, settings, now, warn: options.warn })
   const reads = createMemoryReadVersionCapture(sessions, directory)
   const permission = createOwnRepoReadPermission(sessions, directory)
+  const guard = createMemoryGuard({ sessions, directory, memoryRoot, log: options.log })
+  const transientWarn: TransientWarn = (message, fields) =>
+    void options.warn(new Error(fields === undefined ? message : `${message} ${JSON.stringify(fields)}`))
+  // omo `index.ts`처럼 비정상 종료가 남긴 실행을 이 프로세스에서 memory 루트마다 하루 한 번, 등록 뒤에 정리한다. 느리거나 실패한 sweep은
+  // 바인딩을 늦추거나 막지 않는다.
+  const transientSweep = scheduleTransientSweepOnce({
+    memoryRoot,
+    now,
+    start: () => {
+      void sweepTransientMemoryRuns({ memoryRoot, warn: transientWarn }).catch((error: unknown) =>
+        transientWarn("omo-senpi memory transient sweep failed", { error: error instanceof Error ? error.message : String(error) }))
+    },
+  })
   const nudge = createMemoryNudge({
     settings: () => settings.nudge,
     userTurns: sessions.userTurns,
@@ -119,21 +141,41 @@ export async function registerMemory(
   }))
   // senpi `prompt.ts`처럼 notice 입력의 실패는 경고만 남기고 notice 없이 보낸다.
   await own.session.hook("prompt", safeHook(options.warn, notice.prompt))
+  // guard는 safeHook으로 감싸지 않는다. 차단은 훅에서 던진 도구 오류로만 할 수 있다(loop-guard와 같음). 다른 오류는 경고만 남긴다.
+  await own.tool.hook("execute.before", async (event) => {
+    try {
+      await guard.before(event)
+    } catch (error) {
+      if (error instanceof ToolError) throw error
+      await Promise.resolve(options.warn(error)).catch(() => undefined)
+    }
+  })
   await own.tool.hook("execute.before", safeHook(options.warn, async (event) => {
     permission.before(event)
     await reads.before(event)
   }))
   await own.tool.hook("execute.after", safeHook(options.warn, async (event) => {
     permission.after(event)
+    guard.after(event)
     await reads.after(event)
   }))
   await ctx.permission.hook("evaluate", safeHook(options.warn, permission.evaluate))
   const events = ctx.event.subscribe({ types: ["session.deleted"] })
   const forget = safeHook(options.warn, async (sessionID: string) => {
+    const run = sessions.peek(sessionID)?.run
     permission.forget(sessionID)
+    guard.forget(sessionID)
     nudge.forget(sessionID)
     await Promise.all([sessions.forget(sessionID), projection.forget(sessionID), facts.forget(sessionID)])
+    // omo `session_shutdown`처럼 세션을 놓은 뒤 transient 실행 루트를 정리한다. opencode 서브에이전트 세션에는 끝 이벤트가 없어서
+    // 세션을 지울 때와 플러그인을 끌 때(`stop`) 한다. 나머지는 sweep이 omo 규칙으로 정리한다.
+    if (run !== undefined) await finalizeIdentityRun({ run, warn: transientWarn })
   })
   void safeHook(options.warn, async () => { for await (const event of events) await forget(event.data.sessionID) })()
-  return { sessions, facts }
+  // 서버가 플러그인을 끌 때이다. facts drain 뒤에 부른다(omo는 drain 뒤에 실행을 정리함).
+  const stop = async () => {
+    transientSweep?.cancel()
+    await Promise.all(sessions.list().map((session) => finalizeIdentityRun({ run: session.run, warn: transientWarn })))
+  }
+  return { sessions, facts, stop }
 }

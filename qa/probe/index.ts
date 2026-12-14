@@ -18,6 +18,10 @@ export const toolProbeRpc = Rpc.define({
       input: { type: "object", required: ["sessionID"], properties: { sessionID: { type: "string" } } },
       output: { type: "object", required: ["requests"], properties: { requests: { type: "array", items: { type: "object" } } } },
     },
+    toolEvents: {
+      input: { type: "object", required: ["sessionID"], properties: { sessionID: { type: "string" } } },
+      output: { type: "object", required: ["events"], properties: { events: { type: "array", items: { type: "object" } } } },
+    },
     sessions: {
       input: { type: "object" },
       output: { type: "object", required: ["sessionIDs"], properties: { sessionIDs: { type: "array", items: { type: "string" } } } },
@@ -72,6 +76,24 @@ export default Plugin.define({
         event.message = "qa-tool-probe denies permission requests that would wait for a person"
       }
     })
+    // 도구 훅 입력을 그대로 남긴다(memory guard 테스트의 가짜 입력이 실제 모양을 따르는지 확인). 이 훅은 검사 대상 훅 뒤에 실행된다.
+    const toolEvents = new Map<string, unknown[]>()
+    const recordTool = (sessionID: string, entry: unknown) => toolEvents.set(sessionID, [...toolEvents.get(sessionID) ?? [], entry])
+    await ctx.tool.hook("execute.before", (event) => {
+      recordTool(event.sessionID, { hook: "before", tool: event.tool, id: event.id, codemode: event.codemode, info: event.info !== undefined, input: event.input })
+    })
+    await ctx.tool.hook("execute.after", (event) => {
+      recordTool(event.sessionID, {
+        hook: "after", tool: event.tool, id: event.id, codemode: event.codemode, info: event.info !== undefined, status: event.status,
+        ...(event.status === "completed"
+          ? {
+              content: typeof event.result.content === "string" ? event.result.content.slice(-2000) : event.result.content?.map((part) => (part.type === "text" ? { type: "text", text: part.text.slice(-2000) } : { type: part.type })),
+              // Code Mode 스크립트가 받는 값이다(영수증 알림 확인).
+              ...(event.result.output === undefined ? {} : { output: event.result.output }),
+            }
+          : { error: event.error.message }),
+      })
+    })
     await ctx.rpc.register(toolProbeRpc, {
       async tools() {
         return { names: (await ctx.tool.list()).map((tool) => tool.id) }
@@ -79,6 +101,10 @@ export default Plugin.define({
       async permissions(input) {
         const { sessionID } = input as { readonly sessionID: string }
         return { evaluations: evaluations.get(sessionID) ?? [] }
+      },
+      async toolEvents(input) {
+        const { sessionID } = input as { readonly sessionID: string }
+        return { events: toolEvents.get(sessionID) ?? [] }
       },
       async contexts(input) {
         const { sessionID } = input as { readonly sessionID: string }

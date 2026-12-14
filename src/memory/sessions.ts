@@ -8,12 +8,17 @@ import type { Plugin } from "@opencode/plugin"
 import type { MemoryIdentityPaths } from "./core/identity/layout"
 import { adoptSessionIdentity, createMemoryBinding, isMemorySessionBinding, resolveSettingsIdentity } from "./binding.ts"
 import type { MemorySettings } from "../options.ts"
+import { resolveIdentityRunPaths, type IdentityRunPaths } from "./transient-identity.ts"
 
 type Storage = Pick<Plugin.Context["storage"], "get" | "set" | "remove">
 
 export interface MemorySession {
   readonly identity: string
+  /** 이 실행이 쓰는 경로이다. 일회성 실행이면 transient 경로이다(omo `identityPaths`). */
   readonly paths: MemoryIdentityPaths
+  /** `<memory>/agents/<id>`이다. durable 실행이면 `paths.root`와 같다(omo `durableRoot`). */
+  readonly durableRoot: string
+  readonly run: IdentityRunPaths
   /** 이 세션이 읽은 memory 파일의 버전이다. 쓰기 전에 이 값과 디스크를 비교한다(stale-read). */
   readonly observedVersions: Map<string, string>
   readonly observedAliases: Map<string, string>
@@ -24,6 +29,8 @@ export interface MemorySessions {
   get(sessionID: string): Promise<MemorySession | undefined>
   /** 이미 바인딩한 세션만 준다. 저장소를 읽지 않는다. */
   peek(sessionID: string): MemorySession | undefined
+  /** 지금 바인딩된 모든 세션이다. 플러그인을 끌 때 transient 실행을 정리하는 데 쓴다. */
+  list(): readonly MemorySession[]
   /**
    * synthetic이 아닌 사용자 메시지마다 1 올린다. 같은 세션의 셈은 차례대로 하고(읽기와 쓰기가 섞이지 않음), 마지막으로 센 메시지 id를 다시
    * 받으면 세지 않는다. 도구 호출 queue(`serial`)와는 따로 둔다. 긴 memory 호출이 사용자 입력을 막지 않게 한다.
@@ -71,6 +78,8 @@ export function createMemorySessions(input: {
   readonly memoryRoot: string
   readonly now: () => number
   readonly log: (message: string) => void
+  /** 세션이 일회성 실행인지이다(omo `isOneShotSurface`). */
+  readonly oneShot: (sessionID: string) => Promise<boolean>
 }): MemorySessions {
   const bound = new Map<string, MemorySession>()
   const binding = new Map<string, Promise<MemorySession | undefined>>()
@@ -109,7 +118,11 @@ export function createMemorySessions(input: {
     const { identity } = adoption
     if (recorded?.identity !== identity.id)
       await input.storage.set(bindingKey(sessionID), { ...createMemoryBinding({ identity: identity.id, repoPath: identity.paths.repo, boundAt: input.now() }) })
-    const session: MemorySession = { identity: identity.id, paths: identity.paths, observedVersions: new Map(), observedAliases: new Map() }
+    // omo `session-binding.ts`처럼 바인딩 기록은 durable 경로로 만들고, 실행이 쓸 경로는 일회성 여부로 정한다.
+    const run = resolveIdentityRunPaths({ identity: identity.id, identityPaths: identity.paths, memoryRoot: input.memoryRoot, oneShot: await input.oneShot(sessionID) })
+    const session: MemorySession = {
+      identity: identity.id, paths: run.paths, durableRoot: run.durableRoot, run, observedVersions: new Map(), observedAliases: new Map(),
+    }
     bound.set(sessionID, session)
     return session
   }
@@ -126,6 +139,7 @@ export function createMemorySessions(input: {
       return pending
     },
     peek: (sessionID) => bound.get(sessionID),
+    list: () => [...bound.values()],
     countUserTurn(sessionID, messageID) {
       return chain(turnQueues, sessionID, async () => {
         const record = await readTurns(sessionID)

@@ -193,6 +193,18 @@ export class QaHost {
     return requests
   }
 
+  /** 프로브 플러그인이 본 도구 훅 입력(`execute.before`, `execute.after`)이다. */
+  async toolEvents({ sessionID }: Pick<Session, "sessionID">, label: string, directory = this.env.work) {
+    const result = await this.client.rpc.call({
+      rpcID: "qa-tool-probe", method: "toolEvents", location: { directory }, input: { sessionID },
+    }, this.options)
+    const value: unknown = result.output
+    check(isRecord(value) && Array.isArray(value.events), "invalid tool event probe response")
+    const events = value.events as ProbedToolEvent[]
+    this.observations[label] = events
+    return events
+  }
+
   async permissions({ sessionID }: Pick<Session, "sessionID">, label: string, directory = this.env.work) {
     const result = await this.client.rpc.call({
       rpcID: "qa-tool-probe", method: "permissions", location: { directory }, input: { sessionID },
@@ -232,6 +244,10 @@ export type ProbedMessage = {
   readonly tail: string
   readonly length: number
   readonly results: readonly { readonly name: string; readonly type: string; readonly blocks: readonly string[] }[]
+}
+export type ProbedToolEvent = {
+  readonly hook: "before" | "after"; readonly tool: string; readonly id: string; readonly codemode: boolean; readonly info: boolean
+  readonly input?: unknown; readonly status?: string; readonly content?: unknown; readonly output?: unknown; readonly error?: string
 }
 export type ProbedSystemPart = { readonly type: string; readonly head: string; readonly tail: string; readonly length: number }
 export type ProbedRequest = {

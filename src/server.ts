@@ -151,6 +151,7 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
   // 종료 때 senpi 종료 drain처럼 실행 중인 facts 추출을 멈추고 기다린 뒤 LSP를 끄다.
   const stop = async () => {
     await memory.facts?.stop()
+    await memory.stop()
     await stopLsp?.()
   }
   return { ...todo, store, stopLsp, stop, planGate }
