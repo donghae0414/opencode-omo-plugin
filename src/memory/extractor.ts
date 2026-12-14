@@ -50,6 +50,8 @@ export async function registerFactsExtractor(
     readonly categories: Readonly<Record<string, CategorySettings>>
     readonly warn: (error: unknown) => void
     readonly log: (message: string) => void
+    /** 테스트만 넘긴다. 기본값은 senpi의 facts 실행 기한이다. */
+    readonly deadlineMs?: number
   },
 ) {
   const runs = new Map<string, Run>()
@@ -131,6 +133,7 @@ export async function registerFactsExtractor(
       resolveModel: () => resolveModel(state.parent),
       launch: (input) => launch(state.parent, input),
       logger,
+      ...(deps.deadlineMs === undefined ? {} : { deadlineMs: deps.deadlineMs }),
     })
     state.wiring = createMemoryFactsWiring({
       identity: session.identity,

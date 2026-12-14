@@ -40,6 +40,8 @@ export async function registerMemory(
     /** 테스트만 넘긴다. 기본값은 `~/.opencode-omo/memory`이다. */
     readonly memoryRoot?: string
     readonly callTimeoutMs?: number
+    /** 테스트만 넘긴다. facts 추출 자식 세션의 실행 기한이다. */
+    readonly factsDeadlineMs?: number
   },
 ) {
   const now = options.now ?? Date.now
@@ -77,7 +79,9 @@ export async function registerMemory(
   const reads = createMemoryReadVersionCapture(sessions, directory)
   const permission = createOwnRepoReadPermission(sessions, directory)
   const notice = createMemoryNotice({ sessions, settings, log: options.log, notify: options.notify })
-  const facts = await registerFactsExtractor(ctx, { sessions, settings, categories: options.categories ?? {}, warn: options.warn, log: options.log })
+  const facts = await registerFactsExtractor(ctx, { sessions, settings, categories: options.categories ?? {}, warn: options.warn, log: options.log,
+    ...(options.factsDeadlineMs === undefined ? {} : { deadlineMs: options.factsDeadlineMs }),
+  })
   // senpi의 facts 자식은 persona만 받는 bare 실행이다. 추출 세션에는 projection, notice, turn 수를 넣지 않는다.
   const user = <Event>(hook: (event: Event) => void | Promise<void>) => (event: Event & { readonly sessionID: string }) =>
     facts.isExtraction(event.sessionID) ? undefined : hook(event)

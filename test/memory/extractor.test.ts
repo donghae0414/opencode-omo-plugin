@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createFakeServerContext, type SessionInfo } from "../helpers/fake-context.ts"
+import { createFakeServerContext, type FakeServerHarness, type SessionInfo } from "../helpers/fake-context.ts"
 import { readSettings } from "../../src/options.ts"
 import { agreementItemsOf } from "../../src/memory/core/agreements/ledger-file"
 import { FACTS_AGENT } from "../../src/memory/extractor.ts"
@@ -32,7 +32,7 @@ const conversation = [
 ]
 const luna = { id: "gpt-6-luna", modelID: "gpt-6-luna", providerID: "openai", enabled: true, limit: { context: 400000, output: 128000 } }
 
-async function fixture({ seedRepo = true, sessionModel = true } = {}) {
+async function fixture({ seedRepo = true, sessionModel = true, deadlineMs = undefined as number | undefined } = {}) {
   const host = createFakeServerContext({ directory: work })
   const memory = readSettings({ memory: { facts: { debounce_settles: 1 } } }, () => {}).memory
   const warnings: unknown[] = []
@@ -41,6 +41,7 @@ async function fixture({ seedRepo = true, sessionModel = true } = {}) {
     log: () => {},
     notify: async () => {},
     memoryRoot: join(root, "memory"),
+    ...(deadlineMs === undefined ? {} : { factsDeadlineMs: deadlineMs }),
   })
   const tool = (name: string) => host.tools().find((candidate) => candidate.name === name)!
   const call = (name: string, sessionID: string, input: Record<string, unknown>) =>
@@ -51,8 +52,37 @@ async function fixture({ seedRepo = true, sessionModel = true } = {}) {
   host.setSession("s1", { id: "s1", ...(sessionModel ? { model: { providerID: "openai", id: "gpt-6-luna" } } : {}) } as unknown as SessionInfo)
   host.setMessages("s1", conversation as never)
   host.setModels([luna] as never)
-  const repo = (await registered.sessions.get("s1"))!.paths.repo
-  return { host, registered, call, repo, warnings }
+  const paths = (await registered.sessions.get("s1"))!.paths
+  return { host, registered, call, repo: paths.repo, paths, warnings }
+}
+
+/**
+ * opencode `session.wait`는 실행이 idle이 될 때까지 기다린다(`packages/core/src/session/session.ts`의 `Session.wait`는
+ * `execution.awaitIdle`). `session.interrupt`는 실행을 멈추고 세션을 `interrupted` 결과로 idle로 만든다
+ * (`packages/core/src/session/message-updater.ts`). 그래서 여기서는 자식의 wait가 그 세션의 interrupt가 올 때 끝난다.
+ */
+function interruptOnly(host: FakeServerHarness, running?: () => void) {
+  const idle = new Map<string, PromiseWithResolvers<void>>()
+  const of = (sessionID: string) => idle.get(sessionID) ?? idle.set(sessionID, Promise.withResolvers()).get(sessionID)!
+  const interrupt = host.context.session.interrupt
+  Object.assign(host.context.session, {
+    interrupt: async (input: Parameters<typeof interrupt>[0]) => {
+      const result = await interrupt(input)
+      host.setSession(input.sessionID, { id: input.sessionID, parentID: "s1", outcome: "interrupted" } as unknown as SessionInfo)
+      of(input.sessionID).resolve()
+      return result
+    },
+  })
+  host.setWait(({ sessionID }) => {
+    running?.()
+    return of(sessionID).promise
+  })
+}
+
+const failureReasons = (paths: { readonly factsQueue: string }) => {
+  const path = join(paths.factsQueue, "failures.json")
+  if (!existsSync(path)) return []
+  return (JSON.parse(readFileSync(path, "utf8")) as { readonly entries: readonly { readonly lastReason: string }[] }).entries.map((entry) => entry.lastReason)
 }
 
 describe("facts extractor", () => {
@@ -154,6 +184,91 @@ describe("facts extractor", () => {
     expect(readFileSync(join(repo, "notes", "facts", "2026-12.md"), "utf8")).toContain('Commit messages carry no emojis. (source: user replied "네" to proposal ')
     expect(second).toMatchObject({ kind: "user", source_message_id: "msg_u2" })
     expect(host.store.has("facts-lead:s1")).toBe(false)
+  })
+
+  it("interrupts a child that passes the deadline, removes it, and records deadline_exceeded", async () => {
+    // given: 자식 세션이 interrupt 전에는 끝나지 않는다
+    const { host, registered, paths } = await fixture({ deadlineMs: 20 })
+    interruptOnly(host)
+
+    // when
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts!.settled()
+
+    // then
+    expect(host.interrupts).toEqual([{ sessionID: "ses_child1" }])
+    expect(host.removes).toEqual([{ sessionID: "ses_child1" }])
+    expect(failureReasons(paths)).toEqual(["deadline_exceeded"])
+  })
+
+  it("cancels a running child when the plugin stops, removes it, and abandons the run without a failure", async () => {
+    // given
+    const { host, registered, paths } = await fixture()
+    const running = Promise.withResolvers<void>()
+    interruptOnly(host, running.resolve)
+
+    // when: 자식이 도는 동안 플러그인이 멈춘다
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await running.promise
+    await registered.facts!.stop()
+
+    // then: 종료는 실패가 아니므로 같은 항목을 다음에 다시 돌릴 수 있다
+    expect(host.interrupts).toEqual([{ sessionID: "ses_child1" }])
+    expect(host.removes).toEqual([{ sessionID: "ses_child1" }])
+    expect(failureReasons(paths)).toEqual([])
+    const receipts = readFileSync(join(paths.runtime, "receipts.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { readonly kind: string; readonly event: string; readonly reason?: string })
+    expect(receipts.filter((receipt) => receipt.kind === "facts" && receipt.event !== "launched").map((receipt) => [receipt.event, receipt.reason])).toEqual([["abandoned", "session_shutdown"]])
+  })
+
+  it("records child_exit and removes the child when its run ends failed", async () => {
+    // given: 자식의 마지막 실행이 실패로 끝난다(opencode 세션 `outcome`의 `failed`)
+    const { host, registered, paths } = await fixture()
+    host.setWait(async ({ sessionID }) => {
+      host.setSession(sessionID, { id: sessionID, parentID: "s1", outcome: "failed" } as unknown as SessionInfo)
+    })
+
+    // when
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts!.settled()
+
+    // then
+    expect(host.removes).toEqual([{ sessionID: "ses_child1" }])
+    expect(failureReasons(paths)).toEqual(["child_exit"])
+  })
+
+  it("records child_exit when the child session cannot be created", async () => {
+    // given: opencode 플러그인의 `session.create`는 core `Session.create`의 오류로 거부된다(`packages/core/src/plugin/host.ts`)
+    const { host, registered, paths, warnings } = await fixture()
+    const refused = new Error("session create refused")
+    Object.assign(host.context.session, { create: async () => { throw refused } })
+
+    // when
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts!.settled()
+
+    // then: 지울 자식이 없다
+    expect(host.removes).toEqual([])
+    expect(warnings).toContain(refused)
+    expect(failureReasons(paths)).toEqual(["child_exit"])
+  })
+
+  it("skips without a child or a failure when the model is unavailable, and launches once it is available", async () => {
+    // given: 지금 쓸 수 있는 모델 목록에 세션 모델이 없다
+    const { host, registered, paths } = await fixture()
+    host.setModels([])
+
+    // when
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts!.settled()
+    const skipped = { creates: host.creates.length, failures: failureReasons(paths) }
+    host.setModels([luna] as never)
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts!.settled()
+
+    // then: 처음에는 자식도 실패 기록도 없고, claim을 돌려놓아서 다음 settle이 같은 항목을 돌린다
+    expect(skipped).toEqual({ creates: 0, failures: [] })
+    expect(host.creates).toHaveLength(1)
+    expect(host.removes).toEqual([{ sessionID: "ses_child1" }])
   })
 
   it("does not extract from a subagent session", async () => {
