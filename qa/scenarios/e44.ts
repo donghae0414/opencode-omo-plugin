@@ -22,6 +22,12 @@ export const E44_OPTIONS = {
   categories: { quick: { model: "openai/gpt-6-luna" } },
 }
 
+// 시드가 있는 repo는 memory 도구의 첫 쓰기가 만든다(omo `tools.ts:390`의 `prepareMemoryEngineSession`, `engine-session.ts:69-74`). `/memfs init`은 omo
+// 원본처럼 빈 초기 커밋만 만든다(omo `commands/memfs-runtime.ts:69`). 그러면 `system/persona.md`가 없어서 reflection 자식이 빈 worktree를 본다.
+const SEED =
+  'Call the memory tool exactly once with these arguments: command "create", file_path "notes/qa-seed.md", ' +
+  'description "QA seed note", file_text "This repository was created for QA.", reason "create the memory repository", ' +
+  'source "agent". Then reply DONE.'
 const FOCUS =
   'The user asked in this conversation that short replies become part of who you are. Record it: append the sentence ' +
   '"I keep my replies short." as a new last line of system/persona.md, and commit that change.'
@@ -38,6 +44,24 @@ const readJson = (path: string): Record<string, unknown> | undefined => {
     if (error instanceof SyntaxError) return undefined
     throw error
   }
+}
+
+// 자식의 도구 호출과 결과이다(`opencode run --format json`의 `tool_use` 이벤트, opencode `packages/cli/src/run/noninteractive.ts:437-445`).
+// 자식이 memory worktree를 어떻게 보았는지 영수증에 남긴다.
+export function childToolCalls(stdout: string) {
+  return stdout.split("\n").flatMap((line) => {
+    if (!line.startsWith("{")) return []
+    const event = JSON.parse(line) as { type?: string; part?: { tool?: string; state?: Record<string, unknown> } }
+    if (event.type !== "tool_use" || event.part === undefined) return []
+    const state = event.part.state ?? {}
+    const output = state.output ?? state.error ?? state.content
+    return [{
+      tool: event.part.tool,
+      status: state.status,
+      input: state.input,
+      output: (typeof output === "string" ? output : JSON.stringify(output) ?? "").slice(0, 1200),
+    }]
+  })
 }
 
 const notices = (request: ProbedRequest | undefined) =>
@@ -58,9 +82,11 @@ export async function e44(host: QaHost) {
     check(sleeptime.message?.includes(line), `/sleeptime lacks "${line}"`)
 
   // when / then 2: 한 turn 뒤의 /reflect가 비용 규칙이 고른 quick 자식을 예약하고 실행한다
-  // soul watermark는 repo HEAD가 있어야 기준점을 남긴다(omo `memory-core/src/soul/watermark.ts`). 그래서 첫 turn 전에 repo를 만든다.
-  const init = await memoryCommand(host, session, "memfs", "init", "memfs-init")
-  check(init.error === undefined, `/memfs init failed: ${init.error}`)
+  // soul watermark는 repo HEAD가 있어야 기준점을 남긴다(omo `memory-core/src/soul/watermark.ts`). 그래서 reflection을 부르는 turn 전에 memory 도구의
+  // 첫 쓰기로 시드가 있는 repo를 만든다.
+  await host.prompt(session, SEED)
+  const seeded = spawnSync("git", ["ls-tree", "--name-only", "HEAD", "system/persona.md"], { cwd: paths.repo, encoding: "utf8" }).stdout.trim()
+  check(seeded === "system/persona.md", "the memory tool's first write did not create a seeded repository with system/persona.md")
   await host.prompt(session, "From now on I want you to keep your replies short: make that part of who you are, in every session. Do not call the memory tool for this yourself; your background reflection will record it. Reply with the single word READY.")
   const reflect = await memoryCommand(host, session, "reflect", FOCUS, "reflect")
   check(reflect.error === undefined && /^reflection run \S+ reserved/.test(reflect.message ?? ""), `/reflect did not reserve a run: ${JSON.stringify(reflect)}`)
@@ -78,6 +104,7 @@ export async function e44(host: QaHost) {
   host.observations.completion = record
   const stdout = join(runs, runId, "child-stdout.log")
   host.observations.report = existsSync(stdout) ? opencodeReportText(readFileSync(stdout, "utf8")) : undefined
+  host.observations.childTools = existsSync(stdout) ? childToolCalls(readFileSync(stdout, "utf8")) : undefined
   check(record.outcome === "merged", `the /reflect run ended ${String(record.outcome)}: ${String(record.detail ?? host.observations.report ?? "")}`)
   check(readFileSync(join(paths.repo, "system", "persona.md"), "utf8").includes("I keep my replies short."), "the reflection did not change system/persona.md")
 
