@@ -312,6 +312,22 @@ describe("facts extractor", () => {
     expect(host.creates.map((create) => create.model)).toEqual([{ providerID: "openai", id: "gpt-6-sol" }])
   })
 
+  it("extracts when the identity's memory.agents facts override turns facts on over a global off", async () => {
+    // given
+    const identity = resolveAutoIdentity(work, join(root, "memory")).id
+    const { host, registered } = await fixture({
+      memoryOptions: { facts: { enabled: false, debounce_settles: 1 }, agents: { [identity]: { facts: { enabled: true } } } },
+    })
+    host.setWait(async ({ sessionID }) => host.setSession(sessionID, { id: sessionID, parentID: "s1", outcome: "succeeded" } as unknown as SessionInfo))
+
+    // when
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts!.settled()
+
+    // then
+    expect(host.creates.map((create) => create.agent)).toEqual([FACTS_AGENT])
+  })
+
   it("does not extract when the identity's memory.agents facts override turns facts off", async () => {
     // given
     const identity = resolveAutoIdentity(work, join(root, "memory")).id

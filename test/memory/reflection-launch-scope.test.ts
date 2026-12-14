@@ -15,7 +15,7 @@ import { createMemoryReflectionWiring } from "../../src/memory/reflection-wiring
 import { memoryConfig } from "../../src/memory/worker/config.ts"
 import { readSettings } from "../../src/options.ts"
 
-const settings = () => readSettings(undefined, (problem) => { throw new Error(problem) })
+const settings = (options?: Record<string, unknown>) => readSettings(options, (problem) => { throw new Error(problem) })
 const quiet = { info: () => {}, warn: () => {}, error: () => {} }
 
 const roots: string[] = []
@@ -29,9 +29,19 @@ async function identityRoot(name: string) {
 }
 
 /** 실제 wiring이다. `model.list`를 열 때까지 launch가 멈추고, `session.get`이 어느 세션을 읽는지 기록한다. */
-async function wiringHarness(name: string) {
+// 실제 opencode serve의 `session.context` 메시지 모양이다(QA E11 영수증, `test/memory/extractor.test.ts`와 같음). 끝난 turn 하나가 journal의 step이 된다.
+const oneTurn = [
+  { id: "msg_u1", type: "user", text: "Keep replies short.", time: { created: 1797210346664 } },
+  {
+    id: "msg_a1", type: "assistant", agent: "build", model: { id: "gpt-6-luna", providerID: "openai" },
+    time: { created: 1797210346681 }, content: [{ type: "text", text: "OK." }],
+  },
+]
+
+async function wiringHarness(name: string, options?: Record<string, unknown>) {
   const { root, session } = await identityRoot(name)
   const gate = Promise.withResolvers<void>()
+  const listed = Promise.withResolvers<void>()
   const parentReads: string[] = []
   const launches = { count: 0 }
   const ctx = {
@@ -40,11 +50,12 @@ async function wiringHarness(name: string) {
         parentReads.push(sessionID)
         return { id: sessionID }
       },
-      context: async () => [],
+      context: async () => oneTurn,
     },
     model: {
       list: async () => {
         launches.count += 1
+        listed.resolve()
         await gate.promise
         return { data: [] }
       },
@@ -53,13 +64,13 @@ async function wiringHarness(name: string) {
   }
   const wiring = createMemoryReflectionWiring(ctx as never, {
     sessions: { get: async () => session as never, peek: () => session as never },
-    settings: settings(),
+    settings: settings(options),
     directory: root,
     pluginID: "omo",
     notify: async () => {},
     logger: quiet,
   })
-  return { wiring, parentReads, launches, open: () => gate.resolve() }
+  return { wiring, parentReads, launches, listed: listed.promise, open: () => gate.resolve() }
 }
 
 describe("memory reflection launch reads only its own run's parent session (#10339)", () => {
@@ -69,6 +80,25 @@ describe("memory reflection launch reads only its own run's parent session (#103
     await wiring.prompted("session-a")
     const receipt = await wiring.requestReflection("session-a", {})
     expect(receipt.disposition).toBe("reserved")
+
+    // when
+    await wiring.prompted("session-b")
+    open()
+    await wiring.settledAll()
+
+    // then
+    expect(parentReads).toEqual(["session-a"])
+  }, 30_000)
+
+  // omo `wiring-runtime.ts:245-252`: trigger launch는 trigger 세션의 사실을 읽는다(`reflection-wiring.ts`의 settle trigger 경로).
+  test("#given session A's settle triggers a launch that is waiting #when session B prompts before the launch reads its facts #then the launch reads A, never B", async () => {
+    // given: step_count 1이면 첫 settle이 reflection을 예약한다(QA E43의 설정)
+    const { wiring, parentReads, launches, listed, open } = await wiringHarness("agent-trigger", { memory: { reflection: { trigger: { step_count: 1 } } } })
+    await wiring.prompted("session-a")
+    await wiring.journal("session-a")
+    await wiring.settled("session-a")
+    await listed
+    expect(launches.count).toBe(1)
 
     // when
     await wiring.prompted("session-b")

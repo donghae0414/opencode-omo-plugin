@@ -92,6 +92,16 @@ test("#given no OpenCode on PATH and no installed CLI #when the running entry ex
   expect(resolveOpencodeLaunch({ PATH: "" }, runtime({ argv: [interpreter, entry] }))).toEqual({ command: interpreter, prefixArgs: [entry] })
 })
 
+// omo `senpi-command.ts:43-48`: 설치된 CLI가 실행 중인 entry보다 먼저이다.
+test("#given an installed CLI and an existing running entry #when resolved #then the installed CLI wins", async () => {
+  const dir = await root()
+  const entry = join(dir, "cli.ts")
+  await writeFile(entry, "")
+  const installed = join(dir, "installed", binary)
+  expect(resolveOpencodeLaunch({ PATH: "" }, runtime({ argv: [interpreter, entry], resolveInstalledCli: () => installed })))
+    .toEqual({ command: installed, prefixArgs: [] })
+})
+
 test("#given no OpenCode executable #when resolved #then it fails instead of launching a bare interpreter", () => {
   expect(() => resolveOpencodeLaunch({ PATH: "" }, runtime({ argv: [interpreter, "relative-entry.ts"] })))
     .toThrow("Unable to resolve a runnable opencode launcher")
