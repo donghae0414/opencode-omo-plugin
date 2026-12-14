@@ -10,7 +10,8 @@
 // 4. 이 플러그인이 찾을 수 있는 설치된 `@opencode/cli` 패키지의 bin이다.
 // 5. 실행 중인 entry script(`process.argv[1]`)를 실행 중인 interpreter로 실행한다.
 // 모두 없으면 omo처럼 실행할 수 없다는 오류를 던진다. senpi 패키지 디렉터리 환경 변수(`*_PACKAGE_DIR`) 처리는 opencode에 없으므로
-// 옮기지 않았다. Windows 분기는 이 PC에서 측정하지 못했다(fixture 테스트만 있다).
+// 옮기지 않았다. omo `resolveSenpiExecutable`의 PATH 후보 realpath 정규화, 엔진 버전 동일 검사(`passesEngineParity`), `SENPI_BIN`
+// 덮어쓰기 환경 변수도 opencode에 대응이 없어서 옮기지 않았다. Windows 분기는 이 PC에서 측정하지 못했다(fixture 테스트만 있다).
 import { existsSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { basename, dirname, isAbsolute, join } from "node:path"

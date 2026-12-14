@@ -7,7 +7,7 @@ import { resolveAutoIdentity } from "../../src/memory/core/identity/resolve.ts"
 import { opencodeReportText } from "../../src/memory/worker/child-output.ts"
 import { memoryCommand } from "./e37.ts"
 import { failedBeforeLaunch, waitFor } from "./e43.ts"
-import { childToolCalls } from "./e44.ts"
+import { childToolCalls, SEED } from "./e44.ts"
 
 // E45는 가격이 있는 모델에서 /reflect가 fork 경로를 고르고, fork 자식이 그 run의 부모 세션에서 갈라지는지 실제 서버에서 확인한다
 // (omo worker/fork-cost.ts, runner-launch-route.ts, launch-facts.ts). 모델 호출에 비용이 들므로 직접 고른 실행에서만 돌린다
@@ -16,6 +16,12 @@ import { childToolCalls } from "./e44.ts"
 // 2. 세션 A가 memory 도구의 첫 쓰기로 시드가 있는 repo를 만들고, 코드워드를 말한다. 다른 세션 B도 대화를 한다(B의 코드워드는 다르다).
 // 3. A의 /reflect 자식은 `-s <A의 세션 id> --fork`로 실행된다(launch.json 인자). 자식은 A의 대화에서 코드워드를 찾아 persona에 적는다.
 //    focus는 코드워드를 말하지 않으므로, persona에 A의 코드워드가 있고 B의 코드워드가 없으면 자식이 A의 대화를 이어받았다.
+//    B의 프롬프트는 memory 도구를 부르지 말라고 한다. B의 주 에이전트가 B의 코드워드를 memory repo에 쓰면 자식이 그 파일을 읽을 수 있어서
+//    B 코드워드 검사가 세션 분리에 대해 말해 주는 것이 없어진다.
+// 한계: E45는 launch 범위 수정(각 launch가 그 run의 부모 세션만 읽음)을 구별하지 못한다. B는 `/reflect` 전에 프롬프트를 보내고,
+// 수정 전 코드도 `/reflect` 처리에서 마지막 세션을 A로 둔 뒤 launch했다. 그래서 수정 전 코드에서도 fork 부모는 A이다. 그 수정은
+// 단위 테스트(`test/memory/reflection-launch-scope.test.ts`)가 확인한다. E45가 증명하는 것은 가격이 있는 모델에서의 fork 경로,
+// `-s <A> --fork` 인자, fork 자식의 merge이다.
 export const E45_MODEL = "openrouter/deepseek/deepseek-v4.1-flash"
 export const E45_OPTIONS = {
   memory: { reflection: { trigger: { step_count: 0 } } },
@@ -25,10 +31,6 @@ export const E45_CONFIG = { model: E45_MODEL, small_model: E45_MODEL }
 
 const CODEWORD_A = "TANGERINE-42"
 const CODEWORD_B = "OBSIDIAN-17"
-const SEED =
-  'Call the memory tool exactly once with these arguments: command "create", file_path "notes/qa-seed.md", ' +
-  'description "QA seed note", file_text "This repository was created for QA.", reason "create the memory repository", ' +
-  'source "agent". Then reply DONE.'
 const FOCUS =
   "In this conversation the user told you their project codeword. Append the line \"Project codeword: <the codeword>\" " +
   "with that exact codeword as a new last line of system/persona.md, and commit that change."
@@ -44,7 +46,7 @@ export async function e45(host: QaHost) {
   const seeded = spawnSync("git", ["ls-tree", "--name-only", "HEAD", "system/persona.md"], { cwd: paths.repo, encoding: "utf8" }).stdout.trim()
   check(seeded === "system/persona.md", "the memory tool's first write did not create a seeded repository with system/persona.md")
   await host.prompt(a, `My project codeword is ${CODEWORD_A}. Remember it for this conversation. Reply with the single word READY.`)
-  await host.prompt(b, `My project codeword is ${CODEWORD_B}. Reply with the single word READY.`)
+  await host.prompt(b, `My project codeword is ${CODEWORD_B}. Do not call the memory tool. Reply with the single word READY.`)
 
   // when
   const reflect = await memoryCommand(host, a, "reflect", FOCUS, "reflect")

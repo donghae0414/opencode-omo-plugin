@@ -24,7 +24,7 @@ export const E44_OPTIONS = {
 
 // 시드가 있는 repo는 memory 도구의 첫 쓰기가 만든다(omo `tools.ts:390`의 `prepareMemoryEngineSession`, `engine-session.ts:69-74`). `/memfs init`은 omo
 // 원본처럼 빈 초기 커밋만 만든다(omo `commands/memfs-runtime.ts:69`). 그러면 `system/persona.md`가 없어서 reflection 자식이 빈 worktree를 본다.
-const SEED =
+export const SEED =
   'Call the memory tool exactly once with these arguments: command "create", file_path "notes/qa-seed.md", ' +
   'description "QA seed note", file_text "This repository was created for QA.", reason "create the memory repository", ' +
   'source "agent". Then reply DONE.'
@@ -47,11 +47,22 @@ const readJson = (path: string): Record<string, unknown> | undefined => {
 }
 
 // 자식의 도구 호출과 결과이다(`opencode run --format json`의 `tool_use` 이벤트, opencode `packages/cli/src/run/noninteractive.ts:437-445`).
-// 자식이 memory worktree를 어떻게 보았는지 영수증에 남긴다.
-export function childToolCalls(stdout: string) {
-  return stdout.split("\n").flatMap((line) => {
+// 자식이 memory worktree를 어떻게 보았는지 영수증에 남긴다. JSON으로 읽을 수 없는 줄(잘린 줄 등)은 원문을 남기고 계속한다. 그래서
+// 시나리오는 파싱 오류가 아닌 실제 실패 이유로 끝난다.
+type ChildToolCall =
+  | { readonly tool: string | undefined; readonly status: unknown; readonly input: unknown; readonly output: string }
+  | { readonly unparsed: string }
+
+export function childToolCalls(stdout: string): ChildToolCall[] {
+  return stdout.split("\n").flatMap((line): ChildToolCall[] => {
     if (!line.startsWith("{")) return []
-    const event = JSON.parse(line) as { type?: string; part?: { tool?: string; state?: Record<string, unknown> } }
+    let event: { type?: string; part?: { tool?: string; state?: Record<string, unknown> } }
+    try {
+      event = JSON.parse(line) as typeof event
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
+      return [{ unparsed: line.slice(0, 1200) }]
+    }
     if (event.type !== "tool_use" || event.part === undefined) return []
     const state = event.part.state ?? {}
     const output = state.output ?? state.error ?? state.content
