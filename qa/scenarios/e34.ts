@@ -79,7 +79,7 @@ export async function e34(host: QaHost) {
   check(firstPart.tail.includes(`<memory_metadata>\n- AGENT_ID: ${identity.id}\n</memory_metadata>`), "the first request has no memory projection")
   // QA 설정은 Code Mode이다(실측: 요청의 도구에 memory가 없고 execute가 있음). 그래도 도구 섹션은 한 번 들어간다.
   check(firstRequests[0]?.system.filter((part) => part.head.startsWith("## memory\n")).length === 1, "the first request has no single memory tool section")
-  // 찫 요청과 쓰기 뒤의 요청이 따로 있어야 비교가 된다. 요청이 하나만 있으면 자기 자신과 비교하게 된다.
+  // 첫 요청과 쓰기 뒤의 요청이 따로 있어야 비교가 된다. 요청이 하나만 있으면 자기 자신과 비교하게 된다.
   check(firstRequests.length > 1, "the create prompt made a single model request, so the projection after the write cannot be compared")
   const lastPart = memoryPart(firstRequests.at(-1), identity.id)
   check(lastPart?.length === firstPart.length && lastPart.head === firstPart.head && lastPart.tail === firstPart.tail,
