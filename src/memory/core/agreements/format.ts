@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 
+import { normalizeObservationText } from "../facts/person-routing"
 import { parseAgreementEventLine } from "./events"
 import type { AgreementAuthor, AgreementItem, AgreementScope, AgreementStatus } from "./types"
 
@@ -119,11 +120,4 @@ function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementI
     ...(since === undefined ? {} : { since }),
     ...(last === undefined ? {} : { last }),
   }
-}
-
-// opencode-omo-plugin: memory-core facts/person-routing.ts에서 복사했다. 이 포트는 그 파일을 옮기지 않는다.
-function normalizeObservationText(text: string): string {
-  const collapsed = text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim()
-  const uncommented = collapsed.replace(/<!--[\s\S]*?-->\s*$/, "").trim()
-  return uncommented.replace(/[\p{P}]+$/u, "").trim()
 }

@@ -1,5 +1,12 @@
 export { LockContentionError, acquireLock, releaseLock, withLock, setLockCandidateFsForTests } from "./acquire"
-export { memoryMaintenanceLockPath, memoryWriterLockPath } from "./domains"
+export {
+  factsQueueLockPath,
+  factsRunsLockPath,
+  memoryMaintenanceLockPath,
+  memoryWriterLockPath,
+  noticeLockPath,
+  runFinalizationLockPath,
+} from "./domains"
 export type { LockDomain } from "./domains"
 export { createLockRecord, parseLockRecord } from "./lock-record"
 export type { LockRecord } from "./lock-record"
