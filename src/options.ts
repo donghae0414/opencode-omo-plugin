@@ -37,6 +37,8 @@ export type MemorySettings = {
   /** facts 추출기이다. `model`이 없으면 선언된 `categories.quick` 모델, 그다음 세션 모델을 쓴다. */
   readonly facts: { readonly enabled: boolean; readonly debounceSettles: number; readonly model?: string }
   readonly agreements: { readonly enabled: boolean; readonly needsHumanThreshold: number; readonly maxItems: number }
+  /** user turn 수가 `everyUserTurns` 이상 쌓이고 그동안 memory 쓰기가 없으면 `<memory_notice>`에 nudge 줄을 넣는다. */
+  readonly nudge: { readonly enabled: boolean; readonly everyUserTurns: number }
 }
 
 const MEMORY_DEFAULTS: MemorySettings = {
@@ -47,11 +49,13 @@ const MEMORY_DEFAULTS: MemorySettings = {
   compileWarnTokens: 30000,
   facts: { enabled: true, debounceSettles: 4 },
   agreements: { enabled: true, needsHumanThreshold: 3, maxItems: 64 },
+  nudge: { enabled: true, everyUserTurns: 10 },
 }
-const MEMORY_KEYS = new Set(["enabled", "agent", "auto_identity", "projection", "compile_warn_tokens", "facts", "agreements"])
+const MEMORY_KEYS = new Set(["enabled", "agent", "auto_identity", "projection", "compile_warn_tokens", "facts", "agreements", "nudge"])
 const PROJECTION_KEYS = new Set(["max_entries_per_directory", "max_bytes"])
 const FACTS_KEYS = new Set(["enabled", "debounce_settles", "model"])
 const AGREEMENTS_KEYS = new Set(["enabled", "needs_human_threshold", "max_items"])
+const NUDGE_KEYS = new Set(["enabled", "every_user_turns"])
 const isBoolean = (item: unknown): item is boolean => typeof item === "boolean"
 
 const isCount = (value: unknown, min: number): value is number => Number.isSafeInteger(value) && (value as number) >= min
@@ -85,9 +89,11 @@ function readMemory(value: unknown, report: (problem: string) => void): MemorySe
     report(`option "memory.projection.${key}" must be an integer of 0 or more`)
     return fallback
   }
-  // senpi `schema/memory.ts`의 `OmoMemoryFactsSchema`, `schema/memory-agreements.ts`의 `OmoMemoryAgreementsSchema`와 같은 범위이다.
+  // senpi `schema/memory.ts`의 `OmoMemoryFactsSchema`, `OmoMemoryNudgeSchema`, `schema/memory-agreements.ts`의
+  // `OmoMemoryAgreementsSchema`와 같은 범위이다.
   const facts = section("facts", FACTS_KEYS)
   const agreements = section("agreements", AGREEMENTS_KEYS)
+  const nudge = section("nudge", NUDGE_KEYS)
   const model = facts.pick("model", (item): item is string => typeof item === "string" && item.length > 0, undefined, 'a non-empty "provider/model" string')
   return {
     enabled: pick("enabled", isBoolean, MEMORY_DEFAULTS.enabled, "true or false"),
@@ -107,6 +113,10 @@ function readMemory(value: unknown, report: (problem: string) => void): MemorySe
       enabled: agreements.pick("enabled", isBoolean, MEMORY_DEFAULTS.agreements.enabled, "true or false"),
       needsHumanThreshold: agreements.pick("needs_human_threshold", (item): item is number => isCount(item, 1), MEMORY_DEFAULTS.agreements.needsHumanThreshold, "a positive integer"),
       maxItems: agreements.pick("max_items", (item): item is number => isCount(item, 8) && item <= 256, MEMORY_DEFAULTS.agreements.maxItems, "an integer from 8 to 256"),
+    },
+    nudge: {
+      enabled: nudge.pick("enabled", isBoolean, MEMORY_DEFAULTS.nudge.enabled, "true or false"),
+      everyUserTurns: nudge.pick("every_user_turns", (item): item is number => isCount(item, 1), MEMORY_DEFAULTS.nudge.everyUserTurns, "a positive integer"),
     },
   }
 

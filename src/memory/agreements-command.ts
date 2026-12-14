@@ -3,6 +3,7 @@
 // 쓰기 경로이다. 자동화는 memory-core의 agreements guard가 그 변경을 거부한다.
 // 바꾼 점:
 // - senpi `respond`(사람에게만 보이는 알림) 대신 `/todo`처럼 TUI 알림(notice)으로 결과를 보이고, 오류는 명령 오류로 던진다.
+// - opencode 명령에는 인자 힌트 칸이 없어 senpi `argumentHint`를 설명 끝에 붙인다(오너 결정).
 // - senpi `bustPromptCache`는 부르지 않는다. 이 플러그인의 컴파일 캐시는 revision을 키로 쓰므로 새 커밋은 새로 컴파일한다.
 import { join } from "node:path"
 import type { Plugin } from "@opencode/plugin"
@@ -20,9 +21,13 @@ import { strippedLegacyUserHeader } from "./core/tools/claim-frontmatter"
 import { commitMemoryWrite, type MemoryWriteLock } from "./core/tools/commit-write"
 import type { Notice } from "../goal/notice.ts"
 import type { MemorySession, MemorySessions } from "./sessions.ts"
+import { describeCommand } from "./commands/register.ts"
 
 const USAGE = "usage: /agreements [list] | add [--project] <agreement> | ack <id> | drop <id>"
-const DESCRIPTION = "List, add, acknowledge, or drop your standing agreements with the agent."
+const DESCRIPTION = describeCommand(
+  "List, add, acknowledge, or drop your standing agreements with the agent.",
+  "[list] | add [--project] <text> | ack <id> | drop <id>",
+)
 
 type Deps = {
   readonly sessions: Pick<MemorySessions, "get">

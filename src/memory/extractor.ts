@@ -236,6 +236,11 @@ export async function registerFactsExtractor(
   }))
   return {
     isExtraction: (sessionID: string) => runs.has(sessionID),
+    /** senpi `/facts retry`의 `factsSink.reconcile`: 사람이 unpark했으므로 이 세션 identity의 추출을 바로 한 번 시작한다. */
+    async launch(sessionID: string) {
+      const session = await deps.sessions.get(sessionID)
+      if (session !== undefined) extractor(session, sessionID).launchExtractor()
+    },
     forget: (sessionID: string) => ctx.storage.remove(leadKey(sessionID)),
     /** 테스트만 쓴다. 끝나지 않은 추출과 복구가 모두 끝날 때까지 기다린다. 추출을 멈추지 않는 점이 `stop()`과 다르다. */
     async settled() {
