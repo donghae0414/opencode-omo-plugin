@@ -6,10 +6,9 @@
 // (porting note 10).
 // 바꾼 점:
 // - 이 플러그인에 없는 설정(dream은 번들 3b, people은 이식하지 않음)의 줄과 `/dream` 안내는 없다.
-// - 이 플러그인의 agent 덮어쓰기는 reflection과 soul만 있다(`options.ts`). nudge와 facts는 기본 설정 값이다.
 // - 결과는 다른 memory 명령처럼 TUI 알림이다. 설정 파일 경로는 omo처럼 알 수 없을 때의 문구를 쓴다.
 import type { MemorySettings } from "../../options.ts"
-import { resolveAgentReflectionSettings } from "../reflection-settings"
+import { resolveAgentFactsSettings, resolveAgentNudgeSettings, resolveAgentReflectionSettings } from "../reflection-settings"
 import { CommandOutput, NOT_BOUND, type MemoryCommandDeps } from "./shared.ts"
 
 export const SLEEPTIME_DESCRIPTION = "Show the resolved sleeptime memory settings for this identity."
@@ -53,8 +52,12 @@ export function resolveSleeptimeSettings(
 ): ResolvedSleeptimeSettings {
   const agentOverride = settings.agents[agentId]
   const reflection = agentOverride?.reflection
+  const nudge = agentOverride?.nudge
+  const facts = agentOverride?.facts
   const soul = agentOverride?.soul
   const effectiveReflection = resolveAgentReflectionSettings(settings, agentId)
+  const effectiveNudge = resolveAgentNudgeSettings(settings, agentId)
+  const effectiveFacts = resolveAgentFactsSettings(settings, agentId)
 
   return {
     reflection: {
@@ -70,12 +73,12 @@ export function resolveSleeptimeSettings(
       sandbox: resolved(effectiveReflection.sandbox, reflection?.sandbox !== undefined),
     },
     nudge: {
-      enabled: resolved(settings.nudge.enabled, false),
-      everyUserTurns: resolved(settings.nudge.everyUserTurns, false),
+      enabled: resolved(effectiveNudge.enabled, nudge?.enabled !== undefined),
+      everyUserTurns: resolved(effectiveNudge.everyUserTurns, nudge?.every_user_turns !== undefined),
     },
     facts: {
-      enabled: resolved(settings.facts.enabled, false),
-      debounceSettles: resolved(settings.facts.debounceSettles, false),
+      enabled: resolved(effectiveFacts.enabled, facts?.enabled !== undefined),
+      debounceSettles: resolved(effectiveFacts.debounceSettles, facts?.debounce_settles !== undefined),
     },
     soul: {
       editNotice: resolved(soul?.edit_notice ?? settings.soul.edit_notice, soul?.edit_notice !== undefined),

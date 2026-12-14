@@ -26,6 +26,7 @@ import { registerAgreementsCommand } from "./agreements-command.ts"
 import { registerMemoryCommands } from "./commands/register.ts"
 import { MEMORY_COMMAND_SOURCE, type MemoryCommandDeps } from "./commands/shared.ts"
 import { createMemoryNudge } from "./nudge.ts"
+import { resolveAgentNudgeSettings } from "./reflection-settings"
 import { registerFactsExtractor } from "./extractor.ts"
 import { createMemoryNotice } from "./notice.ts"
 import { createMemorySessions, type MemorySessions } from "./sessions.ts"
@@ -116,13 +117,13 @@ export async function registerMemory(
     },
   })
   const nudge = createMemoryNudge({
-    settings: () => settings.nudge,
+    settings: (identity) => resolveAgentNudgeSettings(settings, identity),
     userTurns: sessions.userTurns,
     sessionStartedAtMs: async (sessionID) => (await ctx.session.get({ sessionID })).time.created,
     warn: options.warn,
   })
   const notice = createMemoryNotice({ sessions, settings, projection, nudge, log: options.log, warn: options.warn, notify: options.notify })
-  const facts = await registerFactsExtractor(ctx, { sessions, settings, categories: options.categories ?? {}, warn: options.warn, log: options.log,
+  const facts = await registerFactsExtractor(ctx, { sessions, settings, categories: options.categories ?? {}, excludeModels: options.excludeModels ?? [], warn: options.warn, log: options.log,
     ...(options.factsDeadlineMs === undefined ? {} : { deadlineMs: options.factsDeadlineMs }),
   })
   // senpi의 facts 자식은 persona만 받는 bare 실행이다. 그래서 memory의 다른 훅은 추출 세션에서 실행하지 않는다.

@@ -105,6 +105,26 @@ describe("memory settings", () => {
     ])
   })
 
+  it("reads nudge and facts in an agent override with omo's layer ranges", () => {
+    // given / when: OmoMemoryAgentOverridesSchema nudge, facts (schema/memory.ts:333-340)
+    const { memory, problems } = read({
+      agents: {
+        a: { nudge: { enabled: false, every_user_turns: 4 }, facts: { enabled: false, debounce_settles: 2, model: "openai/gpt-6-sol" } },
+        b: { nudge: { every_user_turns: 0 }, facts: { model: "" } },
+      },
+    })
+
+    // then
+    expect(memory.agents).toEqual({
+      a: { nudge: { enabled: false, every_user_turns: 4 }, facts: { enabled: false, debounce_settles: 2, model: "openai/gpt-6-sol" } },
+      b: { nudge: {}, facts: {} },
+    })
+    expect(problems).toEqual([
+      'option "memory.agents.b.nudge.every_user_turns" must be a positive integer',
+      'option "memory.agents.b.facts.model" must be a non-empty "provider/model" string',
+    ])
+  })
+
   it("reports a wrong value and keeps the default for that key only", () => {
     // given / when
     const { memory, problems } = read({ enabled: "no", auto_identity: "worktree", projection: { max_bytes: -1 }, agent: "x" })

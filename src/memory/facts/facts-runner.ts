@@ -195,6 +195,7 @@ export class FactsExtractorRunner {
         runDir,
         payload,
         model: resolution.model,
+        ...(resolution.thinking === undefined ? {} : { thinking: resolution.thinking }),
         deadlineMs,
         signal,
         launch: this.options.launch,

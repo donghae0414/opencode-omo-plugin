@@ -71,7 +71,7 @@ export function createMemoryNotice(deps: {
   readonly sessions: Pick<MemorySessions, "get">
   readonly settings: Pick<MemorySettings, "agreements">
   readonly projection: { readonly advance: (sessionID: string) => Promise<ProjectionTurn | undefined> }
-  readonly nudge: { readonly nudgeTurns: (repo: GitMemoryRepo, sessionID: SessionPrompt["sessionID"]) => Promise<number | undefined> }
+  readonly nudge: { readonly nudgeTurns: (repo: GitMemoryRepo, sessionID: SessionPrompt["sessionID"], identity: string) => Promise<number | undefined> }
   readonly log: (message: string) => void
   readonly warn: (error: unknown) => void
   readonly notify: (sessionID: string, notice: Notice) => Promise<void>
@@ -96,7 +96,7 @@ export function createMemoryNotice(deps: {
       if (turn === undefined) return
       const repo = new GitMemoryRepo({ dir: session.paths.repo, agentId: session.identity })
       // senpi처럼 repo가 아직 없어도(첫 저장 전) nudge를 센다. 그때 HEAD는 null이고 마지막 저장 turn은 0이다.
-      const nudgeTurns = await input(() => deps.nudge.nudgeTurns(repo, event.sessionID))
+      const nudgeTurns = await input(() => deps.nudge.nudgeTurns(repo, event.sessionID, session.identity))
       const hasRepo = existsSync(join(repo.dir, ".git"))
       const watermark = {
         noticesDir: session.paths.notices,

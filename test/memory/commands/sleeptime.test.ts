@@ -1,5 +1,5 @@
 // senpi omo-senpi `components/memory/commands/sleeptime.test.ts`(oh-my-openagent ceec5ecc4b)를 이식했다.
-// 바꾼 점: opencode 명령 포트의 알림 또는 오류를 검사한다. dream·people 항목은 제외했다. nudge·facts는 기본 설정에만 값을 둔다.
+// 바꾼 점: opencode 명령 포트의 알림 또는 오류를 검사한다. dream·people 항목은 제외했다.
 import { describe, expect, test } from "bun:test"
 import type { Notice } from "../../../src/goal/notice.ts"
 import type { MemoryCommandDeps } from "../../../src/memory/commands/shared.ts"
@@ -27,6 +27,29 @@ async function harness(memory: Readonly<Record<string, unknown>> = {}, unbound =
   return { deps, notices, identity: f.identity }
 }
 describe("/sleeptime", () => {
+  test("#given nudge and facts agent overrides #when resolved and invoked #then they win field by field and carry the override mark", async () => {
+    // given
+    const { deps, notices, identity } = await harness({
+      nudge: { enabled: true, every_user_turns: 20 },
+      facts: { enabled: true, debounce_settles: 8 },
+      agents: { [TEST_IDENTITY]: { nudge: { every_user_turns: 5 }, facts: { enabled: false } } },
+    })
+
+    // when
+    const resolved = resolveSleeptimeSettings(deps.settings, identity)
+    await runSleeptime(deps, SESSION)
+    const text = notices.at(-1)?.message ?? ""
+
+    // then
+    expect({ nudge: resolved.nudge, facts: resolved.facts }).toEqual({
+      nudge: { enabled: { value: true, overridden: false }, everyUserTurns: { value: 5, overridden: true } },
+      facts: { enabled: { value: false, overridden: true }, debounceSettles: { value: 8, overridden: false } },
+    })
+    expect(text).toContain("Nudge every: every 5 turns [agent override]")
+    expect(text).toContain("Facts: off [agent override]")
+    expect(text).toContain("Facts debounce: debounce 8 settles\n")
+  })
+
   test("#given default settings #when resolved and invoked #then machine values use their defaults without override flags", async () => {
     // 준비
     const { deps, notices, identity } = await harness()

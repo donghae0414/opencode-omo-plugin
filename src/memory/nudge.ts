@@ -19,7 +19,8 @@ const NUDGE_SCAN_LIMIT = 20
 const SESSION_START_MARGIN_MS = 60 * 60 * 1000
 
 export function createMemoryNudge(deps: {
-  readonly settings: () => { readonly enabled: boolean; readonly everyUserTurns: number }
+  /** identity의 nudge 설정이다(omo `wiring.ts:151-157`의 `memory.agents.<id>.nudge` 덮어쓰기). */
+  readonly settings: (identity: string) => { readonly enabled: boolean; readonly everyUserTurns: number }
   readonly userTurns: (sessionID: string) => Promise<number>
   readonly sessionStartedAtMs: (sessionID: SessionID) => Promise<number>
   readonly warn: (error: unknown) => void
@@ -58,8 +59,8 @@ export function createMemoryNudge(deps: {
   }
 
   return {
-    async nudgeTurns(repo: GitMemoryRepo, sessionID: SessionID): Promise<number | undefined> {
-      const settings = deps.settings()
+    async nudgeTurns(repo: GitMemoryRepo, sessionID: SessionID, identity: string): Promise<number | undefined> {
+      const settings = deps.settings(identity)
       if (!settings.enabled) return undefined
       const head = await repo.head()
       const savedAt = (head === null ? undefined : await latestSaveTurn(repo, sessionID, head)) ?? 0

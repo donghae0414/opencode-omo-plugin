@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { SessionPrompt } from "@opencode/plugin/promise/session"
 import { GitMemoryRepo } from "../../src/memory/core/git/repo"
+import { resolveAutoIdentity } from "../../src/memory/core/identity/resolve.ts"
 import { MEMORY_NOTICE_MARK, MEMORY_NUDGE_METADATA_TOKEN } from "../../src/memory/notice.ts"
 import { createMemoryNudge } from "../../src/memory/nudge.ts"
 import { registerMemory } from "../../src/memory/register.ts"
@@ -60,7 +61,7 @@ it("counts only from the latest memory-tool save of this exact session", async (
   save({ turn: 9, writer: "memory-tool-shadow" })
 
   // when: 새 인스턴스가 재개한 세션의 저장을 찾는다
-  const turns = await nudge().nudgeTurns(repo, sessionID)
+  const turns = await nudge().nudgeTurns(repo, sessionID, "memory")
 
   // then: 정확히 일치하는 최신 저장 turn 6부터 센다
   expect(turns).toBe(4)
@@ -69,10 +70,10 @@ it("counts only from the latest memory-tool save of this exact session", async (
 it("stays quiet when nudges are disabled, even past the threshold", async () => {
   // given: 저장하지 않은 세션이 이미 임계값을 넘었다
   const { nudge, repo } = fixture()
-  expect(await nudge().nudgeTurns(repo, sessionID)).toBe(10)
+  expect(await nudge().nudgeTurns(repo, sessionID, "memory")).toBe(10)
 
   // when: nudge를 끈 상태로 검사한다
-  const turns = await nudge(false).nudgeTurns(repo, sessionID)
+  const turns = await nudge(false).nudgeTurns(repo, sessionID, "memory")
 
   // then: 저장 권고를 내지 않는다
   expect(turns).toBeUndefined()
@@ -83,13 +84,13 @@ it("finds a newly appended save in the HEAD range and carries it past unrelated 
   const { commit, save, repo, nudge } = fixture()
   commit("initial scan tip", insideMargin)
   const scanner = nudge()
-  expect(await scanner.nudgeTurns(repo, sessionID)).toBe(10)
+  expect(await scanner.nudgeTurns(repo, sessionID, "memory")).toBe(10)
 
   // when: 예전 타임스탬프의 새 저장과 무관한 커밋을 차례로 검사한다
   save({ turn: 7, date: outsideMargin })
-  const afterSave = await scanner.nudgeTurns(repo, sessionID)
+  const afterSave = await scanner.nudgeTurns(repo, sessionID, "memory")
   commit("unrelated commit")
-  const afterUnrelated = await scanner.nudgeTurns(repo, sessionID)
+  const afterUnrelated = await scanner.nudgeTurns(repo, sessionID, "memory")
 
   // then: 시각 대신 새 범위를 읽고 그 범위에 저장이 없으면 이전 값을 쓴다
   expect([afterSave, afterUnrelated]).toEqual([3, 3])
@@ -101,9 +102,9 @@ it("uses the session start minus one hour as the first scan cutoff", async () =>
   save({ turn: 4, date: outsideMargin })
 
   // when: 각 HEAD에서 빈 캐시로 검사한다
-  const withOldSave = await nudge().nudgeTurns(repo, sessionID)
+  const withOldSave = await nudge().nudgeTurns(repo, sessionID, "memory")
   save({ turn: 7, date: insideMargin })
-  const withRecentSave = await nudge().nudgeTurns(repo, sessionID)
+  const withRecentSave = await nudge().nudgeTurns(repo, sessionID, "memory")
 
   // then: 첫 저장은 제외하지만 한 시간 여유 범위 안의 저장은 찾는다
   expect([withOldSave, withRecentSave]).toEqual([10, 3])
@@ -116,7 +117,7 @@ it("scans without a cutoff and still nudges when the session start time cannot b
   const failure = new Error("session lookup failed")
 
   // when: 빈 캐시로 첫 검사를 한다
-  const turns = await nudge(true, async () => { throw failure }).nudgeTurns(repo, sessionID)
+  const turns = await nudge(true, async () => { throw failure }).nudgeTurns(repo, sessionID, "memory")
 
   // then: `since` 없이 그 저장을 찾아 nudge를 내고, 실패는 경고로 남긴다
   expect(turns).toBe(6)
@@ -148,4 +149,26 @@ it("nudges at the threshold before there is a memory repository", async () => {
   expect(before).toBeUndefined()
   expect(threshold).toContain(`2 ${MEMORY_NUDGE_METADATA_TOKEN}`)
   expect(existsSync(bound.paths.repo)).toBe(false)
+})
+
+it("uses the identity's memory.agents nudge override for the threshold (omo wiring.ts:151-157)", async () => {
+  // given: 기본 임계값은 2이고 이 identity의 덮어쓰기는 3이다
+  const root = temp()
+  const host = createFakeServerContext({ directory: root })
+  host.setSession(sessionID, { id: sessionID, time: { created: Date.parse(sessionStartedAt) } } as never)
+  const identity = resolveAutoIdentity(root, join(root, "memory")).id
+  const memory = readSettings({ memory: { nudge: { every_user_turns: 2 }, agents: { [identity]: { nudge: { every_user_turns: 3 } } } } }, (problem) => { throw new Error(problem) }).memory
+  await registerMemory(host.context, memory, { memoryRoot: join(root, "memory"), warn: (error) => { throw error }, log: () => {}, notify: async () => {} })
+  const prompt = async (messageID: string) => {
+    const event = { sessionID, messageID, prompt: { text: "hi" }, delivery: "steer", metadata: undefined as Record<string, unknown> | undefined }
+    await host.fire("prompt", event as never)
+    return event.metadata?.[MEMORY_NOTICE_MARK]
+  }
+
+  // when
+  const notices = [await prompt("m1"), await prompt("m2"), await prompt("m3")]
+
+  // then
+  expect(notices.slice(0, 2)).toEqual([undefined, undefined])
+  expect(notices[2]).toContain(`3 ${MEMORY_NUDGE_METADATA_TOKEN}`)
 })

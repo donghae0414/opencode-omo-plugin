@@ -7,11 +7,18 @@
 // - settle은 opencode `experimental.idle` 훅이다(정상 종료 때만 실행됨). 대화는 omo처럼 transcript journal에서 읽는다. `register.ts`가
 //   journal을 reconcile한 뒤 `settled`·`compacting`을 부른다(omo `wiring-static.ts`의 settle 순서). 압축 직전에도 큐에 넣는다.
 // - senpi는 RPC task 자식에서 추출하지 않는다. 여기서는 부모가 있는 세션(서브에이전트 세션)에서 추출하지 않는다.
-// - 모델은 senpi처럼 `memory.facts.model`, 선언된 `categories.quick` 모델, 세션 모델 순서이고, 지금 쓸 수 있는 모델 목록에 있어야 한다.
+// - 모델은 omo `facts-model.ts`(`./facts-model.ts`)의 규칙이다: `memory.agents.<id>.facts.model` 또는 `memory.facts.model`, 선언된
+//   `categories.quick` 후보(`model`, `models`, `fallback_models`를 memory 모델 사다리로 고름), 세션 모델 순서이다. `exclude_models`를
+//   빼고, 지금 쓸 수 있는 모델 목록에 있어야 한다. facts 켬기와 debounce도 `memory.agents.<id>.facts`가 덮어쓴다.
 import type { Plugin } from "@opencode/plugin"
 import type { SessionContext } from "@opencode/plugin/promise/session"
 import { Error as ToolError } from "@opencode/plugin/promise/tool"
 import type { CategorySettings, MemorySettings } from "../options.ts"
+import { resolveFactsModel } from "./facts-model"
+import { resolveAgentFactsSettings } from "./reflection-settings"
+import { resolveMemorySessionModel } from "./session-context-resolver"
+import { memoryConfig } from "./worker/config"
+import { createModelRegistry } from "./worker/model-registry"
 import { loadFactsPersona } from "./core/facts/assets/assets"
 import { FACTS_AGREEMENT_TOOL_NAME } from "./facts/facts-agreement-tool"
 import { factsPrompt } from "./facts/facts-oversized-budget"
@@ -41,8 +48,9 @@ export async function registerFactsExtractor(
   ctx: Context,
   deps: {
     readonly sessions: Pick<MemorySessions, "get">
-    readonly settings: Pick<MemorySettings, "facts" | "agreements">
+    readonly settings: MemorySettings
     readonly categories: Readonly<Record<string, CategorySettings>>
+    readonly excludeModels: readonly string[]
     readonly warn: (error: unknown) => void
     readonly log: (message: string) => void
     /** 테스트만 넘긴다. 기본값은 senpi의 facts 실행 기한이다. */
@@ -61,8 +69,7 @@ export async function registerFactsExtractor(
 
   const launch = async (parentID: string, input: FactsLaunchInput): Promise<FactsLaunchOutcome> => {
     const separator = input.model.indexOf("/")
-    const variant = deps.settings.facts.model === undefined ? deps.categories.quick?.model?.variant : undefined
-    const model = { providerID: input.model.slice(0, separator), id: input.model.slice(separator + 1), ...(variant === undefined ? {} : { variant }) }
+    const model = { providerID: input.model.slice(0, separator), id: input.model.slice(separator + 1), ...(input.thinking === undefined ? {} : { variant: input.thinking }) }
     const child = await ctx.session.create({ parentID, agent: FACTS_AGENT, model, title: "memory facts extraction" }).catch((error: unknown) => {
       deps.warn(error)
       return undefined
@@ -96,22 +103,20 @@ export async function registerFactsExtractor(
     }
   }
 
-  const resolveModel = async (parentID: string): Promise<FactsModelResolution> => {
-    const quick = deps.categories.quick
-    if (deps.settings.facts.model === undefined && quick?.disable === true) return { kind: "unavailable", cause: "not_found" }
-    const selector = deps.settings.facts.model ?? (quick?.model === undefined ? await sessionModel(parentID) : `${quick.model.providerID}/${quick.model.id}`)
-    if (selector === undefined) return { kind: "unavailable", cause: "not_found" }
-    const models = (await ctx.model.list({ location: { directory: ctx.location.directory } })).data
-    const found = models.find((item) => item.enabled && (`${item.providerID}/${item.modelID}` === selector || `${item.providerID}/${item.id}` === selector))
-    if (found === undefined) return { kind: "unavailable", cause: "model_unavailable" }
-    return { kind: "resolved", model: selector, contextWindow: found.limit.context, maxTokens: found.limit.output }
-  }
-
   // senpi는 세션의 현재 모델을 쓴다. opencode에서 설정의 기본 모델을 쓰는 세션은 `model`이 없다(실측). 그때는 마지막 턴이 쓴 모델이다.
-  const sessionModel = async (sessionID: string) => {
-    const model = (await ctx.session.get({ sessionID })).model
-      ?? (await ctx.session.context({ sessionID })).findLast((message) => message.type === "assistant")?.model
-    return model === undefined ? undefined : `${model.providerID}/${model.id}`
+  const resolveModel = async (parentID: string, identity: string): Promise<FactsModelResolution> => {
+    const models = (await ctx.model.list({ location: { directory: ctx.location.directory } })).data
+    const sessionModel = resolveMemorySessionModel(await ctx.session.get({ sessionID: parentID }), await ctx.session.context({ sessionID: parentID }))
+    const config = memoryConfig({ categories: deps.categories, excludeModels: deps.excludeModels, memory: deps.settings }).config
+    const resolution = resolveFactsModel(config, createModelRegistry(models), sessionModel, identity)
+    if (resolution.kind !== "resolved") return { kind: "unavailable", cause: resolution.cause }
+    const found = models.find((item) => item.enabled && (`${item.providerID}/${item.modelID}` === resolution.model || `${item.providerID}/${item.id}` === resolution.model))
+    return {
+      kind: "resolved",
+      model: resolution.model,
+      ...(resolution.thinking === undefined ? {} : { thinking: resolution.thinking }),
+      ...(found === undefined ? {} : { contextWindow: found.limit.context, maxTokens: found.limit.output }),
+    }
   }
 
   const extractor = (session: MemorySession, sessionID: string) => {
@@ -124,8 +129,8 @@ export async function registerFactsExtractor(
     const identity = { id: session.identity, paths: session.paths }
     const runner = new FactsExtractorRunner({
       identity,
-      settings: () => deps.settings,
-      resolveModel: () => resolveModel(state.parent),
+      settings: () => ({ ...deps.settings, facts: resolveAgentFactsSettings(deps.settings, session.identity) }),
+      resolveModel: () => resolveModel(state.parent, session.identity),
       launch: (input) => launch(state.parent, input),
       logger,
       ...(deps.deadlineMs === undefined ? {} : { deadlineMs: deps.deadlineMs }),
@@ -133,8 +138,8 @@ export async function registerFactsExtractor(
     state.wiring = createMemoryFactsWiring({
       identity: session.identity,
       identityPaths: session.paths,
-      factsEnabled: () => deps.settings.facts.enabled,
-      debounceSettles: () => deps.settings.facts.debounceSettles,
+      factsEnabled: () => resolveAgentFactsSettings(deps.settings, session.identity).enabled,
+      debounceSettles: () => resolveAgentFactsSettings(deps.settings, session.identity).debounceSettles,
       extractor: {
         launchPending: (signal) => track(runner.launchPending(signal)),
         reconcilePending: (signal) => track(runner.reconcilePending(signal)),
@@ -149,10 +154,11 @@ export async function registerFactsExtractor(
   }
 
   const conversation = async (sessionID: string) => {
-    if (runs.has(sessionID) || !deps.settings.facts.enabled) return undefined
+    if (runs.has(sessionID)) return undefined
     if ((await ctx.session.get({ sessionID })).parentID !== undefined) return undefined
     const session = await deps.sessions.get(sessionID)
-    return session === undefined ? undefined : extractor(session, sessionID)
+    if (session === undefined || !resolveAgentFactsSettings(deps.settings, session.identity).enabled) return undefined
+    return extractor(session, sessionID)
   }
 
   const persona = loadFactsPersona()

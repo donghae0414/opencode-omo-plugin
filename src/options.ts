@@ -58,6 +58,8 @@ export type MemoryAgentOverrides = {
     readonly sandbox?: "auto" | "required" | "off"
   }
   readonly soul?: { readonly edit_notice?: boolean }
+  readonly nudge?: { readonly enabled?: boolean; readonly every_user_turns?: number }
+  readonly facts?: { readonly enabled?: boolean; readonly debounce_settles?: number; readonly model?: string }
 }
 
 /** omo.json `memory`의 키 중 이 플러그인이 읽는 키이다. 기본값은 senpi 설정 스키마(`omo-config-core` `schema/memory.ts`)와 같다. */
@@ -107,7 +109,7 @@ const MEMORY_KEYS = new Set([
 const REFLECTION_KEYS = new Set(["enabled", "trigger", "merge", "category", "timeout_minutes", "max_concurrent_runs", "sandbox"])
 const TRIGGER_KEYS = new Set(["step_count", "on_compaction"])
 const SOUL_KEYS = new Set(["edit_notice"])
-const AGENT_KEYS = new Set(["reflection", "soul"])
+const AGENT_KEYS = new Set(["reflection", "soul", "nudge", "facts"])
 const isMerge = (item: unknown): item is "auto" | "integration" => item === "auto" || item === "integration"
 const isSandbox = (item: unknown): item is "auto" | "required" | "off" => item === "auto" || item === "required" || item === "off"
 const isName = (item: unknown): item is string => typeof item === "string" && item.length > 0
@@ -220,9 +222,23 @@ function readAgents(value: unknown, report: (problem: string) => void): Record<s
     if (!isRecord(entry)) continue
     const reflection = readReflectionLayer(`${name}.reflection`, entry.reflection, report)
     const soul = readSection(`${name}.soul`, entry.soul, SOUL_KEYS, report).pick("edit_notice", isBoolean, undefined, "true or false")
+    // omo `OmoMemoryNudgeLayerSchema`, `OmoMemoryFactsLayerSchema`(`schema/memory.ts:231-244`)와 같은 범위이다.
+    const nudgeSection = readSection(`${name}.nudge`, entry.nudge, NUDGE_KEYS, report)
+    const nudge = definedFields({
+      enabled: nudgeSection.pick("enabled", isBoolean, undefined, "true or false"),
+      every_user_turns: nudgeSection.pick("every_user_turns", (item): item is number => isCount(item, 1), undefined, "a positive integer"),
+    })
+    const factsSection = readSection(`${name}.facts`, entry.facts, FACTS_KEYS, report)
+    const facts = definedFields({
+      enabled: factsSection.pick("enabled", isBoolean, undefined, "true or false"),
+      debounce_settles: factsSection.pick("debounce_settles", (item): item is number => isCount(item, 1), undefined, "a positive integer"),
+      model: factsSection.pick("model", isName, undefined, 'a non-empty "provider/model" string'),
+    })
     result[id] = {
       ...(reflection === undefined ? {} : { reflection }),
       ...(soul === undefined ? {} : { soul: { edit_notice: soul } }),
+      ...(entry.nudge === undefined ? {} : { nudge }),
+      ...(entry.facts === undefined ? {} : { facts }),
     }
   }
   return result
@@ -245,10 +261,12 @@ function readReflectionLayer(name: string, value: unknown, report: (problem: str
     step_count: trigger.pick("step_count", (item): item is number => isCount(item, 0), undefined, "an integer of 0 or more"),
     on_compaction: trigger.pick("on_compaction", isBoolean, undefined, "true or false"),
   }
-  const defined = <T extends object>(object: T) => Object.fromEntries(Object.entries(object).filter(([, item]) => item !== undefined)) as T
-  const triggerLayer = defined(triggerFields)
-  return { ...defined(fields), ...(Object.keys(triggerLayer).length === 0 ? {} : { trigger: triggerLayer }) }
+  const triggerLayer = definedFields(triggerFields)
+  return { ...definedFields(fields), ...(Object.keys(triggerLayer).length === 0 ? {} : { trigger: triggerLayer }) }
 }
+
+/** 값이 있는 키만 남긴다(agent 덮어쓰기의 layer). */
+const definedFields = <T extends object>(object: T) => Object.fromEntries(Object.entries(object).filter(([, item]) => item !== undefined)) as T
 
 function readSection(name: string, value: unknown, keys: ReadonlySet<string>, report: (problem: string) => void) {
   let object: Readonly<Record<string, unknown>> = {}

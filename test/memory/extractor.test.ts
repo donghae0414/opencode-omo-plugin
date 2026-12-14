@@ -8,6 +8,7 @@ import { readSettings } from "../../src/options.ts"
 import { agreementItemsOf } from "../../src/memory/core/agreements/ledger-file"
 import { FACTS_AGENT } from "../../src/memory/extractor.ts"
 import { registerMemory } from "../../src/memory/register.ts"
+import { resolveAutoIdentity } from "../../src/memory/core/identity/resolve.ts"
 
 // 메시지·세션·모델 모양은 실제 opencode serve에서 본 값을 따른다: session.context 메시지(QA E11 영수증), 세션의 `outcome`,
 // model.list의 `limit`(client generated types).
@@ -30,17 +31,19 @@ const conversation = [
     time: { created: 1797210346681 }, content: [{ type: "text", text: "Understood, no emojis in commit messages." }],
   },
 ]
-const luna = { id: "gpt-6-luna", modelID: "gpt-6-luna", providerID: "openai", enabled: true, limit: { context: 400000, output: 128000 } }
+// ChatGPT plan의 openai 모델은 opencode가 가격을 비운다(`cost: []`, opencode `packages/core/src/plugin/provider/openai.ts:296-321`).
+const luna = { id: "gpt-6-luna", modelID: "gpt-6-luna", providerID: "openai", enabled: true, limit: { context: 400000, output: 128000 }, cost: [] }
 
-async function fixture({ seedRepo = true, sessionModel = true, deadlineMs = undefined as number | undefined } = {}) {
+async function fixture({ seedRepo = true, sessionModel = true, deadlineMs = undefined as number | undefined, memoryOptions = {} as Record<string, unknown>, excludeModels = [] as string[] } = {}) {
   const host = createFakeServerContext({ directory: work })
-  const memory = readSettings({ memory: { facts: { debounce_settles: 1 } } }, () => {}).memory
+  const memory = readSettings({ memory: { facts: { debounce_settles: 1 }, ...memoryOptions } }, (problem) => { throw new Error(problem) }).memory
   const warnings: unknown[] = []
   const registered = await registerMemory(host.context, memory, {
     warn: (error) => void warnings.push(error),
     log: () => {},
     notify: async () => {},
     memoryRoot: join(root, "memory"),
+    excludeModels,
     ...(deadlineMs === undefined ? {} : { factsDeadlineMs: deadlineMs }),
   })
   const tool = (name: string) => host.tools().find((candidate) => candidate.name === name)!
@@ -290,6 +293,50 @@ describe("facts extractor", () => {
     expect(skipped).toEqual({ creates: 0, failures: [] })
     expect(host.creates).toHaveLength(1)
     expect(host.removes).toEqual([{ sessionID: "ses_child1" }])
+  })
+
+  // omo `facts-model.ts:24`와 `wiring-runtime.ts:179-188`: `memory.agents.<id>.facts`가 그 identity의 모델과 켜기를 덮어쓴다.
+  it("uses the identity's memory.agents facts model over the session model", async () => {
+    // given
+    const sol = { ...luna, id: "gpt-6-sol", modelID: "gpt-6-sol" }
+    const identity = resolveAutoIdentity(work, join(root, "memory")).id
+    const { host, registered } = await fixture({ memoryOptions: { agents: { [identity]: { facts: { model: "openai/gpt-6-sol" } } } } })
+    host.setModels([luna, sol] as never)
+    host.setWait(async ({ sessionID }) => host.setSession(sessionID, { id: sessionID, parentID: "s1", outcome: "succeeded" } as unknown as SessionInfo))
+
+    // when
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts!.settled()
+
+    // then
+    expect(host.creates.map((create) => create.model)).toEqual([{ providerID: "openai", id: "gpt-6-sol" }])
+  })
+
+  it("does not extract when the identity's memory.agents facts override turns facts off", async () => {
+    // given
+    const identity = resolveAutoIdentity(work, join(root, "memory")).id
+    const { host, registered } = await fixture({ memoryOptions: { agents: { [identity]: { facts: { enabled: false } } } } })
+
+    // when
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts!.settled()
+
+    // then
+    expect(host.creates).toEqual([])
+  })
+
+  // omo `facts-model.ts:17-23`: exclude_models에 든 세션 모델은 물려받지 않는다.
+  it("skips when exclude_models removes the session model", async () => {
+    // given
+    const { host, registered, paths } = await fixture({ excludeModels: ["openai/gpt-6-luna"] })
+
+    // when
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts!.settled()
+
+    // then
+    expect(host.creates).toEqual([])
+    expect(failureReasons(paths)).toEqual([])
   })
 
   it("does not extract from a subagent session", async () => {
