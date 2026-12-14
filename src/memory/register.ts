@@ -13,6 +13,9 @@ import { createMemoryProjection } from "./projection.ts"
 import { createMemoryReadVersionCapture } from "./read-versions.ts"
 import type { Notice } from "../goal/notice.ts"
 import { registerAgreementsCommand } from "./agreements-command.ts"
+import { registerMemoryCommands } from "./commands/register.ts"
+import { MEMORY_COMMAND_SOURCE, type MemoryCommandDeps } from "./commands/shared.ts"
+import { createMemoryNudge } from "./nudge.ts"
 import { registerFactsExtractor } from "./extractor.ts"
 import { createMemoryNotice } from "./notice.ts"
 import { createMemorySessions, type MemorySessions } from "./sessions.ts"
@@ -46,13 +49,14 @@ export async function registerMemory(
 ) {
   const now = options.now ?? Date.now
   const directory = ctx.location.directory
-  const sessions = createMemorySessions({
-    storage: ctx.storage,
+  const memoryRoot = options.memoryRoot ?? defaultMemoryRoot()
+  const sessions = createMemorySessions({ storage: ctx.storage, settings, directory, memoryRoot, now, log: options.log })
+  const commandDeps = (deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts">): MemoryCommandDeps => ({
+    ...deps,
     settings,
-    directory,
-    memoryRoot: options.memoryRoot ?? defaultMemoryRoot(),
+    notify: options.notify,
+    session: ctx.session,
     now,
-    log: options.log,
   })
   const tool = {
     session: ctx.session,
@@ -67,6 +71,7 @@ export async function registerMemory(
     await registerMemoryTool(ctx.tool, { sessions: unbound, ...tool })
     await registerAgreementsCommand(ctx.command, { sessions: unbound, notify: options.notify, now })
     const projection = createMemoryProjection({ sessions: unbound, session: ctx.session, storage: ctx.storage, settings, now, warn: options.warn })
+    await registerMemoryCommands(ctx.command, commandDeps({ sessions: unbound, bustPromptCache: projection.refresh }))
     await ctx.session.hook("context", safeHook(options.warn, projection.context))
     return { sessions: unbound }
   }
@@ -78,7 +83,13 @@ export async function registerMemory(
   const projection = createMemoryProjection({ sessions, session: ctx.session, storage: ctx.storage, settings, now, warn: options.warn })
   const reads = createMemoryReadVersionCapture(sessions, directory)
   const permission = createOwnRepoReadPermission(sessions, directory)
-  const notice = createMemoryNotice({ sessions, settings, log: options.log, notify: options.notify })
+  const nudge = createMemoryNudge({
+    settings: () => settings.nudge,
+    userTurns: sessions.userTurns,
+    sessionStartedAtMs: async (sessionID) => (await ctx.session.get({ sessionID })).time.created,
+    warn: options.warn,
+  })
+  const notice = createMemoryNotice({ sessions, settings, projection, nudge, log: options.log, warn: options.warn, notify: options.notify })
   const facts = await registerFactsExtractor(ctx, { sessions, settings, categories: options.categories ?? {}, warn: options.warn, log: options.log,
     ...(options.factsDeadlineMs === undefined ? {} : { deadlineMs: options.factsDeadlineMs }),
   })
@@ -88,17 +99,26 @@ export async function registerMemory(
 
   await registerMemoryTool(ctx.tool, { sessions, ...tool })
   await registerAgreementsCommand(ctx.command, { sessions, notify: options.notify, now })
+  await registerMemoryCommands(
+    ctx.command,
+    commandDeps({
+      sessions,
+      bustPromptCache: projection.refresh,
+      launchFacts: facts.launch,
+    }),
+  )
   await own.session.hook("context", safeHook(options.warn, projection.context))
   await own.session.hook("context", safeHook(options.warn, notice.context))
-  // senpi `prompt.ts`처럼 notice 입력의 실패는 경고만 남기고 notice 없이 보낸다.
-  await own.session.hook("prompt", safeHook(options.warn, notice.prompt))
-  // Omo-Turn 트레일러의 user turn 수이다. automation과 goal이 보낸 프롬프트는 사용자 입력이 아니다(senpi는 extension 입력을 세지 않는다).
-  // opencode에는 입력을 받아들인 뒤의 세션 훅이 없다. `prompt` 훅은 첨부와 스킬을 풀기 전에 실행되므로, 그 단계에서 실패한
-  // 입력도 센다(senpi는 받아들인 입력만 센다).
+  // Omo-Turn 트레일러와 nudge의 user turn 수이다. automation, goal, memory 명령이 보낸 프롬프트는 사용자 입력이 아니다
+  // (senpi는 extension 입력을 세지 않는다). opencode에는 입력을 받아들인 뒤의 세션 훅이 없다. `prompt` 훅은 첨부와 스킬을 풀기
+  // 전에 실행되므로, 그 단계에서 실패한 입력도 센다(senpi는 받아들인 입력만 센다). notice보다 먼저 세서 nudge가 이번 메시지를 포함한다.
   await own.session.hook("prompt", safeHook(options.warn, async (event) => {
-    if (event.metadata?.["automation"] !== undefined || event.metadata?.["source"] === "goal") return
+    const source = event.metadata?.["source"]
+    if (event.metadata?.["automation"] !== undefined || source === "goal" || source === MEMORY_COMMAND_SOURCE) return
     await sessions.countUserTurn(event.sessionID, event.messageID)
   }))
+  // senpi `prompt.ts`처럼 notice 입력의 실패는 경고만 남기고 notice 없이 보낸다.
+  await own.session.hook("prompt", safeHook(options.warn, notice.prompt))
   await own.tool.hook("execute.before", safeHook(options.warn, async (event) => {
     permission.before(event)
     await reads.before(event)
@@ -111,6 +131,7 @@ export async function registerMemory(
   const events = ctx.event.subscribe({ types: ["session.deleted"] })
   const forget = safeHook(options.warn, async (sessionID: string) => {
     permission.forget(sessionID)
+    nudge.forget(sessionID)
     await Promise.all([sessions.forget(sessionID), projection.forget(sessionID), facts.forget(sessionID)])
   })
   void safeHook(options.warn, async () => { for await (const event of events) await forget(event.data.sessionID) })()

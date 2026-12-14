@@ -41,11 +41,14 @@ import { E33_AGENTS, E33_OPTIONS, e33 } from "./scenarios/e33.ts"
 import { E34_CONFIG, e34 } from "./scenarios/e34.ts"
 import { E35_OPTIONS, e35 } from "./scenarios/e35.ts"
 import { E36_OPTIONS, e36 } from "./scenarios/e36.ts"
+import { e37 } from "./scenarios/e37.ts"
+import { e38 } from "./scenarios/e38.ts"
+import { E39_OPTIONS, e39 } from "./scenarios/e39.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
   E20: e20, E21: e21, E22: e22, E23: e23, E24: e24, E25: e25, E26: e26, E27: e27, E28: e28, E29: e29,
-  E30: e30, E31: e31, E32: e32, E33: e33, E34: e34, E35: e35, E36: e36,
+  E30: e30, E31: e31, E32: e32, E33: e33, E34: e34, E35: e35, E36: e36, E37: e37, E38: e38, E39: e39,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12 runs a subset; the default is every scenario.
@@ -102,6 +105,7 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
     const categories = { package: spec, options: E33_OPTIONS }
     const memoryOff = { package: spec, options: E35_OPTIONS }
     const factsFast = { package: spec, options: E36_OPTIONS }
+    const nudgeFast = { package: spec, options: E39_OPTIONS }
     env = await createQaEnv(
       id === "E12" ? { pluginSpec: lspOff, plugins: ["-opencode.goal", lspOff, probe] } :
       id === "E13" ? { pluginSpec, config: { agents: { explore: { system: USER_EXPLORE_SYSTEM } } } } :
@@ -126,6 +130,8 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       id === "E35" ? { pluginSpec: memoryOff, plugins: ["-opencode.goal", memoryOff, probe] } :
       // E36은 facts 추출을 settle마다 돌리는 플러그인과 프로브를 로드한다.
       id === "E36" ? { pluginSpec: factsFast, plugins: ["-opencode.goal", factsFast, probe] } :
+      // E39는 nudge를 2 user turn마다로 줄인 플러그인과 프로브를 로드한다.
+      id === "E39" ? { pluginSpec: nudgeFast, plugins: ["-opencode.goal", nudgeFast, probe] } :
       { pluginSpec, ...(id === "E7" ? { plugins: [pluginSpec] } : {}), ...(copy ? { env: copy.env } : {}) },
     )
     signal.throwIfAborted()

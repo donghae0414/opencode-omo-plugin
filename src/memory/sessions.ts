@@ -30,8 +30,13 @@ export interface MemorySessions {
    */
   countUserTurn(sessionID: string, messageID: string): Promise<void>
   userTurns(sessionID: string): Promise<number>
-  /** 같은 세션의 호출을 차례대로 실행한다. */
+  /** 같은 세션의 memory 도구 호출을 차례대로 실행한다. */
   serial<T>(sessionID: string, run: () => Promise<T>): Promise<T>
+  /**
+   * 같은 세션의 pin 기록 읽기·쓰기(`context`·`prompt` 훅)를 차례대로 실행한다. 도구 호출 queue(`serial`)와는 따로 둔다. 도구 호출은
+   * pin 기록을 쓰지 않으므로, 긴 memory 호출이 사용자 메시지의 `prompt` 훅을 막지 않게 한다.
+   */
+  pinSerial<T>(sessionID: string, run: () => Promise<T>): Promise<T>
   forget(sessionID: string): Promise<void>
 }
 
@@ -71,6 +76,7 @@ export function createMemorySessions(input: {
   const binding = new Map<string, Promise<MemorySession | undefined>>()
   const queues = new Map<string, Promise<unknown>>()
   const turnQueues = new Map<string, Promise<unknown>>()
+  const pinQueues = new Map<string, Promise<unknown>>()
   const conflicts = new Set<string>()
 
   const readTurns = async (sessionID: string): Promise<TurnRecord> => {
@@ -132,6 +138,7 @@ export function createMemorySessions(input: {
       return (await readTurns(sessionID)).turns
     },
     serial: (sessionID, run) => chain(queues, sessionID, run),
+    pinSerial: (sessionID, run) => chain(pinQueues, sessionID, run),
     async forget(sessionID) {
       bound.delete(sessionID)
       conflicts.delete(sessionID)

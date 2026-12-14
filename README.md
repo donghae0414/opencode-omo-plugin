@@ -90,7 +90,7 @@ Three more settings are recommended:
 | `keyword_detector` | `{}` | The same keys as omo's `keyword_detector`. `{ "disabled_keywords": ["ultrawork"] }`, or an `enabled_expansions` list without `"ultrawork"`, turns off the ultrawork keyword. |
 | `todo_fanout_reminder` | `true` | `false` turns off only the fan-out reminder on the first todo list of an ultrawork session (omo's `omo-senpi-todo-fanout-reminder-disabled`). |
 | `categories` | `{}` | Settings for each category agent, with a subset of the keys of omo's `categories.<name>`. See [Category agents](#category-agents). |
-| `memory` | `{}` | omo's `memory` keys `enabled` (`true`), `agent` (`"auto"`), `auto_identity` (`"path"`), `projection.max_entries_per_directory` (`0`), `projection.max_bytes` (`40960`), `compile_warn_tokens` (`30000`), `facts.enabled` (`true`), `facts.debounce_settles` (`4`), `facts.model`, `agreements.enabled` (`true`), `agreements.needs_human_threshold` (`3`) and `agreements.max_items` (`64`). `enabled: false` removes the projection. The `memory` tool stays, as in senpi, and every call returns senpi's "no memory identity bound" error. See [Memory](#memory). |
+| `memory` | `{}` | omo's `memory` keys `enabled` (`true`), `agent` (`"auto"`), `auto_identity` (`"path"`), `projection.max_entries_per_directory` (`0`), `projection.max_bytes` (`40960`), `compile_warn_tokens` (`30000`), `facts.enabled` (`true`), `facts.debounce_settles` (`4`), `facts.model`, `agreements.enabled` (`true`), `agreements.needs_human_threshold` (`3`), `agreements.max_items` (`64`), `nudge.enabled` (`true`) and `nudge.every_user_turns` (`10`). `enabled: false` removes the projection. The `memory` tool stays, as in senpi, and every call returns senpi's "no memory identity bound" error. See [Memory](#memory). |
 
 The explore prompt only names the LSP tools that are registered, so with `lsp.enabled: false` or an `lsp_*` name in `disabled_tools` it never tells the model to call a missing tool. A malformed option is reported in the server log and its default is used.
 
@@ -359,12 +359,26 @@ The plugin gives the agent senpi's persistent memory core: a git repository of m
 - **Identity.** With `memory.agent: "auto"`, the id is the slug of the session directory name and the first 8 hex digits of the SHA-256 of its absolute path, for example `my-app-1a2b3c4d`. With `memory.auto_identity: "git"`, every linked git worktree uses the id of its main checkout. Another `memory.agent` value is a named identity. The session keeps the identity it was bound to.
 - **The `memory` tool.** Commands: `create`, `str_replace`, `insert`, `delete`, `rename`, `update_description`, `apply_patch`. Each change is one git commit with the trailers `Omo-Writer`, `Omo-Session`, `Omo-Turn` and `Omo-Claim-Source`. A `source: "user"` write keeps its user source only when `user_quote` is your whole reply (a short approval such as `yes` or `네`) to the proposal right before it. Calls of one session run one at a time, and a writer lock keeps processes apart.
 - **Stale reads.** When the agent reads a memory file with `read` and the file changes before the agent writes it, the write fails with `changed since your read`.
-- **Projection.** Each request gets one system part with the files under `system/` and a list of the other files. A session keeps the bytes of its first request until the next compaction, so a write does not change the prompt cache. New sessions see the new notes.
+- **Projection.** Each request gets one system part with the files under `system/` and a list of the other files. A session keeps the bytes of its first request until the next compaction or `/recompile`, so a write does not change the prompt cache. New sessions see the new notes.
+- **Notices.** With your next message the agent gets a hidden `<memory_notice>` when other writers changed memory after the session's prompt was fixed, when a note's `expires` time has passed, or when `memory.nudge.every_user_turns` of your messages came without a memory save.
 - **Permissions.** For a file outside the session directory, opencode checks `external_directory` and then `read`, and each check follows your permission config (with an empty `permission: {}`, `external_directory` is already allowed). The plugin changes only one case: when a check made for a `read` call of the session itself returns `ask`, and the real path of the target is inside the session's bound memory repository, the plugin changes `ask` to `allow`. This includes a directory listing of a folder in the repository, as senpi never asks before it reads its own memory. The plugin pins the real path of the repository the first time it checks it, and resolves symbolic links in the target, or in its nearest existing parent when the target does not exist yet. A target that resolves outside the repository, a broken link and the `.git` folder (in any letter case, as in senpi) stay `ask`. A `deny`, every other tool (writes included) and every other path stay as your config says.
 
 - **Agreements.** `system/agreements.md` is the ledger of standing working agreements with you, with how often each was broken. After a turn ends normally, the plugin queues the new part of the conversation. Every `memory.facts.debounce_settles` turns (`4`), a hidden `memory-facts` subagent reads the queued conversation in a child session, records durable facts and corrections with `record_fact` and `record_agreement`, and the plugin commits them (facts to `notes/facts/<YYYY-MM>.md`) and removes the child session. The extractor uses `memory.facts.model`, else the `categories.quick` model, else the session's model. When an agreement is broken `memory.agreements.needs_human_threshold` times (`3`), the agent gets a notice to stop and ask you, and the TUI shows a warning once. `/agreements` lists your agreements; `/agreements add [--project] <text>` records one in your words; `/agreements ack <id>` resets its count; `/agreements drop <id>` removes it. The output is a TUI notice.
 
-senpi's recall, reflection, dream, sync, people records and the other memory commands are not in the plugin yet. [docs/harness-status.md](docs/harness-status.md) lists them.
+- **Commands.** The output is a TUI notice; an error is shown as a command error.
+
+| Command | Does |
+|---|---|
+| `/memory [adopt \| doctor [--json] \| unlock <lock path> [--force]]` | Show the committed notes; commit edits made outside the tool; check the repository; remove a stranded git lock |
+| `/memfs <status\|init\|sync\|repair\|reset\|backup\|restore\|diff\|tokens>` | Inspect and maintain the repository. `reset` needs `--force` and writes a backup first; `restore` needs a backup name |
+| `/memory-init` | Create the repository and ask the agent to write its first notes (senpi's `/init`; opencode's `/init` writes AGENTS.md) |
+| `/remember <text>` | Ask the agent to save the text |
+| `/recompile` | Rebuild the memory part of the prompt from the latest notes on the next request |
+| `/memory-repository <set\|unset\|status\|push> [url]` | Configure a push-only mirror remote. The plugin pushes only on `push` and `/memfs sync`, never after each commit |
+| `/facts [retry [--conversation <id>]]` | Show the facts extractor's queue and failures; retry parked batches |
+| `/doctor [--json]` | Run the memory health checks and repair missing `name:` in skill files |
+
+senpi's recall, reflection, dream, desktop sync, people records and their commands are not in the plugin yet. [docs/harness-status.md](docs/harness-status.md) lists them.
 
 ## Limitations
 

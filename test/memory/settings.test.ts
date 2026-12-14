@@ -20,6 +20,7 @@ describe("memory settings", () => {
       compileWarnTokens: 30000,
       facts: { enabled: true, debounceSettles: 4 },
       agreements: { enabled: true, needsHumanThreshold: 3, maxItems: 64 },
+      nudge: { enabled: true, everyUserTurns: 10 },
     })
     expect(problems).toEqual([])
   })
@@ -34,6 +35,7 @@ describe("memory settings", () => {
       compile_warn_tokens: 1000,
       facts: { enabled: false, debounce_settles: 2, model: "openai/gpt-6-luna" },
       agreements: { enabled: false, needs_human_threshold: 5, max_items: 32 },
+      nudge: { enabled: false, every_user_turns: 3 },
     })
 
     // then
@@ -45,6 +47,7 @@ describe("memory settings", () => {
       compileWarnTokens: 1000,
       facts: { enabled: false, debounceSettles: 2, model: "openai/gpt-6-luna" },
       agreements: { enabled: false, needsHumanThreshold: 5, maxItems: 32 },
+      nudge: { enabled: false, everyUserTurns: 3 },
     })
     expect(problems).toEqual([])
   })
@@ -78,22 +81,26 @@ describe("memory settings", () => {
     ])
   })
 
-  it("keeps senpi's facts and agreements ranges", () => {
-    // given / when: OmoMemoryFactsSchema debounce_settles min 1, model min 1; OmoMemoryAgreementsSchema max_items 8..256
+  it("keeps senpi's facts, agreements and nudge ranges", () => {
+    // given / when: OmoMemoryFactsSchema debounce_settles min 1, model min 1; OmoMemoryAgreementsSchema max_items 8..256;
+    // OmoMemoryNudgeSchema every_user_turns min 1
     const { memory, problems } = read({
       facts: { debounce_settles: 0, model: "", category: "quick" },
       agreements: { needs_human_threshold: 0, max_items: 257 },
+      nudge: { every_user_turns: 0 },
     })
 
     // then
     expect(memory.facts).toEqual({ enabled: true, debounceSettles: 4 })
     expect(memory.agreements).toEqual({ enabled: true, needsHumanThreshold: 3, maxItems: 64 })
+    expect(memory.nudge).toEqual({ enabled: true, everyUserTurns: 10 })
     expect(problems).toEqual([
       'option "memory.facts.category" is not supported and is ignored',
       'option "memory.facts.model" must be a non-empty "provider/model" string',
       'option "memory.facts.debounce_settles" must be a positive integer',
       'option "memory.agreements.needs_human_threshold" must be a positive integer',
       'option "memory.agreements.max_items" must be an integer from 8 to 256',
+      'option "memory.nudge.every_user_turns" must be a positive integer',
     ])
   })
 

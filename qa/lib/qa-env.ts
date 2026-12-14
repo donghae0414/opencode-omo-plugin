@@ -15,6 +15,11 @@ const shapes = [
 
 class QaError extends Error {}
 
+// opencode는 access token이 이 시간 안에 끝날 때만 갱신한다(opencode `packages/core/src/credential.ts` `expiring`).
+const SERVICE_REFRESH_WINDOW_MS = 5 * 60_000
+// 시나리오 시도 하나(모델 turn 여러 번과 E39의 만료 대기)가 끝날 때까지 남아야 하는 access token 수명이다.
+const MIN_ACCESS_LIFE_MS = 20 * 60_000
+
 export function assertEvidenceSafe(path: string, text: string): void {
   const pattern = shapes.find(([, shape]) => shape.test(text))?.[0] ??
     [...secrets].find(([value]) => text.includes(value))?.[1]
@@ -56,6 +61,35 @@ function parseCredentials(text: string): unknown {
     if (error instanceof SyntaxError) throw new QaError("Invalid OpenCode credential JSON")
     throw error
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+/**
+ * QA 모델의 공급자가 쓰는 자격 증명의 access token이 남은 시간이다. `auth export`에서는 그 공급자의 활성 항목, 옛 auth.json에서는
+ * 공급자 키의 항목이다. OAuth가 아니거나 `expires`가 0(수명 없음)이면 끝이 없다.
+ */
+function accessLifeMs(credentials: unknown, now: number): number {
+  const provider = model.slice(0, model.indexOf("/"))
+  const value = Array.isArray(credentials)
+    ? credentials.find(entry => isRecord(entry) && entry.integrationID === provider && entry.active === true)?.value
+    : isRecord(credentials) ? credentials[provider] : undefined
+  if (!isRecord(value) || value.type !== "oauth" || typeof value.expires !== "number" || value.expires === 0) return Number.POSITIVE_INFINITY
+  return value.expires - now
+}
+
+/**
+ * 임시 QA 서버가 OAuth token을 갱신하지 못하게 한다. OpenAI는 갱신할 때마다 refresh token을 바꾸므로, 임시 서버가 갱신하면
+ * 사용자 서비스의 refresh token이 폐기된다. refresh를 비우고 `expires`를 0(수명 없음)으로 두면 opencode는 갱신을 시도하지 않는다.
+ * access token이 끝나면 임시 서버의 모델 호출은 인증 오류로 실패한다. 갱신은 사용자 서비스만 한다.
+ */
+function withoutRefresh(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutRefresh)
+  if (!isRecord(value)) return value
+  if (value.type === "oauth") return { ...value, refresh: "", expires: 0 }
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutRefresh(item)]))
 }
 
 function basic(password: string): string {
@@ -249,26 +283,51 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
     const source = await userService()
     const legacy = source === undefined ? await optionalFile(join(homedir(), ".local", "share", "opencode", "auth.json")) : undefined
     if (legacy !== undefined) {
-      rememberCredentials(parseCredentials(legacy))
-      await writeFile(join(data, "auth.json"), legacy, { mode: 0o600 })
+      const credentials = parseCredentials(legacy)
+      rememberCredentials(credentials)
+      // 옛 파일을 갱신할 서비스가 없다. 수명이 모자라면 임시 서버에서 갱신하지 않고 바로 멈춘다.
+      const life = accessLifeMs(credentials, Date.now())
+      if (life < MIN_ACCESS_LIFE_MS)
+        throw new QaError(`legacy auth.json access token has ${Math.max(0, Math.floor(life / 60_000))} min left; start the user service to refresh it`)
+      await writeFile(join(data, "auth.json"), JSON.stringify(withoutRefresh(credentials)), { mode: 0o600 })
     }
     await start()
     if (legacy === undefined) {
       if (!source) throw new QaError("no opencode credentials available")
-      const out = track(Bun.spawn(["opencode", "auth", "export", "--server", source.url], {
-        cwd: work, env: { ...env, OPENCODE_SERVER_PASSWORD: source.password },
-        stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 30_000,
-      }))
-      // Keep the piped bytes in memory only so the evidence scanner knows imported values, too.
-      const [pipe, scan] = out.stdout.tee()
+      const sourceEnv = { ...env, OPENCODE_SERVER_PASSWORD: source.password }
+      const exportCredentials = async () => {
+        const out = track(Bun.spawn(["opencode", "auth", "export", "--server", source.url], {
+          cwd: work, env: sourceEnv, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 30_000,
+        }))
+        // 내보낸 값은 메모리에만 둔다. 증거 검사기도 이 값을 알게 한다.
+        const [exported, text] = await Promise.all([out.exited, new Response(out.stdout).text()])
+        if (exported !== 0) throw new QaError("OpenCode auth export failed")
+        const credentials = parseCredentials(text)
+        if (Array.isArray(credentials) && credentials.length === 0) throw new QaError("no opencode credentials available")
+        rememberCredentials(credentials)
+        return credentials
+      }
+      let credentials = await exportCredentials()
+      let life = accessLifeMs(credentials, Date.now())
+      if (life < MIN_ACCESS_LIFE_MS) {
+        // 사용자 서비스가 스스로 갱신하게 한다. opencode는 갱신 창 안에서 모델 호출이 자격 증명을 읽을 때만 갱신한다.
+        // 그래서 창에 들어갈 때까지 기다린 뒤 서비스에 모델 호출 하나를 보낸다. 시간 자체가 조건이다.
+        const wait = Math.max(0, life - SERVICE_REFRESH_WINDOW_MS + 30_000)
+        console.log(`WORKING: waiting ${Math.ceil(wait / 60_000)} min for the user service to refresh its OAuth token`)
+        await Bun.sleep(wait)
+        const run = track(Bun.spawn(["opencode", "run", "--server", source.url, "--model", model, "--archived", "Reply with the single word OK."], {
+          cwd: work, env: sourceEnv, stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: 120_000,
+        }))
+        if (await run.exited !== 0) throw new QaError("the user service did not answer the refresh request")
+        credentials = await exportCredentials()
+        life = accessLifeMs(credentials, Date.now())
+        if (life < MIN_ACCESS_LIFE_MS)
+          throw new QaError(`the user service did not refresh its access token (${Math.max(0, Math.floor(life / 60_000))} min left)`)
+      }
       const input = track(Bun.spawn(["opencode", "auth", "import", "--server", url], {
-        cwd: work, env, stdin: pipe, stdout: "ignore", stderr: "ignore", timeout: 30_000,
+        cwd: work, env, stdin: Buffer.from(JSON.stringify(withoutRefresh(credentials))), stdout: "ignore", stderr: "ignore", timeout: 30_000,
       }))
-      const [exported, imported, text] = await Promise.all([out.exited, input.exited, new Response(scan).text()])
-      if (exported !== 0 || imported !== 0) throw new QaError("OpenCode auth transfer failed")
-      const credentials = parseCredentials(text)
-      if (Array.isArray(credentials) && credentials.length === 0) throw new QaError("no opencode credentials available")
-      rememberCredentials(credentials)
+      if (await input.exited !== 0) throw new QaError("OpenCode auth import failed")
     }
   } catch (error) {
     await stop()
