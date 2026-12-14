@@ -28,7 +28,7 @@ async function fixture() {
   const now = () => clock.now
   const log = () => {}
   const warn = (error: unknown): never => { throw error }
-  const sessions = createMemorySessions({ storage, settings, directory: root, memoryRoot: join(root, "memory"), now, log })
+  const sessions = createMemorySessions({ storage, settings, directory: root, memoryRoot: join(root, "memory"), now, log, oneShot: async () => false })
   const bound = await sessions.get(sessionID)
   if (bound === undefined) throw new Error("memory session did not bind")
   const repo = new GitMemoryRepo({ dir: bound.paths.repo, agentId: bound.identity })
