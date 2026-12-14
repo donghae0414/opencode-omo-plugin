@@ -23,8 +23,10 @@ import type { FactsRecordTool } from "./facts/facts-record-tool"
 import { createMemoryFactsWiring, type MemoryFactsWiring } from "./facts/facts-wiring"
 import type { MemorySession, MemorySessions } from "./sessions.ts"
 import { transcriptEntries } from "./transcript.ts"
+import type { TranscriptEntry } from "./core/journal/entries"
 
 export const FACTS_AGENT = "memory-facts"
+const leadKey = (sessionID: string) => `facts-lead:${sessionID}`
 const FACTS_TOOLS = [FACTS_RECORD_TOOL_NAME, FACTS_AGREEMENT_TOOL_NAME] as const
 
 type Context = {
@@ -34,6 +36,7 @@ type Context = {
   readonly model: Pick<Plugin.Context["model"], "list">
   readonly session: Pick<Plugin.Context["session"], "hook" | "context" | "get" | "create" | "prompt" | "wait" | "interrupt" | "remove">
   readonly location: { readonly directory: string }
+  readonly storage: Pick<Plugin.Context["storage"], "get" | "set" | "remove">
 }
 
 type Run = { readonly tools: readonly FactsRecordTool[]; terminated: boolean }
@@ -151,7 +154,19 @@ export async function registerFactsExtractor(
     if ((await ctx.session.get({ sessionID })).parentID !== undefined) return undefined
     const session = await deps.sessions.get(sessionID)
     if (session === undefined) return undefined
-    return { wiring: extractor(session, sessionID), entries: transcriptEntries(await ctx.session.context({ sessionID })) }
+    const entries = transcriptEntries(await ctx.session.context({ sessionID }))
+    // senpi journal은 압축 전 기록도 남아서 큐 항목의 lead(바로 앞 줄)가 늘 있다. opencode `session.context`는 압축 뒤만 주므로,
+    // 마지막으로 본 줄이 빠졌으면 저장해 둔 그 줄을 앞에 붙인다. 큐는 그 줄을 이미 넣은 끝으로 보고 lead로 쓴다(오너 결정).
+    const last = await ctx.storage.get(leadKey(sessionID)) as TranscriptEntry | undefined
+    const withLead = last === undefined || entries.some((entry) => entry.source_line_id === last.source_line_id) ? entries : [last, ...entries]
+    return {
+      wiring: extractor(session, sessionID),
+      entries: withLead,
+      remember: async () => {
+        const latest = entries.findLast((entry) => entry.kind !== "reasoning")
+        if (latest !== undefined) await ctx.storage.set(leadKey(sessionID), latest)
+      },
+    }
   }
 
   await ctx.agent.transform((editor) => {
@@ -206,6 +221,7 @@ export async function registerFactsExtractor(
       return undefined
     })
     await found?.wiring.onSettled(event.sessionID, found.entries)
+    await found?.remember()
   })
   await ctx.session.hook("compaction", async (event: Pick<SessionCompaction, "sessionID">) => {
     const found = await conversation(event.sessionID).catch((error: unknown) => {
@@ -213,9 +229,11 @@ export async function registerFactsExtractor(
       return undefined
     })
     await found?.wiring.enqueueSettled(event.sessionID, found.entries)
+    await found?.remember()
   })
   return {
     isExtraction: (sessionID: string) => runs.has(sessionID),
+    forget: (sessionID: string) => ctx.storage.remove(leadKey(sessionID)),
     /** 끝나지 않은 추출과 복구가 모두 끝날 때까지 기다린다. */
     async settled() {
       while (inFlight.size > 0) await Promise.allSettled([...inFlight])
