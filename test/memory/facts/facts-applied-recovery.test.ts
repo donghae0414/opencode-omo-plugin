@@ -19,7 +19,7 @@ import { remainingTestTime, useTestTimeout } from "./test-deadline.test-support"
 
 const PEOPLE: FactsPeopleRouting = { enabled: false, maxEntries: 40, maxEntryChars: 200 }
 const PROJECT = { scope: "project" as const, text: "The project runs tests with bun.", date: "2026-10-18" }
-import { writeRunJsonAtomic } from "../../../src/memory/facts/worker/run-artifacts"
+import { writeRunJsonAtomic } from "../../../src/memory/worker/run-artifacts"
 
 const CHILD = resolve(import.meta.dir, "facts-applied-reconcile-child.ts")
 const roots: string[] = []

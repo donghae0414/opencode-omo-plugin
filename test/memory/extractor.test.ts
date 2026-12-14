@@ -175,9 +175,9 @@ describe("facts extractor", () => {
     expect(agreementItemsOf(readFileSync(join(repo, "system", "agreements.md"), "utf8")).map((item) => item.text)).toEqual(["Never put emojis in commit messages."])
   })
 
-  it("keeps the last line across a compaction as the next entry's lead, overwrites it each settle, and forgets it with the session", async () => {
+  it("keeps the line before a compaction in the transcript journal, so the next entry's lead is the proposal", async () => {
     // given: 첫 추출은 기록하지 않고, 두 번째 추출은 압축 뒤 사용자의 답을 동의(user)로 기록한다
-    const { host, registered, call, repo } = await fixture()
+    const { host, registered, call, repo, paths } = await fixture()
     let runs = 0
     host.setWait(async ({ sessionID }) => {
       if (++runs === 2)
@@ -191,22 +191,20 @@ describe("facts extractor", () => {
 
     // when: 첫 settle 뒤 압축이 앞 메시지를 읽기에서 빼고, 사용자가 제안에 답한다
     await settle()
-    const first = host.store.get("facts-lead:s1")
     host.setMessages("s1", [
       { id: "msg_c1", type: "compaction", status: "completed", reason: "auto", summary: "s", time: { created: 1797210346700 } },
       { id: "msg_u2", type: "user", text: "네", time: { created: 1797210346800 } },
     ] as never)
     await settle()
-    const second = host.store.get("facts-lead:s1")
-    await host.deliver({ type: "session.deleted", id: "evt_1", created: 0, data: { sessionID: "s1" } } as never)
 
-    // then: 압축 뒤 첫 큐 항목의 lead는 압축 전 마지막 assistant 제안이다(senpi journal과 같음). 그래서 "네"가 그 제안에 대한 동의로 묶인다
-    expect(first).toMatchObject({ kind: "assistant", source_message_id: "msg_a1" })
+    // then: journal은 압축 전 줄을 남긴다(senpi journal과 같음). 압축 뒤 첫 큐 항목의 lead는 압축 전 마지막 assistant 제안이고, 그래서 "네"가
+    // 그 제안에 대한 동의로 묶인다
+    const journal = readFileSync(join(paths.transcripts, "s1", "transcript.jsonl"), "utf8")
+    expect(journal).toContain('"source_message_id":"msg_a1"')
+    expect(journal).toContain('"source_message_id":"msg_u2"')
     const payload = JSON.parse(host.prompts[1]!.text.slice(host.prompts[1]!.text.indexOf("\n\n") + 2))
     expect(payload.entries[0].entries.map((entry: { readonly source_message_id: string }) => entry.source_message_id)).toEqual(["msg_u2"])
     expect(readFileSync(join(repo, "notes", "facts", "2026-12.md"), "utf8")).toContain('Commit messages carry no emojis. (source: user replied "네" to proposal ')
-    expect(second).toMatchObject({ kind: "user", source_message_id: "msg_u2" })
-    expect(host.store.has("facts-lead:s1")).toBe(false)
   })
 
   it("interrupts a child that passes the deadline, removes it, and records deadline_exceeded", async () => {

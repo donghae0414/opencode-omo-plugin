@@ -25,7 +25,7 @@ import { ledgerTargets } from "./facts-failure-recording"
 import { describe } from "./facts-run-storage"
 import type { FactsExtractorRunnerOptions, FactsLaunchResult, FactsRunLedger } from "./facts-runner-types"
 import type { FactsTerminalWrites } from "./facts-terminal-writes"
-import { readRunJson, type RunOutcome } from "./worker/run-artifacts"
+import { readRunJson, type RunOutcome } from "../worker/run-artifacts"
 
 export interface FinalizeClaimedFactsRunInput {
   readonly runDir: string

@@ -6,9 +6,9 @@ import { readdir } from "../core/fs/resilient"
 import { join } from "node:path"
 
 import { describe, runLiveness } from "./facts-run-storage"
-import { emitMemoryReceipt, factsReceipt, type MemoryReceiptsPort } from "./receipts-port"
+import { emitMemoryReceipt, factsReceipt, type MemoryReceiptsPort } from "../receipts-port"
 import type { FactsRunLedger } from "./facts-runner-types"
-import { readRunJson, runOutcomeMatchesLedger, type RunOutcome } from "./worker/run-artifacts"
+import { readRunJson, runOutcomeMatchesLedger, type RunOutcome } from "../worker/run-artifacts"
 
 /**
  * Both terminal paths take the ledger: the caller records the run's queued endpoints in the

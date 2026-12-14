@@ -11,7 +11,7 @@ import { createFactsAgreementTool } from "./facts-agreement-tool"
 import { FACTS_AGREEMENTS_FILENAME } from "./facts-agreements"
 import { createFactsRecordTool, payloadExchanges } from "./facts-record-tool"
 import type { FactsExtractorRunnerOptions, FactsLaunchInput, FactsLaunchOutcome } from "./facts-runner-types"
-import { updateRunLedger, writeRunJsonAtomic, type RunOutcome } from "./worker/run-artifacts"
+import { updateRunLedger, writeRunJsonAtomic, type RunOutcome } from "../worker/run-artifacts"
 
 type RunInput = Pick<FactsLaunchInput, "runId" | "runDir" | "payload" | "model" | "deadlineMs"> & {
   readonly signal: AbortSignal

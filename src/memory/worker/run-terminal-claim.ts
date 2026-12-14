@@ -1,0 +1,1 @@
+export { claimRunTerminal, readRunTerminalClaim, runTerminalClaimMatches, runTerminalClaimPath, RunTerminalClaimUnrecoverableError, type RunTerminalClaim, type RunTerminalClaimKind } from "../core/reflection/terminal-claim"

@@ -11,7 +11,7 @@ import type { MemoryIdentity } from "../../../src/memory/core/identity/resolve"
 import { FactsExtractorRunner } from "../../../src/memory/facts/facts-runner"
 import { enqueue, fixture, runnerOptions } from "./facts-runner.test-support"
 import type { FactsRunLedger } from "../../../src/memory/facts/facts-runner-types"
-import { writeRunJsonAtomic } from "../../../src/memory/facts/worker/run-artifacts"
+import { writeRunJsonAtomic } from "../../../src/memory/worker/run-artifacts"
 
 const NOW = new Date("2026-08-16T12:00:00.000Z")
 

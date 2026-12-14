@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { proposalId } from "../../../src/memory/core/provenance/claim"
 import type { FactsQueueEntry } from "../../../src/memory/core/facts/schema"
 import type { TranscriptEntry } from "../../../src/memory/core/journal/entries"
+import { TranscriptJournal } from "../../../src/memory/core/journal/store"
 import { mkdir, readFile } from "node:fs/promises"
 import { join } from "node:path"
 
@@ -10,10 +11,10 @@ import { factsPrompt } from "../../../src/memory/facts/facts-oversized-budget"
 import { FACTS_RECORD_TOOL_NAME } from "../../../src/memory/facts/facts-record-tool"
 import { createMemoryFactsWiring } from "../../../src/memory/facts/facts-wiring"
 import { findTool, fixture } from "./facts-runner.test-support"
-import { writeRunJsonAtomic } from "../../../src/memory/facts/worker/run-artifacts"
+import { writeRunJsonAtomic } from "../../../src/memory/worker/run-artifacts"
 
 // #10488 / #10498 end to end through the real facts path: raw session entries (including a real image-only user message)
-// go through the transcript entries port and the facts wiring exactly as two settles do; only the SECOND queue entry (the one
+// go through the transcript journal and the facts wiring exactly as two settles do; only the SECOND queue entry (the one
 // holding the user's reply) reaches the extractor, as it does once the first was consumed; the facts child records the
 // decision through the real record_fact tool. Only the model's turn is scripted.
 
@@ -55,7 +56,8 @@ async function recordedReceipt(
         source_message_id: id,
       })
     }
-    await facts.enqueueSettled(conversation, branch)
+    await new TranscriptJournal({ journalDir: join(identity.paths.transcripts, conversation) }).append(branch)
+    await facts.enqueueSettled(conversation)
   }
   await settle([text("user", "Clean up the plugins."), text("assistant", PROPOSAL)])
   await settle([...after, text("assistant", "Done.")])

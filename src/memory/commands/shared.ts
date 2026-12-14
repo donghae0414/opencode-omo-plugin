@@ -14,6 +14,7 @@ import { redactSecretLikeMaterial } from "../core/sync/redact"
 import { memoryHookChecker } from "../engine.ts"
 import type { Notice } from "../../goal/notice.ts"
 import type { MemorySettings } from "../../options.ts"
+import type { ManualReflectionReceipt, ManualReflectionRequest } from "../reflection-wiring"
 import type { MemorySessions } from "../sessions.ts"
 
 
@@ -24,12 +25,14 @@ export interface MemoryCommandIdentity {
 
 export interface MemoryCommandDeps {
   readonly sessions: Pick<MemorySessions, "get">
-  readonly settings: Pick<MemorySettings, "compileWarnTokens" | "projection">
+  readonly settings: Pick<MemorySettings, "compileWarnTokens" | "projection" | "reflection" | "agents" | "soul" | "nudge" | "facts">
   readonly notify: (sessionID: string, notice: Notice) => Promise<void>
   /** `/remember`, `/memory-init`이 사용자 turn을 보낸다. */
   readonly session: Pick<Plugin.Context["session"], "prompt">
   /** `/recompile`: 컴파일 캐시를 비우고 모든 세션이 다음 turn에 HEAD로 다시 고정하게 한다. */
   readonly bustPromptCache: () => void
+  /** `/reflect`: 이 세션 identity에 manual reflection을 예약한다(omo `reflectionSink`). */
+  readonly requestReflection?: (sessionID: string, request: ManualReflectionRequest) => Promise<ManualReflectionReceipt>
   /** `/facts retry`: 이 세션 identity의 facts 추출을 한 번 시작한다. */
   readonly launchFacts?: (sessionID: string) => Promise<void>
   readonly now?: () => number

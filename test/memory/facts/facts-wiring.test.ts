@@ -1,3 +1,4 @@
+// senpi omo-senpi `components/memory/facts-wiring.test.ts`(oh-my-openagent ceec5ecc4b)를 import 경로만 바꾸어 옮겼다.
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtemp, mkdir, readdir } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -5,6 +6,7 @@ import { join } from "node:path"
 
 import { buildIdentityPaths, type MemoryIdentityPaths } from "../../../src/memory/core/identity/layout"
 import type { TranscriptEntry } from "../../../src/memory/core/journal/entries"
+import { TranscriptJournal } from "../../../src/memory/core/journal/store"
 
 import { createMemoryFactsWiring } from "../../../src/memory/facts/facts-wiring"
 import { realpathSync } from "node:fs"
@@ -42,12 +44,14 @@ function entry(kind: "user" | "assistant", messageId: string): TranscriptEntry {
   }
 }
 
-function transcript(count: number): readonly TranscriptEntry[] {
+/** Seeds the real journal so the wiring reads entries through TranscriptJournal. */
+async function seedJournal(paths: MemoryIdentityPaths, count: number): Promise<void> {
+  const journal = new TranscriptJournal({ journalDir: join(paths.transcripts, SESSION) })
   const entries: TranscriptEntry[] = []
   for (let index = 1; index <= count; index += 1) {
     entries.push(entry("user", `m${index}`), entry("assistant", `m${index}`))
   }
-  return entries
+  await journal.append(entries)
 }
 
 async function queueFileCount(paths: MemoryIdentityPaths): Promise<number> {
@@ -68,7 +72,7 @@ describe("facts wiring settle enqueue", () => {
     useTestTimeout(30_000)
     // given
     const paths = await fixture()
-    const entries = transcript(2)
+    await seedJournal(paths, 2)
     let launches = 0
     let signalLaunch: (() => void) | undefined
     const launched = new Promise<void>((resolve) => {
@@ -89,11 +93,11 @@ describe("facts wiring settle enqueue", () => {
     })
 
     // when
-    await wiring.onSettled(SESSION, entries)
-    await wiring.onSettled(SESSION, entries)
-    await wiring.onSettled(SESSION, entries)
+    await wiring.onSettled(SESSION)
+    await wiring.onSettled(SESSION)
+    await wiring.onSettled(SESSION)
     expect(launches).toBe(0)
-    await wiring.onSettled(SESSION, entries)
+    await wiring.onSettled(SESSION)
     await Promise.race([
       launched,
       new Promise<never>((_, reject) =>
@@ -106,14 +110,14 @@ describe("facts wiring settle enqueue", () => {
     expect(await queueFileCount(paths)).toBe(1)
   }, 30_000)
 
-  test("#given facts enabled and a new transcript delta #when settle runs #then one queue file is published", async () => {
+  test("#given facts enabled and a new journal delta #when settle runs #then one queue file is published", async () => {
     // given
     const paths = await fixture()
-    const entries = transcript(2)
+    await seedJournal(paths, 2)
     const wiring = wiringFor(paths, true)
 
     // when
-    const result = await wiring.enqueueSettled(SESSION, entries)
+    const result = await wiring.enqueueSettled(SESSION)
 
     // then
     expect(result.enqueued).toBe(true)
@@ -123,12 +127,12 @@ describe("facts wiring settle enqueue", () => {
   test("#given the same cursor #when settle runs twice #then no duplicate entry is published", async () => {
     // given
     const paths = await fixture()
-    const entries = transcript(2)
+    await seedJournal(paths, 2)
     const wiring = wiringFor(paths, true)
-    await wiring.enqueueSettled(SESSION, entries)
+    await wiring.enqueueSettled(SESSION)
 
     // when
-    const duplicate = await wiring.enqueueSettled(SESSION, entries)
+    const duplicate = await wiring.enqueueSettled(SESSION)
 
     // then
     expect(duplicate.enqueued).toBe(false)
@@ -138,48 +142,83 @@ describe("facts wiring settle enqueue", () => {
   test("#given facts disabled #when settle runs #then nothing is enqueued", async () => {
     // given
     const paths = await fixture()
-    const entries = transcript(2)
+    await seedJournal(paths, 2)
     const wiring = wiringFor(paths, false)
 
     // when
-    const result = await wiring.enqueueSettled(SESSION, entries)
+    const result = await wiring.enqueueSettled(SESSION)
 
     // then
     expect(result.enqueued).toBe(false)
     expect(await queueFileCount(paths)).toBe(0)
   }, 30_000)
 
-  test("#given an empty transcript #when settle runs #then nothing is enqueued", async () => {
+  test("#given an empty journal #when settle runs #then nothing is enqueued", async () => {
     // given
     const paths = await fixture()
     const wiring = wiringFor(paths, true)
 
     // when
-    const result = await wiring.enqueueSettled(SESSION, [])
+    const result = await wiring.enqueueSettled(SESSION)
 
     // then
     expect(result.enqueued).toBe(false)
     expect(await queueFileCount(paths)).toBe(0)
   }, 30_000)
 
-  test("#given a pre-aborted drain signal #when final-delta enqueue is requested #then no queue mutation starts", async () => {
+  test("#given a pre-aborted drain signal #when final-delta enqueue is requested #then no journal read or queue mutation starts", async () => {
     const paths = await fixture()
     const controller = new AbortController()
     controller.abort()
-    const wiring = wiringFor(paths, true)
-    const result = await wiring.enqueueSettled(SESSION, [entry("user", "m1")], controller.signal)
+    let journalReads = 0
+    const wiring = createMemoryFactsWiring({
+      identity: IDENTITY,
+      identityPaths: paths,
+      factsEnabled: () => true,
+      createJournal: () =>
+        ({
+          readEntries: async () => {
+            journalReads += 1
+            return [entry("user", "m1")]
+          },
+        }) as unknown as TranscriptJournal,
+    })
+
+    const result = await wiring.enqueueSettled(SESSION, controller.signal)
+
+    expect(result.enqueued).toBe(false)
+    expect(journalReads).toBe(0)
+    expect(await queueFileCount(paths)).toBe(0)
+  }, 30_000)
+
+  test("#given abort arrives while the final journal delta is being read #when enqueue reaches the queue boundary #then no queue mutation starts", async () => {
+    const paths = await fixture()
+    const controller = new AbortController()
+    const wiring = createMemoryFactsWiring({
+      identity: IDENTITY,
+      identityPaths: paths,
+      factsEnabled: () => true,
+      createJournal: () =>
+        ({
+          readEntries: async () => {
+            controller.abort()
+            return [entry("user", "m1")]
+          },
+        }) as unknown as TranscriptJournal,
+    })
+
+    const result = await wiring.enqueueSettled(SESSION, controller.signal)
 
     expect(result.enqueued).toBe(false)
     expect(await queueFileCount(paths)).toBe(0)
   }, 30_000)
-
 })
 
 describe("facts wiring session_start reconcile", () => {
   test("#given an inherited queue and default debounce #when the first settled turn arrives #then the backlog launches immediately", async () => {
     const paths = await fixture()
-    const entries = transcript(2)
-    await wiringFor(paths, true).enqueueSettled(SESSION, entries)
+    await seedJournal(paths, 2)
+    await wiringFor(paths, true).enqueueSettled(SESSION)
     let launches = 0
     const recovered = createMemoryFactsWiring({
       identity: IDENTITY,
@@ -195,17 +234,17 @@ describe("facts wiring session_start reconcile", () => {
     recovered.reconcileExtractor(SESSION)
     expect(launches).toBe(0)
 
-    await recovered.onSettled(SESSION, entries)
+    await recovered.onSettled(SESSION)
 
     expect(launches).toBe(1)
-    await recovered.onSettled(SESSION, entries)
+    await recovered.onSettled(SESSION)
     expect(launches).toBe(1)
   }, 30_000)
 
   test("#given backlog remains after a first-turn launch #when the same session rebinds and its next real turn settles #then backlog launches again", async () => {
     const paths = await fixture()
-    const entries = transcript(2)
-    await wiringFor(paths, true).enqueueSettled(SESSION, entries)
+    await seedJournal(paths, 2)
+    await wiringFor(paths, true).enqueueSettled(SESSION)
     let launches = 0
     const recovered = createMemoryFactsWiring({
       identity: IDENTITY,
@@ -218,12 +257,12 @@ describe("facts wiring session_start reconcile", () => {
         reconcilePending: async () => undefined,
       },
     })
-    await recovered.onSettled(SESSION, entries)
+    await recovered.onSettled(SESSION)
     expect(launches).toBe(1)
 
     recovered.reconcileExtractor(SESSION)
     expect(launches).toBe(1)
-    await recovered.onSettled(SESSION, entries)
+    await recovered.onSettled(SESSION)
 
     expect(launches).toBe(2)
   }, 30_000)
@@ -231,8 +270,8 @@ describe("facts wiring session_start reconcile", () => {
   test("#given a leftover queue file from a crashed run #when reconcile runs #then it is reported launchable", async () => {
     // given: a settle published an entry that no extractor ever consumed
     const paths = await fixture()
-    const entries = transcript(2)
-    await wiringFor(paths, true).enqueueSettled(SESSION, entries)
+    await seedJournal(paths, 2)
+    await wiringFor(paths, true).enqueueSettled(SESSION)
 
     // when: a fresh session starts and reconciles the durable queue
     const recovered = wiringFor(paths, true)
@@ -247,8 +286,8 @@ describe("facts wiring session_start reconcile", () => {
   test("#given facts disabled #when reconcile runs #then no leftover work is reported", async () => {
     // given
     const paths = await fixture()
-    const entries = transcript(2)
-    await wiringFor(paths, true).enqueueSettled(SESSION, entries)
+    await seedJournal(paths, 2)
+    await wiringFor(paths, true).enqueueSettled(SESSION)
 
     // when
     const launchable = await wiringFor(paths, false).reconcilePending()
@@ -260,9 +299,9 @@ describe("facts wiring session_start reconcile", () => {
   test("#given a consumed batch #when reconcile runs #then nothing is left to relaunch", async () => {
     // given
     const paths = await fixture()
-    const entries = transcript(2)
+    await seedJournal(paths, 2)
     const wiring = wiringFor(paths, true)
-    await wiring.enqueueSettled(SESSION, entries)
+    await wiring.enqueueSettled(SESSION)
 
     // when
     await wiring.markConsumed(await wiring.reconcilePending())

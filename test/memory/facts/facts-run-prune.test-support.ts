@@ -12,7 +12,7 @@ import type { FactsQueueEntry } from "../../../src/memory/core/facts/schema"
 
 import { reserveFactsRunDir } from "../../../src/memory/facts/facts-run-storage"
 import { exitedWithin } from "./worker/process-liveness.test-support"
-import { writeRunJsonAtomic } from "../../../src/memory/facts/worker/run-artifacts"
+import { writeRunJsonAtomic } from "../../../src/memory/worker/run-artifacts"
 import { remainingTestTime } from "./test-deadline.test-support"
 
 const holdLockFixture = join(import.meta.dir, "worker", "__fixtures__", "hold-lock.ts")

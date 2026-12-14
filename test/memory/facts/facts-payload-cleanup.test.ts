@@ -5,7 +5,7 @@ import { join } from "node:path"
 
 import { FactsExtractorRunner } from "../../../src/memory/facts/facts-runner"
 import { fixture, onlyRunDir, runnerOptions } from "./facts-runner.test-support"
-import { writeRunJsonAtomic } from "../../../src/memory/facts/worker/run-artifacts"
+import { writeRunJsonAtomic } from "../../../src/memory/worker/run-artifacts"
 
 const ABANDONED_RUN_ID = "facts-abandoned-1"
 const TERMINAL_RUN_ID = "facts-terminal-1"

@@ -23,7 +23,7 @@ import type {
   FactsRunLedger,
 } from "./facts-runner-types"
 import type { FactsTerminalWrites } from "./facts-terminal-writes"
-import { readRunJson } from "./worker/run-artifacts"
+import { readRunJson } from "../worker/run-artifacts"
 
 /** Artifact recovery, terminal finalization, and retention never create a model child. */
 export function createFactsRunMaintenance(

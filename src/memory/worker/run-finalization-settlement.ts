@@ -1,0 +1,102 @@
+import { join } from "node:path"
+
+import { maybeKillAt } from "../core/receipts/kill-point"
+
+import { emitMemoryReceipt, runOutcomeReceipt } from "../receipts-port"
+import { ensureReflectionCompletion, readReflectionCompletion } from "./completion"
+import { classifyReflectionFailure } from "./failure-policy"
+import { readReflectionHealth } from "./health"
+import { REFLECTION_HOST_STOPPING } from "./launcher-identity"
+import { ledgerCompletionRecord, resolveCompletionIdentity } from "./run-completion-record"
+import { readRunJson, updateRunLedger, writeRunJsonAtomic } from "./run-artifacts"
+import type {
+  DurableFinalizationDecision,
+  ReservationRunResult,
+  RunFinalizationContext,
+} from "./run-finalization-types"
+import { parseReservationRunLedger, type ReservationRunLedger } from "./reservation-run-ledger"
+
+export async function settleReservationRun(
+  context: RunFinalizationContext,
+  runDir: string,
+  inputLedger: ReservationRunLedger,
+  decision: DurableFinalizationDecision,
+): Promise<ReservationRunResult> {
+  const ledgerPath = join(runDir, "ledger.json")
+  const current = parseReservationRunLedger(await readRunJson<unknown>(ledgerPath))
+  if (current.runId !== inputLedger.runId) throw new Error("Finalization ledger run id changed")
+  const finalizedAt = current.finalizedAt ?? new Date(context.now()).toISOString()
+  await updateRunLedger(ledgerPath, {
+    finalizeOutcome: decision.outcome,
+    ...(decision.reason === undefined ? {} : { finalizeReason: decision.reason }),
+    ...(decision.detail === undefined ? {} : { finalizeDetail: decision.detail }),
+    ...(decision.integrationSha === undefined ? {} : { integrationSha: decision.integrationSha }),
+    finalizedAt,
+  })
+
+  const active = (await context.reservation.readState()).active
+  const completionsDir = join(context.identity.paths.reflection, "completions")
+  const existing = await readReflectionCompletion(completionsDir, current.runId)
+  const identity = await resolveCompletionIdentity(runDir, current, active, existing)
+  let launch
+  let park
+  if (active?.runId === current.runId) {
+    const deferred = decision.reason === REFLECTION_HOST_STOPPING
+    const failure = deferred ? undefined : classifyReflectionFailure(decision)
+    const transition = await context.reservation.complete(
+      current.runId,
+      decision.outcome,
+      deferred ? { deferPending: true } : failure === undefined ? undefined : { failure },
+    )
+    if (transition.launch !== undefined) context.launch?.(transition.launch)
+    launch = transition.launch
+    park = transition.park
+  }
+
+  // A durable record is the authority for its run id. Rebuilding one from the ledger folds in
+  // launch-dependent values (the current failure streak, `now()` when the ledger lacks a
+  // finalizedAt), so a replayed settlement can never reproduce it byte for byte; comparing
+  // would throw before final.json lands and the reconcile pass would replay this directory
+  // on every launch (#8437). Adopt it and finish the terminal artifacts instead.
+  const healthBefore = existing === null ? await readReflectionHealth(completionsDir) : undefined
+  const completion =
+    existing ??
+    (await ensureReflectionCompletion(
+      completionsDir,
+      ledgerCompletionRecord({
+        context,
+        current,
+        decision,
+        identity,
+        finishedAt: finalizedAt,
+        consecutiveFailures: decision.outcome === "failed" ? (healthBefore?.streak ?? 0) + 1 : 0,
+      }),
+    ))
+  await updateRunLedger(ledgerPath, { finalizePhase: "settled" })
+  await writeRunJsonAtomic(join(runDir, "final.json"), {
+    version: 1,
+    runId: current.runId,
+    outcome: decision.outcome,
+    finishedAt: finalizedAt,
+    generation: current.startedAt,
+    ...(decision.integrationSha === undefined ? {} : { integrationSha: decision.integrationSha }),
+    ...(decision.reason === undefined ? {} : { reason: decision.reason }),
+    ...(decision.recoveredFromWorktree === true ? { recoveredFromWorktree: true } : {}),
+  })
+  maybeKillAt("before-receipt")
+  await emitMemoryReceipt(
+    context.identity.paths.runtime,
+    runOutcomeReceipt(current, decision.outcome, decision),
+    context.receipts,
+    context.warn,
+  )
+  return {
+    runId: current.runId,
+    outcome: decision.outcome,
+    ...(decision.reason === undefined ? {} : { reason: decision.reason }),
+    ...(decision.detail === undefined ? {} : { detail: decision.detail }),
+    completion,
+    ...(launch === undefined ? {} : { launch }),
+    ...(park === undefined ? {} : { park }),
+  }
+}

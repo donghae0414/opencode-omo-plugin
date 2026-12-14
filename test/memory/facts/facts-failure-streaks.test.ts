@@ -10,7 +10,7 @@ import { FactsExtractorRunner } from "../../../src/memory/facts/facts-runner"
 import { seedTerminalRun } from "./facts-run-prune.test-support"
 import { fixture, onlyRunDir, runnerOptions } from "./facts-runner.test-support"
 import type { FactsFailurePort } from "../../../src/memory/facts/facts-failure-recording"
-import { writeRunJsonAtomic } from "../../../src/memory/facts/worker/run-artifacts"
+import { writeRunJsonAtomic } from "../../../src/memory/worker/run-artifacts"
 
 const ABANDONED_RUN_ID = "facts-abandoned-1"
 const ABANDONED_BATCH_ID = "11111111-1111-4111-8111-111111111111"

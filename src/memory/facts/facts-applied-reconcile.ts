@@ -17,7 +17,7 @@ import {
 } from "./facts-batch-apply"
 import { describe } from "./facts-run-storage"
 import type { FactsRunLedger } from "./facts-runner-types"
-import { readRunJson } from "./worker/run-artifacts"
+import { readRunJson } from "../worker/run-artifacts"
 
 /**
  * Settles `<facts>/applied/<batchId>/` envelopes an interrupted onboarding apply left behind, with

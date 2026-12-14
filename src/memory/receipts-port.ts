@@ -1,8 +1,6 @@
-// senpi omo-senpi `components/memory/receipts-port.ts`(oh-my-openagent ceec5ecc4b)를 이식했다.
-// 바꾼 점:
-// - facts 영수증과 공통 쓰기만 남긴다.
-// - memory-core 의존성이 있는 경우 실제 모듈에서 가져온다.
-import { appendMemoryReceiptOnce, type MemoryReceiptEvent, type MemoryReceiptInput } from "../core/receipts/receipts"
+// senpi omo-senpi `components/memory/receipts-port.ts`(oh-my-openagent ceec5ecc4b)를 이식했다. 코드는 원문과 같다.
+import { appendMemoryReceiptOnce, type MemoryReceiptEvent, type MemoryReceiptInput } from "./core/receipts/receipts"
+import type { ReflectionOutcome } from "./core/reflection/machine"
 
 export interface MemoryReceiptsPort {
   append(runtimeDir: string, input: MemoryReceiptInput): Promise<boolean>
@@ -11,6 +9,14 @@ export interface MemoryReceiptsPort {
 export const DEFAULT_RECEIPTS_PORT: MemoryReceiptsPort = { append: appendMemoryReceiptOnce }
 
 export type ReceiptWarn = (message: string, fields: Readonly<Record<string, unknown>>) => void
+
+export interface RunReceiptLedger {
+  readonly kind: "reflection" | "dream"
+  readonly runId: string
+  readonly trigger: string
+  readonly origin?: string
+  readonly startedAt: string
+}
 
 interface ReceiptExtra {
   readonly sha?: string
@@ -37,6 +43,32 @@ export async function emitMemoryReceipt(
       error: error instanceof Error ? error.message : String(error),
     })
   }
+}
+
+/** Generation is `ledger.startedAt`, the one value both a live emitter and a later backfill can read. */
+export function runReceipt(
+  ledger: RunReceiptLedger,
+  event: MemoryReceiptEvent,
+  extra: ReceiptExtra = {},
+): MemoryReceiptInput {
+  return {
+    kind: ledger.kind,
+    runId: ledger.runId,
+    trigger: ledger.origin ?? ledger.trigger,
+    event,
+    generation: ledger.startedAt,
+    ...defined(extra),
+  }
+}
+
+export function runOutcomeReceipt(
+  ledger: RunReceiptLedger,
+  outcome: ReflectionOutcome,
+  extra: { readonly integrationSha?: string; readonly reason?: string; readonly detail?: string },
+): MemoryReceiptInput {
+  if (outcome === "merged") return runReceipt(ledger, "merged", { sha: extra.integrationSha, detail: extra.detail })
+  if (outcome === "no_changes") return runReceipt(ledger, "no_changes", { detail: extra.detail })
+  return runReceipt(ledger, "failed", { reason: extra.reason ?? outcome, detail: extra.detail })
 }
 
 export function factsReceipt(batchId: string, event: MemoryReceiptEvent, extra: ReceiptExtra = {}): MemoryReceiptInput {

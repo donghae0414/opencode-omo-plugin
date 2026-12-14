@@ -1,0 +1,266 @@
+// senpi omo-senpi `components/memory/identity-runtime.ts`(oh-my-openagent ceec5ecc4b)를 이식했다.
+// 바꾼 점:
+// - 설정은 이 플러그인의 옵션(`worker/config.ts`)이다. 호스트 포트(모델 목록, 세션 모델, context)는 opencode API를 쓰므로 Promise이다.
+// - sandbox 쓰기 허용은 senpi agent 디렉터리 대신 opencode 데이터·상태·캐시 디렉터리이다(`opencodeStateDirs`). opencode는 이 디렉터리를
+//   cwd로 다시 찾지 않으므로 omo의 agent 디렉터리 환경 변수 고정(#8595)은 필요 없다.
+// - launch scope(`launch-facts.ts`)는 없다(아래 launch 주석).
+import { dirname, join } from "node:path"
+
+import { userHomeDir } from "./core/identity/home-directory"
+
+import { ReflectionReservationStore } from "./core/reflection/reservation"
+import { TranscriptJournal } from "./core/journal/store"
+import { sanitizeToSlug, type MemoryIdentity } from "./core/identity/resolve"
+import { type ReservedRun } from "./core/reflection/machine"
+import type { SenpiModelRegistryPort, SenpiModelPort } from "./worker/category/types"
+
+import type { ComponentLogger } from "./component-logger"
+import { ensureIdentityRuntimeDirs, type MemoryIdentityContext } from "./context"
+import type { MemoryConfigResult } from "./worker/config"
+import { createReflectionRunIdFactory } from "./reflection-run-id"
+import { buildSandboxTransform, type SandboxPolicy, type SandboxTransform } from "./sandbox"
+import { resolveAgentReflectionSettings } from "./reflection-settings"
+import { resolveReflectionTriggerConfig } from "./trigger-wiring"
+import {
+  SenpiSubprocessRunner,
+  reconcileReflectionRuns,
+  type ReflectionLiveSession,
+  type ReflectionReservationPort,
+  type ReflectionSessionModel,
+} from "./worker"
+import type { ReflectionSpawnArgs } from "./worker"
+
+export interface MemoryIdentityRuntimeDeps {
+  readonly loadConfig: (options: { readonly cwd?: string }) => MemoryConfigResult
+  readonly cwd: () => string
+  readonly resolveModelRegistry: () => Promise<SenpiModelRegistryPort<SenpiModelPort> | undefined>
+  readonly resolveSessionModel?: () => Promise<ReflectionSessionModel | undefined>
+  readonly resolveParentContextTokens?: () => Promise<number | undefined>
+  readonly resolveParentSessionId?: () => Promise<string | undefined>
+  readonly resolveParentCacheReusable?: () => Promise<boolean>
+  readonly resolveOtherPlugins?: () => Promise<readonly string[]>
+  readonly liveSession?: () => ReflectionLiveSession | undefined
+  readonly logger?: ComponentLogger
+  /** opencode 상태 디렉터리이다(데이터, 상태, 캐시, DB). sandbox가 자식에게 쓰기를 허용한다. */
+  readonly resolveAgentDirs?: () => readonly string[]
+}
+
+export interface MemoryIdentityRuntime {
+  readonly identity: MemoryIdentityContext
+  readonly store: ReflectionReservationStore
+  readonly reservationPort: ReflectionReservationPort
+  readonly runner: SenpiSubprocessRunner
+  launch(run: ReservedRun): Promise<void>
+  reconcile(signal?: AbortSignal, options?: { readonly waitPolicy?: "deadline" | "none" }): Promise<void>
+  /** Resolves once every launch started in this process has returned (a detached child may still be running). */
+  settled(): Promise<void>
+}
+
+function asMemoryIdentity(context: MemoryIdentityContext): MemoryIdentity {
+  return {
+    id: context.identity,
+    safeSlug: sanitizeToSlug(context.identity),
+    paths: context.identityPaths,
+  }
+}
+
+export function createIdentityRuntime(
+  identity: MemoryIdentityContext,
+  deps: MemoryIdentityRuntimeDeps,
+): MemoryIdentityRuntime {
+  const settings = deps.loadConfig({ cwd: deps.cwd() }).config.memory
+  const reflection = resolveAgentReflectionSettings(settings, identity.identity)
+  const store = new ReflectionReservationStore({
+    identity: asMemoryIdentity(identity),
+    config: resolveReflectionTriggerConfig(settings, identity.identity),
+    getJournal: async (conversationId: string) =>
+      new TranscriptJournal({ journalDir: `${identity.identityPaths.transcripts}/${conversationId}` }),
+    createRunId: createReflectionRunIdFactory({ identityPaths: identity.identityPaths }),
+  })
+
+  let sandboxState: { readonly transform: SandboxTransform } | undefined
+  // A deferred bwrap probe can degrade one spawn and not the next, so the state is reported per
+  // spawn, but only when it changes: a run of degraded spawns logs once, not once per spawn.
+  let reportedSandboxWarning: string | undefined
+  const reportSandboxState = (transform: SandboxTransform, runId: string | undefined): void => {
+    const warning = transform.warning
+    if (warning === reportedSandboxWarning) return
+    if (warning !== undefined) {
+      deps.logger?.warn("memory reflection sandbox degraded", { identity: identity.identity, runId, warning })
+    } else {
+      deps.logger?.info("memory reflection sandbox restored", { identity: identity.identity, runId })
+    }
+    reportedSandboxWarning = warning
+  }
+  const resolveAgentDirs = deps.resolveAgentDirs ?? (() => opencodeStateDirs(process.env))
+  const lazySandbox = async (spawnArgs: ReflectionSpawnArgs): Promise<ReflectionSpawnArgs> => {
+    if (sandboxState === undefined) {
+      const agentDirs = resolveAgentDirs()
+      const transform = buildSandboxTransform({
+        policy: reflection.sandbox as SandboxPolicy,
+        worktreeDir: identity.identityPaths.worktrees,
+        gitCommonDir: identity.identityPaths.repo,
+        payloadPaths: [identity.identityPaths.transcripts],
+        runtimeWrites: [
+          identity.identityPaths.reflectionSessions,
+          identity.identityPaths.reflection,
+          ...agentDirs,
+          ...(process.env.XDG_CONFIG_HOME === undefined ? [] : [process.env.XDG_CONFIG_HOME]),
+        ],
+        command: spawnArgs.command,
+        env: spawnArgs.env,
+      })
+      sandboxState = { transform }
+    }
+    const transformed = await sandboxState.transform(spawnArgs)
+    reportSandboxState(sandboxState.transform, spawnArgs.runId)
+    return transformed
+  }
+
+  const runner = new SenpiSubprocessRunner({
+    identity: asMemoryIdentity(identity),
+    memoryRoot: dirname(dirname(identity.durableRoot)),
+    reservation: store,
+    logger: deps.logger,
+    resolveModelRegistry: deps.resolveModelRegistry,
+    ...(deps.resolveSessionModel === undefined ? {} : { resolveSessionModel: deps.resolveSessionModel }),
+    ...(deps.resolveParentContextTokens === undefined
+      ? {}
+      : { resolveParentContextTokens: deps.resolveParentContextTokens }),
+    ...(deps.resolveParentSessionId === undefined ? {} : { resolveParentSessionId: deps.resolveParentSessionId }),
+    ...(deps.resolveParentCacheReusable === undefined
+      ? {}
+      : { resolveParentCacheReusable: deps.resolveParentCacheReusable }),
+    ...(deps.resolveOtherPlugins === undefined ? {} : { resolveOtherPlugins: deps.resolveOtherPlugins }),
+    loadConfig: (options) => deps.loadConfig(options ?? {}),
+    cwd: deps.cwd(),
+    sandbox: lazySandbox,
+    getTranscriptState: async (conversationId) =>
+      new TranscriptJournal({ journalDir: join(identity.identityPaths.transcripts, conversationId) }).getState(),
+    ...(deps.liveSession === undefined ? {} : { liveSession: deps.liveSession }),
+  })
+  // #7012: identities created before newer layout entries never got runtime/reflection-sessions
+  // (and other runtime dirs), and the lazy sandbox binds them writable, so bwrap died with
+  // "Can't find source path". Backfill every identity runtime dir once per runtime, before the
+  // runner can build the sandbox or spawn. Ported from #7236 by @AceRothstein71.
+  // A failed backfill must never be cached: forget it so the next launch retries, tell the user
+  // why in plain words with the next step, and still launch (the sandbox creates each directory it
+  // binds itself, so reflection keeps working for every directory that can exist).
+  let runtimeDirsReady: Promise<void> | undefined
+  const ensureRuntimeDirsOnce = (): Promise<void> => {
+    runtimeDirsReady ??= ensureIdentityRuntimeDirs(identity.identityPaths).catch((error: unknown) => {
+      runtimeDirsReady = undefined
+      deps.logger?.warn(
+        `memory reflection could not create its runtime directories under ${identity.identityPaths.root}: ${describe(error)}. Check that this directory is writable (permissions, free disk space); reflection keeps running and retries on the next run.`,
+      )
+    })
+    return runtimeDirsReady
+  }
+  const inFlight = new Set<Promise<void>>()
+  // opencode-omo-plugin: omo는 트리거 시점의 세션 사실(모델, context)을 launch scope에 담는다(senpi 이벤트 ctx는 핸들러가 끝나면
+  // 쓸 수 없다). opencode 세션 정보는 언제나 API로 읽을 수 있으므로 launch 때 읽는다. 그래서 launch scope는 없다.
+  const launch = (run: ReservedRun): Promise<void> => {
+    const tracked: Promise<void> = ensureRuntimeDirsOnce()
+      .then(() => runner.launch(run))
+      .then((result) => {
+        if (result.launch !== undefined) void launch(result.launch)
+      })
+      .catch((error: unknown) => {
+        deps.logger?.warn("memory reflection launch failed", { error: describe(error) })
+      })
+      .finally(() => inFlight.delete(tracked))
+    inFlight.add(tracked)
+    return tracked
+  }
+
+  let reconciliation: { readonly promise: Promise<void>; readonly signal: AbortSignal | undefined } | undefined
+  const runtime: MemoryIdentityRuntime = {
+    identity,
+    store,
+    reservationPort: store,
+    runner,
+    launch,
+    async settled(): Promise<void> {
+      while (inFlight.size > 0) await Promise.all([...inFlight])
+    },
+    async reconcile(signal?: AbortSignal, options?: { readonly waitPolicy?: "deadline" | "none" }): Promise<void> {
+      // The per-turn pass never waits on a run's deadline, so it does not join or start the shared flight.
+      if (options?.waitPolicy === "none") {
+        await reconcileReflectionRuns({
+          identity: asMemoryIdentity(identity),
+          reservation: store,
+          launch,
+          deferOnSchedulerContention: true,
+          waitPolicy: "none",
+          ...(signal === undefined ? {} : { signal }),
+        })
+        return
+      }
+      // One identity-wide pass, including any already-admitted durable transition. Its first
+      // observer owns cancellation; an independent caller retries a foreign abort once, and that
+      // retry always runs under the joiner's OWN signal (#11277): it waits for any flight a third
+      // caller opened meanwhile, then takes the shared slot itself, so a third caller's abort can
+      // never fail it. Never clear the flight on timeout alone: a committed transition may still
+      // be finishing.
+      const startFlight = (owner: AbortSignal | undefined) => {
+        const flight: { signal: AbortSignal | undefined; promise: Promise<void> } = {
+          signal: owner,
+          promise: Promise.resolve(),
+        }
+        flight.promise = reconcileReflectionRuns({
+          identity: asMemoryIdentity(identity),
+          reservation: store,
+          launch,
+          deferOnSchedulerContention: true,
+          ...(owner === undefined ? {} : { signal: owner }),
+        })
+          .then(() => undefined)
+          .finally(() => {
+            if (reconciliation === flight) reconciliation = undefined
+          })
+        return flight
+      }
+      for (let attempt = 0; ; attempt += 1) {
+        signal?.throwIfAborted()
+        if (attempt > 0) {
+          while (reconciliation !== undefined) await reconciliation.promise.catch(() => {})
+        }
+        signal?.throwIfAborted()
+        const flight = attempt === 0 ? (reconciliation ??= startFlight(signal)) : (reconciliation = startFlight(signal))
+        try {
+          await flight.promise
+        } catch (error) {
+          if (signal !== flight.signal) signal?.throwIfAborted()
+          if (attempt !== 0 || flight.signal === signal || !flight.signal?.aborted || error !== flight.signal.reason)
+            throw error
+          continue
+        }
+        signal?.throwIfAborted()
+        return
+      }
+    },
+  }
+  return runtime
+}
+
+
+
+/**
+ * opencode가 자식 `opencode run --standalone`에서 쓰는 디렉터리이다(XDG 데이터·상태·캐시의 `opencode`, `OPENCODE_DB`의 디렉터리).
+ * omo가 sandbox에 쓰기를 허용하는 senpi agent 디렉터리와 같은 자리이다. 리드 측정: 이 셋에 쓰기를 주면 bwrap 안에서 실행이 끝난다.
+ */
+export function opencodeStateDirs(env: NodeJS.ProcessEnv): string[] {
+  const home = userHomeDir()
+  const base = (name: string, fallback: string) => join(env[name] !== undefined && env[name] !== "" ? env[name] : join(home, fallback), "opencode")
+  const db = env.OPENCODE_DB
+  return [
+    base("XDG_DATA_HOME", ".local/share"),
+    base("XDG_STATE_HOME", ".local/state"),
+    base("XDG_CACHE_HOME", ".cache"),
+    ...(db === undefined || db === "" ? [] : [dirname(db)]),
+  ]
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
