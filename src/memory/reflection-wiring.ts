@@ -7,6 +7,7 @@
 // - settle 처리는 omo settle observer처럼 핸들러마다 2초 예산 안에서 기다린다(omo `extension/settle-observers.ts:4`). 예산이 끝나면
 //   기다림만 끝나고, 분리된 reflection 실행은 계속된다.
 // - 상태 저장(AGENTS.md 규칙 3): 압축 flag, 활성 세션, reconcile 기록은 omo처럼 메모리에 둔다.
+// - launch가 읽는 부모 세션 사실은 그 run의 launch 범위(`launch-facts.ts`)에서만 온다(omo `wiring-runtime.ts:68`, `:249`).
 import type { Plugin } from "@opencode/plugin"
 
 import type { Notice } from "../goal/notice.ts"
@@ -16,6 +17,7 @@ import type { ComponentLogger } from "./component-logger"
 import { identityContext, type MemoryIdentityContext, type MemoryPendingLedger } from "./context"
 import { createIdentityRuntime, type MemoryIdentityRuntime } from "./identity-runtime"
 import { createMemoryJournalWiring, type MemoryJournalWiring } from "./journal-wiring"
+import { currentLaunchScope, withLaunchScope } from "./launch-facts"
 import { registerMemoryUsage } from "./memory-usage-wiring"
 import { otherPluginIDs } from "./reflection-child"
 import { createMemoryReflectionLive } from "./reflection-live"
@@ -69,13 +71,15 @@ export function createMemoryReflectionWiring(
   const userActivity = createMemoryUserActivity()
   const staleLockNoticesShown = new Set<string>()
   const staleHolderReconciles = new Set<string>()
-  const lastSession: { current?: string } = {}
   const memoryUsage = registerMemoryUsage({ resolveCwd: () => deps.directory, logger: deps.logger })
   const skillsUsage = registerSkillsUsage({ resolveCwd: () => deps.directory, logger: deps.logger })
 
   const messages = (sessionID: string) => ctx.session.context({ sessionID })
-  const parent = async <T>(read: (sessionID: string) => Promise<T>): Promise<T | undefined> =>
-    lastSession.current === undefined ? undefined : read(lastSession.current)
+  const parentSession = (): string | undefined => currentLaunchScope()?.sessionId
+  const parent = async <T>(read: (sessionID: string) => Promise<T>): Promise<T | undefined> => {
+    const sessionID = parentSession()
+    return sessionID === undefined ? undefined : read(sessionID)
+  }
 
   const runtimeFor = (identity: MemoryIdentityContext): MemoryIdentityRuntime => {
     const cached = runtimes.get(identity.identity)
@@ -88,7 +92,7 @@ export function createMemoryReflectionWiring(
         parent(async (sessionID) => resolveMemorySessionModel(await ctx.session.get({ sessionID }), await messages(sessionID))),
       resolveParentContextTokens: () => parent(async (sessionID) => resolveParentContextTokens(await messages(sessionID))),
       resolveParentCacheReusable: async () => (await parent(async (sessionID) => resolveParentCacheReusable(await messages(sessionID)))) ?? false,
-      resolveParentSessionId: async () => lastSession.current,
+      resolveParentSessionId: async () => parentSession(),
       resolveOtherPlugins: () => otherPluginIDs(ctx.plugin, deps.pluginID),
       liveSession: () => live.currentSession(),
       logger: deps.logger,
@@ -130,9 +134,11 @@ export function createMemoryReflectionWiring(
         engine: {
           evaluate: async (conversationId, event, signal) => {
             signal?.throwIfAborted()
-            lastSession.current = sessionID
             const result = await runtime.store.evaluate(conversationId, event)
-            if (result?.status === "active") void runtime.launch(result.run)
+            if (result?.status === "active") {
+              const run = result.run
+              void withLaunchScope({ conversationIds: run.request.conversationIds, sessionId: sessionID }, () => runtime.launch(run))
+            }
             return result
           },
         },
@@ -150,7 +156,7 @@ export function createMemoryReflectionWiring(
     try {
       const recovery = await recoverStaleReflectionHolder({
         reflectionDir: identity.identityPaths.reflection,
-        reconcile: () => runtimeFor(identity).reconcile(signal, { waitPolicy: "none" }),
+        reconcile: () => runtimeFor(identity).reconcile(signal, { waitPolicy: "none", callerSessionId: sessionID }),
         shouldReconcile: (runId) => {
           signal?.throwIfAborted()
           const key = `${sessionID}:${runId}`
@@ -179,7 +185,6 @@ export function createMemoryReflectionWiring(
       const session = await deps.sessions.get(sessionID)
       if (session === undefined) return
       const identity = identityContext(session)
-      lastSession.current = sessionID
       if (userActivity.has(sessionID)) return
       userActivity.accept(sessionID)
       await journalFor(identity).reconcileSession(sessionID, await messages(sessionID))
@@ -203,7 +208,7 @@ export function createMemoryReflectionWiring(
           try {
             await reconcileThroughStaleLockReaper({
               runtimeDir: identity.identityPaths.runtime,
-              reconcile: () => runtimeFor(identity).reconcile(signal),
+              reconcile: () => runtimeFor(identity).reconcile(signal, { callerSessionId: sessionID }),
             })
             signal.throwIfAborted()
           } catch (error) {
@@ -224,7 +229,6 @@ export function createMemoryReflectionWiring(
       const session = await deps.sessions.get(sessionID)
       if (session === undefined) throw new Error("no bound memory session")
       const identity = identityContext(session)
-      lastSession.current = sessionID
       const runtime = runtimeFor(identity)
       const result = await runtime.store.evaluate(sessionID, {
         kind: "manual",
@@ -235,13 +239,13 @@ export function createMemoryReflectionWiring(
       if (result === null) throw new Error("reflection reservation rejected")
       if (result.status === "parked") throw new Error("manual reflection must bypass the park gate")
       if (result.status === "active") {
-        void runtime.launch(result.run)
+        void runtime.launch(result.run, sessionID)
         return { disposition: "reserved", runId: result.run.runId }
       }
       // The lock may be held by a run whose host died after this session reconciled (#10377).
       const recovery = await recoverStaleReflectionHolder({
         reflectionDir: identity.identityPaths.reflection,
-        reconcile: () => runtime.reconcile(),
+        reconcile: () => runtime.reconcile(undefined, { callerSessionId: sessionID }),
       })
       return {
         disposition: "pending",

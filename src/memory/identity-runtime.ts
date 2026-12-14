@@ -3,7 +3,7 @@
 // - 설정은 이 플러그인의 옵션(`worker/config.ts`)이다. 호스트 포트(모델 목록, 세션 모델, context)는 opencode API를 쓰므로 Promise이다.
 // - sandbox 쓰기 허용은 senpi agent 디렉터리 대신 opencode 데이터·상태·캐시 디렉터리이다(`opencodeStateDirs`). opencode는 이 디렉터리를
 //   cwd로 다시 찾지 않으므로 omo의 agent 디렉터리 환경 변수 고정(#8595)은 필요 없다.
-// - launch scope(`launch-facts.ts`)는 없다(아래 launch 주석).
+// - launch scope(`launch-facts.ts`)는 사실 스냅샷 대신 부모 세션 id를 담는다. trigger가 아닌 launch와 reconcile은 부르는 세션을 명시적으로 받는다.
 import { dirname, join } from "node:path"
 
 import { userHomeDir } from "./core/identity/home-directory"
@@ -19,6 +19,7 @@ import { ensureIdentityRuntimeDirs, type MemoryIdentityContext } from "./context
 import type { MemoryConfigResult } from "./worker/config"
 import { createReflectionRunIdFactory } from "./reflection-run-id"
 import { buildSandboxTransform, type SandboxPolicy, type SandboxTransform } from "./sandbox"
+import { currentLaunchScope, scopeForRun, withLaunchScope } from "./launch-facts"
 import { resolveAgentReflectionSettings } from "./reflection-settings"
 import { resolveReflectionTriggerConfig } from "./trigger-wiring"
 import {
@@ -50,10 +51,17 @@ export interface MemoryIdentityRuntime {
   readonly store: ReflectionReservationStore
   readonly reservationPort: ReflectionReservationPort
   readonly runner: SenpiSubprocessRunner
-  launch(run: ReservedRun): Promise<void>
-  reconcile(signal?: AbortSignal, options?: { readonly waitPolicy?: "deadline" | "none" }): Promise<void>
+  /** `callerSessionId`는 launch를 부르는 세션이다. run의 대화에 들어 있을 때만 부모로 쓴다(`launch-facts.ts`). */
+  launch(run: ReservedRun, callerSessionId?: string): Promise<void>
+  reconcile(signal?: AbortSignal, options?: ReconcileOptions): Promise<void>
   /** Resolves once every launch started in this process has returned (a detached child may still be running). */
   settled(): Promise<void>
+}
+
+export interface ReconcileOptions {
+  readonly waitPolicy?: "deadline" | "none"
+  /** reconcile을 부르는 세션이다. reconcile이 시작하는 launch는 이 세션이 그 run의 대화일 때만 부모로 쓴다. */
+  readonly callerSessionId?: string
 }
 
 function asMemoryIdentity(context: MemoryIdentityContext): MemoryIdentity {
@@ -157,13 +165,22 @@ export function createIdentityRuntime(
     return runtimeDirsReady
   }
   const inFlight = new Set<Promise<void>>()
-  // opencode-omo-plugin: omo는 트리거 시점의 세션 사실(모델, context)을 launch scope에 담는다(senpi 이벤트 ctx는 핸들러가 끝나면
-  // 쓸 수 없다). opencode 세션 정보는 언제나 API로 읽을 수 있으므로 launch 때 읽는다. 그래서 launch scope는 없다.
-  const launch = (run: ReservedRun): Promise<void> => {
+  // Every launch runs in a scope bound to ITS run (launch-facts.ts): a trigger's own scope is kept
+  // when it is for this run; a queued follow-up or a reconcile gets a fresh scope of its own.
+  const launch = (run: ReservedRun, callerSessionId?: string): Promise<void> => {
+    const scope = currentLaunchScope()
+    const owned = scope !== undefined && sameConversations(scope.conversationIds, run.request.conversationIds)
+    return owned
+      ? launchInScope(run)
+      : withLaunchScope(scopeForRun(run.request.conversationIds, callerSessionId), () => launchInScope(run))
+  }
+  const launchInScope = (run: ReservedRun): Promise<void> => {
     const tracked: Promise<void> = ensureRuntimeDirsOnce()
       .then(() => runner.launch(run))
       .then((result) => {
-        if (result.launch !== undefined) void launch(result.launch)
+        // opencode-omo-plugin: queued follow-up은 방금 끝난 run의 부모 세션을 후보로만 받는다. 그 세션이 follow-up의 대화가
+        // 아니면 부모 사실이 없다.
+        if (result.launch !== undefined) void launch(result.launch, currentLaunchScope()?.sessionId)
       })
       .catch((error: unknown) => {
         deps.logger?.warn("memory reflection launch failed", { error: describe(error) })
@@ -183,13 +200,14 @@ export function createIdentityRuntime(
     async settled(): Promise<void> {
       while (inFlight.size > 0) await Promise.all([...inFlight])
     },
-    async reconcile(signal?: AbortSignal, options?: { readonly waitPolicy?: "deadline" | "none" }): Promise<void> {
+    async reconcile(signal?: AbortSignal, options?: ReconcileOptions): Promise<void> {
+      const callerLaunch = (run: ReservedRun) => launch(run, options?.callerSessionId)
       // The per-turn pass never waits on a run's deadline, so it does not join or start the shared flight.
       if (options?.waitPolicy === "none") {
         await reconcileReflectionRuns({
           identity: asMemoryIdentity(identity),
           reservation: store,
-          launch,
+          launch: callerLaunch,
           deferOnSchedulerContention: true,
           waitPolicy: "none",
           ...(signal === undefined ? {} : { signal }),
@@ -210,7 +228,7 @@ export function createIdentityRuntime(
         flight.promise = reconcileReflectionRuns({
           identity: asMemoryIdentity(identity),
           reservation: store,
-          launch,
+          launch: callerLaunch,
           deferOnSchedulerContention: true,
           ...(owner === undefined ? {} : { signal: owner }),
         })
@@ -259,6 +277,10 @@ export function opencodeStateDirs(env: NodeJS.ProcessEnv): string[] {
     base("XDG_CACHE_HOME", ".cache"),
     ...(db === undefined || db === "" ? [] : [dirname(db)]),
   ]
+}
+
+function sameConversations(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id) => b.includes(id))
 }
 
 function describe(error: unknown): string {
