@@ -17,7 +17,8 @@ export const E39_OPTIONS = { memory: { nudge: { every_user_turns: 2 } } }
 
 const REPLY = "Reply with the single word OK and call no tools."
 const MARKER = "QA-RECOMPILE-MARKER"
-const EXPIRY_MS = 45_000
+// 첫 프롬프트(모델 turn)가 끝난 뒤에 만료되어야 pin 때 살아 있는 항목이 된다. 느린 모델 turn보다 넉넉하게 잡는다.
+const EXPIRY_MS = 120_000
 
 function git(cwd: string, ...args: string[]) {
   const result = spawnSync("git", args, { cwd, encoding: "utf8" })
@@ -50,6 +51,7 @@ export async function e39(host: QaHost) {
 
   // when: 첫 프롬프트로 pin하고, 다른 writer가 커밋하고, 만료 시각이 지난 뒤 두 번째와 세 번째 프롬프트
   await host.prompt(session, REPLY)
+  check(Date.now() < Date.parse(expiresAt), "the first prompt outlasted the expiry window")
   commit(repo, "system/qa-recompile.md", `---\ndescription: QA recompile\n---\n${MARKER}\n`)
   // 만료 시각이 지나야 하는 시나리오이다. 시간 자체가 검사 대상이다.
   await Bun.sleep(Math.max(0, Date.parse(expiresAt) - Date.now() + 1_000))
