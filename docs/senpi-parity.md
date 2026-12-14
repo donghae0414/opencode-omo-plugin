@@ -406,7 +406,7 @@ oh-my-openagent 커밋 `ceec5ecc4b`의 `packages/omo-senpi/src/components/memory
 | RPC task 자식에서 추출하지 않음 | `src/memory/extractor.ts` | adapted | 부모가 있는 세션(opencode 서브에이전트 세션)과 추출 세션에서는 추출하지 않는다. |
 | 모델 선택(`facts-model.ts`) | `src/memory/extractor.ts` | adapted | 순서는 같다: `memory.facts.model`, 선언된 `categories.quick` 모델, 세션 모델. 설정의 기본 모델을 쓰는 opencode 세션에는 `model`이 없으므로(실측) 그때는 마지막 assistant 메시지의 모델이 세션 모델이다. senpi 레지스트리 대신 `model.list`에 있고 켜진 모델이어야 한다. `exclude_models`는 이 플러그인에 없다. |
 | people 경로(`facts-people-payload.ts`, `person-routing.ts`) | `src/memory/facts/` | adapted | people 기록은 다음 작업이다. people 경로는 꺼진 것으로 고정되어 모든 fact가 `notes/facts/<YYYY-MM>.md`로 간다(senpi의 `people.enabled: false`와 같음). persona의 person 문장은 원문 그대로 둔다. |
-| 묶음 한도를 넘는 한 항목의 단독 실행(`facts-oversized-child.ts`) | 없음 | skipped | senpi 세션의 스트림·압축·잘림 감시가 필요하다. 그런 항목은 senpi가 허용하지 않을 때와 같은 실패·park 경로로 간다(오너 결정 대기). |
+| 묶음 한도를 넘는 한 항목의 단독 실행(`facts-oversized-child.ts`) | 없음 | skipped | senpi 세션의 스트림·압축·잘림 감시가 필요하다. 그런 항목은 senpi가 허용하지 않을 때와 같은 실패·park 경로로 간다(오너 결정 D5). |
 | `<memory_notice>` 숨은 custom 메시지(`prompt.ts`) | `src/memory/notice.ts` | adapted | `prompt` 훅이 watermark를 읽고 notice 텍스트를 그 사용자 메시지의 메타데이터에 남긴다. `context` 훅이 그 메시지 바로 뒤에 숨은 사용자 메시지로 넣는다. 모델이 보는 자리와 생애(압축 때 빠짐)는 같다. 다른 notice 줄(압축 수, nudge, soul, pin 뒤 변경, 만료)은 기능이 없어서 없다. |
 | needs-human 사람용 세션 항목(`agreement-notice.ts`) | `src/memory/notice.ts` | adapted | 사람 전용 세션 항목이 없어서 같은 제목과 줄을 TUI 경고 알림으로 한 번 보인다(오너 결정 D3). 저장되지 않아 나중에 연 TUI에는 보이지 않는다. |
 | `/agreements` 결과(`respond`) | `src/memory/agreements-command.ts` | adapted | `/todo`처럼 TUI info 알림이고, 오류는 명령 오류로 던진다(오너 결정 D3). |
