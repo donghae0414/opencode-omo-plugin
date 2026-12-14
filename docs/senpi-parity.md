@@ -419,6 +419,29 @@ oh-my-openagent 커밋 `ceec5ecc4b`의 `packages/omo-senpi/src/components/memory
 | 설정 `memory.nudge` | `src/options.ts` | match | `enabled`(기본 true), `every_user_turns`(기본 10, 1 이상)는 senpi `OmoMemoryNudgeSchema`와 같다. identity별 덮어쓰기는 읽지 않는다. |
 | 실제 실행 | `qa/scenarios/e37.ts`, `qa/scenarios/e38.ts`, `qa/scenarios/e39.ts`, `qa/e2e.ts` | adapted | E37은 모델 turn 없는 명령(`/memory`, `adopt`, `doctor`, `/memfs` 하위 명령 전부, 실행 루트 안 bare repo로 `/memory-repository set|status|push|unset`, `/facts`, `/doctor`, `--json`)을, E38은 `/memory-init`과 `/remember`의 turn과 모델의 memory 저장을, E39는 nudge·pin 뒤 변경·만료 줄과 `/recompile`을 실제 서버와 모델로 확인한다. |
 
+### memory guard와 일회성 identity
+
+oh-my-openagent 커밋 `ceec5ecc4b`의 `packages/omo-senpi/src/components/memory/`의 `guard.ts`, `guard-foreign-roots.ts`, `policy-guard.ts`, `receipt-read-guard.ts`, `transient-identity.ts`, `transient-sweep.ts`, `transient-sweep-once.ts`, `transient-age.ts`, `transient-stranded.ts`와 비교한다. 판정 규칙(구조 규칙 "memory 영역 안이고 자기 루트 밖", 조상 걷기의 다른 identity 목록 확인, 가장 가까운 있는 조상에서 정규 경로 풀기), 도구 이름 규칙, 거부·안내·알림 문구, 세션마다의 대기 상한 256, transient 경로와 토큰 형식, sweep의 기준(24시간, 7일, pid, `repo/`)과 승격·stranded 규칙, 프로세스당 루트마다 하루 한 번의 예약은 match이다. 아래 표는 다른 곳만 적는다.
+
+테스트 범위: `guard-foreign-roots.test.ts`, `receipt-read-guard.test.ts`, `transient-identity.test.ts`, `transient-sweep.test.ts`의 사례를 `test/memory/`로 옮겼다(`isOneShotSurface` 사례는 `parentID` 판정으로 바꿈). guard 본체는 `test/memory/guard.test.ts`에서 실제 서버에서 기록한 훅 입력 모양으로 확인한다. senpi `tool_call`·`tool_execution_end`의 순서, senpi 파일시스템 정책 API, Windows 프로세스 사례는 이 호스트에 없어서 옮기지 않았다.
+
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| 차단(`tool_call`의 `{ block: true, reason }`) | `src/memory/guard.ts`, `src/memory/register.ts` | adapted | tool `execute.before`에서 `reason`을 메시지로 하는 도구 오류를 던진다. opencode는 그 호출만 실패시키고 문구를 도구 오류로 보인다(loop-guard와 같은 방법). Code Mode 안의 호출도 이 훅을 지난다. |
+| 결과 훅(`tool_result`, `tool_execution_end`) | `src/memory/guard.ts` | adapted | `execute.after` 하나이다. opencode는 실행이 끝난 뒤 결과(실패 포함)와 함께 한 번 부르므로 두 훅의 순서 처리는 필요 없다. 다른 훅이 막은 호출의 대기 항목은 senpi처럼 세션을 지울 때까지 남고 상한에 센다. |
+| patch 도구의 patch 문자열(`input.input`)과 등록된 patch 도구 찾기 | `src/memory/guard.ts` | adapted | opencode `patch` 도구는 `patchText`이다. 두 이름 모두에서 지시문 경로를 읽는다. 등록된 도구인지는 훅 입력의 `info`로 안다. |
+| bash 안내(`adviseBashOnce`) | `src/memory/guard.ts` | adapted | opencode 셸 도구 이름은 `shell`이다. `bash`와 `shell` 모두에 붙이고, 세션마다 한 번 원문 문구를 서버 로그에 남긴다. 막지 않는다. |
+| 파일시스템 정책(`policy-guard.ts` `registerMemoryFilesystemPolicy`) | `src/memory/guard.ts` | adapted | opencode에는 이 API가 없다. 정책의 바인딩 없는 세션 처리(두 memory 영역을 모두 거부, 문구 `cross-identity memory access denied: <operation> <정규 경로>`)는 guard 안에서 한다. 이 플러그인에서 바인딩이 없는 세션은 바인딩이 충돌한 세션이다(바인딩은 첫 호출에서 함). 바인딩된 세션의 정책 `check`는 guard와 같은 구조 규칙이므로 guard가 같은 호출을 먼저 막는다(senpi에서도 `tool_call`이 정책보다 먼저이다). `deniedRoots` 메타데이터는 쓰는 곳이 없다. |
+| 열거 도구의 걷기 가지치기(`policy-guard.ts` `excludesEntry`·`prunesBelow`, `guard.ts` `hostPrunesWalks`) | `src/memory/guard.ts` | adapted | opencode에는 걷기 가지치기가 없다. 다른 identity가 있는 memory 영역을 조상 경로에서 걷는 `grep`·`glob`은 senpi가 가지치기 없는 호스트에서 하는 대로 막고(오너 결정), 다른 identity가 없으면 허용한 뒤 결과에서 다시 확인한다. senpi에서는 `~` 전체 검색이 되지만 여기서는 거부된다. |
+| 조상 재확인의 거부 결과(`isError: true`, `details: {}`) | `src/memory/guard.ts` | adapted | opencode `execute.after`는 완료된 결과를 오류로 바꿀 수 없다. 결과를 같은 거부 문구 하나로 바꾸고 `output`·`metadata`를 버린다. 실패한 호출이면 오류 문구를 바꾼다. |
+| 영수증 읽기 알림(`receipt-read-guard.ts`) | `src/memory/receipt-read-guard.ts`, `src/memory/guard.ts` | match | 완료된 read 도구 결과의 text 끝에 원문 알림을 더한다. opencode 결과 `content`가 문자열이면 text 항목 하나로 본다. |
+| project-memory-grants(`project-memory-grants.ts`, memory-core `identity/project-scope.ts`) | 없음 | skipped | bundle 6으로 미룬다(오너 결정 B2-Q2). project-scope resolver가 필요하다. 그때까지 guard의 grant 분기는 항상 허용하지 않는 것과 같다. |
+| 일회성 실행 판정(`transient-identity.ts` `isOneShotSurface`: headless 또는 senpi-task 자식) | `src/memory/transient-identity.ts`, `src/memory/sessions.ts`, `src/memory/register.ts` | adapted | opencode 세션 정보에는 `parentID`만 있고 headless 표시가 없다. 부모가 있는 세션(서브에이전트)을 일회성 실행으로 보고, headless `opencode run`은 durable identity다(오너 결정 B2-Q1). 세션 정보를 읽지 못하면 senpi의 "알 수 없는 실행은 대화형" 규칙대로 durable이다. |
+| 실행 끝 정리(`index.ts` `session_shutdown`의 `finalizeIdentityRun`) | `src/memory/register.ts`, `src/server.ts` | adapted | opencode 서브에이전트 세션에는 끝 이벤트가 없다. 세션을 지울 때(`session.deleted`)와 플러그인을 끌 때(서버 종료, facts drain 뒤) 정리하고, 나머지는 sweep이 senpi 규칙(24시간 idle, 토큰의 pid 없음)으로 정리한다. |
+| sweep 예약 해제(`index.ts` `session_shutdown`의 `transientSweep.cancel()`) | `src/memory/register.ts` | adapted | 플러그인 인스턴스(디렉터리마다 하나)가 등록 단위이다. 인스턴스가 꺼질 때 해제한다. claim은 senpi처럼 `globalThis`에 있어서 한 서버의 모든 인스턴스가 나눠 쓴다. |
+| 경고 로그(`ctx.logger.warn`) | `src/memory/register.ts`, `src/memory/guard.ts` | adapted | transient 정리·sweep 경고는 플러그인 `warn`(서버 로그)이고 문구와 필드는 원문 그대로이다. |
+| 실제 실행 | `qa/scenarios/e40.ts`, `qa/scenarios/e41.ts`, `qa/probe/index.ts`, `qa/e2e.ts` | adapted | E40은 다른 identity 파일의 read·write 거부, 조상 경로 grep 거부, 자기 repo 읽기, 영수증 읽기 알림을, E41은 서브에이전트 세션의 transient identity, 서버 재시작 뒤 sweep(memory 없는 실행 지움, durable 루트가 없는 실행 옮김, durable 루트가 있는 실행은 남기고 한 번 알림), 부모 세션의 durable 쓰기를 실제 서버와 모델로 확인한다. 프로브는 도구 훅 입력을 기록한다. |
+
 ### agreements 원장 채우기
 
 oh-my-openagent 커밋 `ceec5ecc4b`의 `packages/omo-senpi/src/components/memory/`의 facts·agreements 파일(`facts-wiring.ts`, `facts-runner.ts`, `facts-run-*.ts`, `facts-terminal-writes.ts`, `facts-batch-apply.ts`, `facts-record-tool.ts`, `facts-agreement-tool.ts`, `facts-agreements.ts`, `facts-model.ts`, `facts-in-process-launch.ts`, `prompt-notice.ts`, `wiring-notice-inputs.ts`, `agreement-notice.ts`, `commands/agreements.ts`)과 memory-core `facts/`, `agreements/`, `journal/`와 비교한다. 큐·실패 기록·backoff·park·묶음 한도·run 디렉터리·영수증·복구 envelope의 형식과 한도, record 도구의 이름·설명·매개변수·거부 문구·한도, facts persona와 프롬프트, 원장 변경 규칙과 커밋 트레일러, `/agreements`의 검증·목록 형식·오류 문구, `<memory_notice>`의 agreements 줄은 match이다. 아래 표는 다른 곳만 적는다.

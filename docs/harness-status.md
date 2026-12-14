@@ -20,10 +20,10 @@
 
 | 상태 | 개수 |
 |---|---|
-| 완료 | 81 |
+| 완료 | 84 |
 | 진행 중 | 13 |
-| 예정 | 2 |
-| 미정 | 62 |
+| 예정 | 3 |
+| 미정 | 58 |
 | 제외 | 12 |
 
 ## todo
@@ -168,11 +168,11 @@ senpi memory core를 옮겼다. 원본 위치의 커밋은 oh-my-openagent `ceec
 | 훅 | `session.prompt`: pin 뒤 변경·만료 `<memory_notice>` 줄 | `omoa:packages/omo-senpi/src/components/memory/prompt-notice.ts`, `omoa:packages/omo-senpi/src/components/memory/projection-pin.ts`, `omoa:packages/omo-senpi/src/components/memory/projection-expiry.ts` | 진행 중 | #21 | `src/memory/notice.ts`, `src/memory/projection.ts`, `src/memory/core/compile/changes.ts` | 사용자 메시지마다 pin을 진행하고 이 세션 밖의 변경과 pin 뒤에 지난 만료를 한 번씩 알림. pin 기록에 `noticedThrough`, `expiryNoticedThroughMs`. 알린 지점은 입력 수락 전의 `prompt` 훅에서 앞으로 감(오너 결정, senpi-parity). pin 읽기·쓰기는 memory 도구 호출과 따로 둔 세션별 pin 직렬화 안에서 함 |
 | 훅 | soul 갱신 `<memory_notice>` 줄 | `omoa:packages/omo-senpi/src/components/memory/soul-notice.ts`, `omoa:packages/omo-senpi/src/components/memory/prompt-notice.ts` | 미정 | — | — | reflection과 같이 넣음 |
 | TUI | memory 쓰기 알림 줄(write notice 렌더러) | `omoa:packages/omo-senpi/src/components/memory/memory-write-render.ts` | 미정 | — | — |  |
-| 훅 | 다른 identity의 memory 파일 접근 guard | `omoa:packages/omo-senpi/src/components/memory/guard.ts`, `omoa:packages/omo-senpi/src/components/memory/guard-foreign-roots.ts` | 미정 | — | — | senpi는 다른 identity 파일 읽기·쓰기를 막음 |
-| 훅 | 프로젝트 memory 범위(project scope, 읽기 grant) | `omoa:packages/memory-core/src/identity/project-scope.ts`, `omoa:packages/omo-senpi/src/components/memory/project-memory-grants.ts` | 미정 | — | — |  |
-| 훅 | 일회성 실행 identity(transient run) | `omoa:packages/omo-senpi/src/components/memory/transient-identity.ts`, `omoa:packages/omo-senpi/src/components/memory/transient-sweep.ts` | 미정 | — | — | headless·자식 실행의 임시 repo |
+| 훅 | 다른 identity의 memory 파일 접근 guard | `omoa:packages/omo-senpi/src/components/memory/guard.ts`, `omoa:packages/omo-senpi/src/components/memory/guard-foreign-roots.ts`, `omoa:packages/omo-senpi/src/components/memory/policy-guard.ts` | 완료 | #22 | `src/memory/guard.ts`, `src/memory/guard-foreign-roots.ts`, `src/memory/register.ts` | tool `execute.before`에서 다른 identity의 memory 영역 읽기·쓰기를 omo 문구의 도구 오류로 막음(Code Mode 안 호출 포함). 자기 repo 읽기는 그대로 됨. opencode에 걷기 가지치기가 없어서 다른 identity가 있는 memory 영역을 조상 경로에서 걷는 grep·glob은 막음(오너 결정). 바인딩이 없는 세션은 두 memory 영역을 모두 막음(policy-guard). senpi-parity 참고 |
+| 훅 | 프로젝트 memory 범위(project scope, 읽기 grant) | `omoa:packages/memory-core/src/identity/project-scope.ts`, `omoa:packages/omo-senpi/src/components/memory/project-memory-grants.ts` | 예정 | — | — | bundle 6으로 미룸: project-scope resolver 필요(오너 결정). 그때까지 guard의 grant 분기는 허용하지 않음 |
+| 훅 | 일회성 실행 identity(transient run) | `omoa:packages/omo-senpi/src/components/memory/transient-identity.ts`, `omoa:packages/omo-senpi/src/components/memory/transient-sweep.ts`, `omoa:packages/omo-senpi/src/components/memory/transient-sweep-once.ts`, `omoa:packages/omo-senpi/src/components/memory/transient-age.ts`, `omoa:packages/omo-senpi/src/components/memory/transient-stranded.ts` | 완료 | #22 | `src/memory/transient-identity.ts`, `src/memory/transient-sweep.ts`, `src/memory/transient-sweep-once.ts`, `src/memory/transient-age.ts`, `src/memory/transient-stranded.ts`, `src/memory/sessions.ts`, `src/memory/register.ts`, `src/server.ts` | 부모가 있는 세션(서브에이전트)을 일회성 실행으로 보고 headless `opencode run`은 durable(오너 결정, omo는 headless·senpi-task 자식). memory 없는 실행 루트는 세션을 지울 때와 플러그인을 끌 때 지우고, 나머지는 서버마다 하루 한 번 sweep이 omo 규칙으로 정리·승격 |
 | TUI | memory 읽기 표시(read classifier) | `omoa:packages/omo-senpi/src/components/memory/read-classifier-wiring.ts` | 미정 | — | — |  |
-| 훅 | memory 영수증 읽기 알림(receipt-read guard) | `omoa:packages/omo-senpi/src/components/memory/receipt-read-guard.ts` | 미정 | — | — | provenance 영수증을 읽을 때의 `unverifiedReceiptNotice` |
+| 훅 | memory 영수증 읽기 알림(receipt-read guard) | `omoa:packages/omo-senpi/src/components/memory/receipt-read-guard.ts` | 완료 | #22 | `src/memory/receipt-read-guard.ts`, `src/memory/guard.ts` | provenance 영수증을 읽으면 완료된 read 결과 끝에 omo 원문 UNVERIFIED 알림을 더함(tool `execute.after`) |
 | 훅 | compile 결과 디스크 캐시 | `omoa:packages/memory-core/src/compile/block-persist.ts` | 미정 | — | — | 지금은 메모리 캐시만 씀. 출력은 같음 |
 
 ## 리뷰어·플랜 에이전트
