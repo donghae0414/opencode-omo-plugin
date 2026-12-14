@@ -1,9 +1,9 @@
 # Sustainable Use License 1.0
 
-Applies only to `src/explore/prompt.ts`, which is derived from senpi's explore agent prompt
-(code-yeongyu/oh-my-openagent, `packages/senpi-task/src/agents/builtin/explore.ts`, commit 3979885dd1),
-Copyright (c) Yeongyu Kim and senpi contributors. That file was modified: its tool names were adapted to opencode
-and its LSP lines are built from the tools this plugin registers. Everything else in this package is MIT (see LICENSE).
+Applies only to the files that [NOTICE.md](../NOTICE.md) lists under a heading marked "Sustainable Use License 1.0".
+Those files are derived from senpi (code-yeongyu/oh-my-openagent), Copyright (c) Yeongyu Kim and senpi contributors.
+NOTICE.md names the upstream commit and path of each file and how it was modified. Everything else in this package is
+MIT (see LICENSE).
 
 The license terms, as published by the licensor:
 

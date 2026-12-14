@@ -1,0 +1,458 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test"
+import { spawnSync } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { createFakeServerContext, type SessionMessages } from "../helpers/fake-context.ts"
+import { readSettings } from "../../src/options.ts"
+import { memoryHookChecker } from "../../src/memory/engine.ts"
+import { registerMemory } from "../../src/memory/register.ts"
+import { MEMORY_PROMPT_SNIPPET } from "../../src/memory/tool.ts"
+
+// 기대값 출처: senpi가 만든 실제 memory repo에서 관찰한 `git config --local --list`와 `git log` 출력이다.
+let root = ""
+let work = ""
+let memoryRoot = ""
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "memory-register-")))
+  work = join(root, "proj")
+  memoryRoot = join(root, "memory")
+  mkdirSync(work)
+})
+afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+const git = (cwd: string, ...args: string[]) => {
+  const result = spawnSync("git", args, { cwd, encoding: "utf8" })
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`)
+  return result.stdout
+}
+
+async function fixture(options: Record<string, unknown> = {}, host = createFakeServerContext({ directory: work }), extra: { readonly callTimeoutMs?: number } = {}) {
+  const logs: string[] = []
+  const warnings: unknown[] = []
+  const memory = readSettings({ memory: options }, () => {}).memory
+  const registered = await registerMemory(host.context, memory, {
+    warn: (error) => void warnings.push(error),
+    log: (message) => void logs.push(message),
+    memoryRoot,
+    now: () => 1_000,
+    ...extra,
+  })
+  const tool = host.tools().find((candidate) => candidate.name === "memory")
+  if (!tool) throw new Error("memory tool not registered")
+  let call = 0
+  const run = (sessionID: string, input: Record<string, unknown>) =>
+    tool.execute(input as never, {
+      sessionID,
+      messageID: `msg-${sessionID}`,
+      id: `call-${++call}`,
+      signal: new AbortController().signal,
+    } as never)
+  const system = async (sessionID: string) => {
+    const event = { sessionID, system: [] as Array<{ type: "text"; text: string }>, tools: { memory: { description: "", input: {} } } }
+    await host.fire("context", event as never)
+    return event.system.map((part) => part.text)
+  }
+  const identity = async (sessionID: string) => (await registered.sessions.get(sessionID))!
+  const turns = (sessionID: string) => registered.sessions.userTurns(sessionID)
+  return { host, run, system, identity, turns, logs, warnings }
+}
+
+const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex")
+
+const create = { command: "create", reason: "remember the build command", file_path: "system/build.md", description: "Build commands", file_text: "Run bun run build." }
+
+describe("memory wiring", () => {
+  it("projects the metadata before any write and creates no storage", async () => {
+    // given
+    const { system, identity } = await fixture()
+
+    // when
+    const parts = await system("s1")
+
+    // then: id = basename slug + sha256(cwd)[:8], like senpi's auto identity
+    const { identity: id, paths } = await identity("s1")
+    expect(id).toBe(`proj-${new Bun.CryptoHasher("sha256").update(work).digest("hex").slice(0, 8)}`)
+    expect(parts[0]).toContain(`<!-- opencode-omo-memory:${id}:begin -->`)
+    expect(parts[0]).toContain(`<memory_metadata>\n- AGENT_ID: ${id}\n</memory_metadata>`)
+    expect(parts[1]).toStartWith("## memory\nmemory - edit omo memory blocks")
+    expect(existsSync(paths.root)).toBe(false)
+  })
+
+  it("adds the tool section once even when a memory note repeats the snippet line", async () => {
+    // given
+    const { host, run } = await fixture()
+    await run("s1", { ...create, file_text: MEMORY_PROMPT_SNIPPET })
+    const event = { sessionID: "s1", system: [] as Array<{ type: "text"; text: string }>, tools: { memory: { description: "", input: {} } } }
+
+    // when
+    await host.fire("context", event as never)
+    await host.fire("context", event as never)
+
+    // then
+    expect(event.system[0]?.text).toContain(MEMORY_PROMPT_SNIPPET)
+    expect(event.system.filter((part) => part.text.startsWith("## memory\n"))).toHaveLength(1)
+  })
+
+  it("adds the tool section in Code Mode, where memory is reachable only inside execute", async () => {
+    // given: Code Mode에서는 context 이벤트의 tools에 memory가 없고 execute가 있다(실측, qa/scenarios/e35.ts)
+    const { host } = await fixture()
+    const codeMode = { sessionID: "s1", system: [] as Array<{ type: "text"; text: string }>, tools: { execute: { description: "", input: {} } } }
+    const noTools = { sessionID: "s2", system: [] as Array<{ type: "text"; text: string }>, tools: {} }
+
+    // when
+    await host.fire("context", codeMode as never)
+    await host.fire("context", noTools as never)
+
+    // then
+    expect(codeMode.system.filter((part) => part.text.startsWith("## memory\nmemory - edit omo memory blocks"))).toHaveLength(1)
+    expect(noTools.system.some((part) => part.text.startsWith("## memory\n"))).toBe(false)
+  })
+
+  it("keeps the tool when memory is disabled, like senpi, and answers every call with the unbound error", async () => {
+    // given
+    const { run, system } = await fixture({ enabled: false })
+
+    // when
+    const failure = await run("s1", create).then(() => undefined, (error: unknown) => error)
+    const parts = await system("s1")
+
+    // then
+    expect((failure as Error).message).toBe(
+      "memory: no memory identity bound to this session yet; the binding is re-established on the next user turn, or start a new session if this persists",
+    )
+    expect(parts).toHaveLength(1)
+    expect(parts[0]).toStartWith("## memory\nmemory - edit omo memory blocks")
+    expect(existsSync(memoryRoot)).toBe(false)
+  })
+
+  it("creates the repo with senpi's seeds, hooks and local config on the first write", async () => {
+    // given
+    const { host, run, identity } = await fixture()
+    await host.fire("prompt", { sessionID: "s1", messageID: "m1", prompt: { text: "remember it" }, delivery: "steer" } as never)
+
+    // when
+    const result = await run("s1", create)
+
+    // then
+    const { identity: id, paths } = await identity("s1")
+    expect(result).toEqual({ content: expect.stringMatching(/^Memory create committed locally \([0-9a-f]{7}\)\.$/) })
+    const config = git(paths.repo, "config", "--local", "--list")
+    for (const line of [`omo.agentid=${id}`, `user.email=${id}@omo.local`, "user.name=OmO Agent", "commit.gpgsign=false", "gc.auto=0", "core.autocrlf=false", "omo.owneronly=1"])
+      expect(config.split("\n")).toContain(line)
+    expect(git(paths.repo, "ls-files").trim().split("\n").sort()).toEqual([
+      "reference/self/observations.md", "skills/memory-discipline/SKILL.md", "system/boundaries.md", "system/build.md",
+      "system/human.md", "system/persona.md", "system/self-aware.md",
+    ])
+    expect(git(paths.repo, "log", "-1", "--format=%an <%ae>|%cn <%ce>").trim()).toBe(`${id} <${id}@omo.local>|${id} <${id}@omo.local>`)
+    expect(git(paths.repo, "log", "-1", "--format=%B").trim()).toBe(
+      ["remember the build command", "", "Omo-Writer: memory-tool", "Omo-Session: s1", "Omo-Turn: 1", "Omo-Claim-Source: inferred"].join("\n"),
+    )
+    expect(existsSync(join(paths.repo, ".git", "hooks", "pre-commit"))).toBe(true)
+    expect(existsSync(join(paths.repo, ".git", "hooks", "commit-msg"))).toBe(true)
+    expect(existsSync(join(paths.repo, ".git", "hooks", "post-commit"))).toBe(false)
+  })
+
+  it("moves a stale omo hook to the current checker before the next write, like senpi, and leaves other hooks alone", async () => {
+    // given
+    const { run, identity } = await fixture()
+    await run("s1", create)
+    const { paths } = await identity("s1")
+    const hooks = join(paths.repo, ".git", "hooks")
+    const current = readFileSync(join(hooks, "pre-commit"), "utf8")
+    const checker = memoryHookChecker().script
+    writeFileSync(join(hooks, "pre-commit"), current.replace(checker, "/old/install/memory-hook-cli.ts"))
+    rmSync(join(hooks, "commit-msg"))
+
+    // when
+    await run("s1", { ...create, file_path: "system/second.md" })
+    const migrated = readFileSync(join(hooks, "pre-commit"), "utf8")
+    const foreign = "#!/bin/sh\nexit 0\n"
+    writeFileSync(join(hooks, "pre-commit"), foreign)
+    await run("s1", { ...create, file_path: "system/third.md" })
+
+    // then
+    expect(current).toContain(checker)
+    expect(migrated).toBe(current)
+    expect(existsSync(join(hooks, "commit-msg"))).toBe(false)
+    expect(readFileSync(join(hooks, "pre-commit"), "utf8")).toBe(foreign)
+  })
+
+  it("counts overlapping prompts of a session once each and a repeated message id once", async () => {
+    // given
+    const { host, turns } = await fixture()
+    const prompt = (messageID: string) =>
+      host.fire("prompt", { sessionID: "s1", messageID, prompt: { text: "hi" }, delivery: "steer" } as never)
+
+    // when
+    await Promise.all([prompt("m1"), prompt("m2"), prompt("m3")])
+    await prompt("m3")
+
+    // then
+    expect(await turns("s1")).toBe(3)
+  })
+
+  it("keeps a user claim only when the quote is the reply to the proposal right before it", async () => {
+    // given
+    const { host, run, identity } = await fixture()
+    const exchange = (reply: string) => [
+      { type: "user", id: "u1", text: "what do you suggest?" },
+      { type: "assistant", id: "a1", content: [{ type: "text", text: "Shall I remember that builds use bun run build?" }] },
+      { type: "user", id: "u2", text: reply },
+      { type: "assistant", id: "msg-s1", content: [{ type: "tool", id: "call-x", name: "memory" }] },
+    ] as unknown as SessionMessages
+
+    // when
+    host.setMessages("s1", exchange("네"))
+    await run("s1", { ...create, source: "user", user_quote: "네" })
+    const { paths } = await identity("s1")
+    const approved = git(paths.repo, "log", "-1", "--format=%B")
+    host.setMessages("s1", exchange("maybe later"))
+    await run("s1", { ...create, file_path: "system/other.md", source: "user", user_quote: "maybe later" })
+    const downgraded = git(paths.repo, "log", "-1", "--format=%B")
+
+    // then
+    expect(approved).toContain("Omo-Claim-Source: user")
+    expect(approved).toContain("Omo-User-Quote: 네")
+    expect(downgraded).toContain("Omo-Claim-Source: agent")
+    expect(downgraded).toContain("Omo-Claim-Downgraded: unverified-user-quote")
+  })
+
+  it("reads the conversation only for a user claim and downgrades the claim when it cannot", async () => {
+    // given
+    const host = createFakeServerContext({ directory: work })
+    let reads = 0
+    Object.assign(host.context.session, {
+      context: async () => {
+        reads += 1
+        throw new Error("context unavailable")
+      },
+    })
+    const { run, identity, warnings } = await fixture({}, host)
+
+    // when
+    await run("s1", { ...create, source: "agent" })
+    await run("s1", { ...create, file_path: "system/inferred.md" })
+    const readsWithoutUserClaim = reads
+    await run("s1", { ...create, file_path: "system/user.md", source: "user", user_quote: "네" })
+
+    // then
+    const { paths } = await identity("s1")
+    const message = git(paths.repo, "log", "-1", "--format=%B")
+    expect(readsWithoutUserClaim).toBe(0)
+    expect(reads).toBe(1)
+    expect(message).toContain("Omo-Claim-Source: agent")
+    expect(message).toContain("Omo-Claim-Downgraded: unverified-user-quote")
+    expect(warnings).toEqual([new Error("context unavailable")])
+  })
+
+  it("stops a call whose conversation read never settles and frees the session queue", async () => {
+    // given
+    const host = createFakeServerContext({ directory: work })
+    Object.assign(host.context.session, { context: () => new Promise(() => {}) })
+    const { run } = await fixture({}, host, { callTimeoutMs: 2_000 })
+
+    // when
+    const stuck = await run("s1", { ...create, source: "user", user_quote: "네" }).then(() => undefined, (error: unknown) => error)
+    const next = await run("s1", { ...create, file_path: "system/next.md" })
+
+    // then
+    expect((stuck as Error).message).toStartWith("memory: create did not finish within 2s (stopped while preparing the memory repository).")
+    expect(String((next as { content: string }).content)).toStartWith("Memory create committed locally")
+  }, 15_000)
+
+  it("refuses a write to a block that changed after this session read it", async () => {
+    // given
+    const { host, run, identity } = await fixture()
+    await run("s1", create)
+    const { paths } = await identity("s1")
+    const file = join(paths.repo, "system", "build.md")
+    const before = readFileSync(file)
+    const read = { tool: "read", sessionID: "s1", id: "r1", codemode: false, input: { path: file } }
+    await host.fireTool("execute.before", read as never)
+    await host.fireTool("execute.after", { ...read, status: "completed", result: { content: "" } } as never)
+    writeFileSync(file, readFileSync(file, "utf8").replace("Run bun run build.", "Run make."))
+    git(paths.repo, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-am", "outside edit")
+
+    // when
+    const failure = await run("s1", { command: "str_replace", reason: "fix", file_path: "system/build.md", old_string: "make", new_string: "bun" })
+      .then(() => undefined, (error: unknown) => error)
+
+    // then
+    expect(failure).toMatchObject({ _tag: "Tool.Error", metadata: { errorCode: "stale_read" } })
+    expect((failure as Error).message).toBe(
+      `memory: ${file} changed since your read (expected ${sha256(before)}, now ${sha256(readFileSync(file))}). Re-read it and retry.`,
+    )
+  })
+
+  it("pins the projection for the session until a compaction, also across a restart", async () => {
+    // given
+    const host = createFakeServerContext({ directory: work })
+    const first = await fixture({}, host)
+    await first.run("s1", create)
+    const before = await first.system("s1")
+
+    // when
+    await first.run("s1", { ...create, file_path: "system/later.md", file_text: "Written later." })
+    const pinned = await first.system("s1")
+    const restarted = await fixture({}, createFakeServerContext({ directory: work }))
+    restarted.host.store.clear()
+    for (const [key, value] of host.store) restarted.host.store.set(key, value)
+    const afterRestart = await restarted.system("s1")
+    const fresh = await first.system("s2")
+    host.setMessages("s1", [{ type: "compaction", id: "c1" }] as unknown as SessionMessages)
+    const repinned = await first.system("s1")
+
+    // then
+    expect(before[0]).toContain("Run bun run build.")
+    expect(pinned[0]).toBe(before[0]!)
+    expect(afterRestart[0]).toBe(before[0]!)
+    expect(fresh[0]).toContain("Written later.")
+    expect(repinned[0]).toContain("Written later.")
+  })
+
+  it("allows reads of the session's own repo and nothing else", async () => {
+    // given
+    const { host, run, identity } = await fixture()
+    await host.fire("context", { sessionID: "s1", system: [], tools: {} } as never)
+    await run("s1", create)
+    const { paths } = await identity("s1")
+    const file = join(paths.repo, "system", "build.md")
+    const start = (tool: string, id: string) =>
+      host.fireTool("execute.before", { tool, sessionID: "s1", messageID: "m1", id, codemode: false, input: { path: file } } as never)
+    const evaluate = (action: string, resources: string[], id: string, effect = "ask") =>
+      host.evaluate({ sessionID: "s1", action, resources, source: { type: "tool", id }, effect } as never)
+
+    // when
+    await start("read", "r1")
+    await start("write", "w1")
+    const results = [
+      await evaluate("external_directory", [`${join(paths.repo, "system")}/*`], "r1"),
+      await evaluate("read", [file], "r1"),
+      await evaluate("read", [join(paths.repo, ".git", "config")], "r1"),
+      await evaluate("read", [join(root, "elsewhere.md")], "r1"),
+      await evaluate("external_directory", [`${join(paths.repo, "system")}/*`], "w1"),
+      await evaluate("read", [file], "r1", "deny"),
+    ]
+
+    // then
+    expect(results.map((result) => result.effect)).toEqual(["allow", "allow", "ask", "ask", "ask", "deny"])
+  })
+
+  it("allows only paths whose real location is inside the repo it saw first, like senpi's project grants", async () => {
+    // given
+    const { host, run, identity } = await fixture()
+    await run("s1", create)
+    const { paths } = await identity("s1")
+    const outside = join(root, "outside")
+    mkdirSync(outside)
+    writeFileSync(join(outside, "note.md"), "outside")
+    symlinkSync(outside, join(paths.repo, "linked"))
+    symlinkSync(join(root, "not-yet"), join(paths.repo, "dangling.md"))
+    await host.fireTool("execute.before", { tool: "read", sessionID: "s1", messageID: "m1", id: "r1", codemode: false, input: {} } as never)
+    const read = async (path: string) =>
+      (await host.evaluate({ sessionID: "s1", action: "read", resources: [path], source: { type: "tool", id: "r1" }, effect: "ask" } as never)).effect
+
+    // when
+    const results = [
+      await read(join(paths.repo, "system", "build.md")),
+      await read(join(paths.repo, "system", "missing.md")),
+      await read(join(paths.repo, "system")),
+      await read(join(paths.repo, "linked", "note.md")),
+      await read(join(paths.repo, "linked", "missing.md")),
+      await read(join(paths.repo, "dangling.md")),
+      await read(join(paths.repo, "system", "build.md", "missing.md")),
+    ]
+    const moved = `${paths.repo}.moved`
+    renameSync(paths.repo, moved)
+    mkdirSync(join(root, "other", "system"), { recursive: true })
+    writeFileSync(join(root, "other", "system", "build.md"), "other")
+    symlinkSync(join(root, "other"), paths.repo)
+    const replaced = await read(join(paths.repo, "system", "build.md"))
+
+    // then
+    expect(results).toEqual(["allow", "allow", "allow", "ask", "ask", "ask", "ask"])
+    expect(replaced).toBe("ask")
+  })
+
+  it("leaves ask when the read call belongs to another session or the Code Mode origin is unclear", async () => {
+    // given
+    const { host, run, identity } = await fixture()
+    await run("s1", create)
+    await identity("s2")
+    const { paths } = await identity("s1")
+    const file = join(paths.repo, "system", "build.md")
+    const start = (id: string, tool: string, sessionID: string, messageID: string, codemode: boolean) =>
+      host.fireTool("execute.before", { tool, sessionID, messageID, id, codemode, input: {} } as never)
+    const evaluate = async (id: string) =>
+      (await host.evaluate({ sessionID: "s1", action: "read", resources: [file], source: { type: "tool", id }, effect: "ask" } as never)).effect
+
+    // when
+    await start("other", "read", "s2", "m9", false)
+    const foreign = await evaluate("other")
+    await start("x1", "execute", "s1", "m1", false)
+    await start("x1-read", "read", "s1", "m1", true)
+    const codemodeRead = await evaluate("x1")
+    await start("x2", "execute", "s1", "m1", false)
+    const twoExecutes = await evaluate("x1")
+    await start("x3", "execute", "s1", "m3", false)
+    await start("x3-write", "write", "s1", "m3", true)
+    const codemodeWrite = await evaluate("x3")
+
+    // then
+    expect([foreign, codemodeRead, twoExecutes, codemodeWrite]).toEqual(["ask", "allow", "ask", "ask"])
+  })
+
+  it("refuses the git metadata in any letter case on every platform, like senpi", async () => {
+    // given
+    const { host, run, identity } = await fixture()
+    await run("s1", create)
+    const { paths } = await identity("s1")
+    await host.fireTool("execute.before", { tool: "read", sessionID: "s1", messageID: "m1", id: "r1", codemode: false, input: {} } as never)
+
+    // when
+    const result = await host.evaluate({ sessionID: "s1", action: "read", resources: [join(paths.repo, ".GIT", "config")], source: { type: "tool", id: "r1" }, effect: "ask" } as never)
+
+    // then
+    expect(result.effect).toBe("ask")
+  })
+
+  it("serializes a session's parallel calls", async () => {
+    // given: 찫 호출은 준비 단계(대화 읽기)에서 멈춘다
+    const host = createFakeServerContext({ directory: work })
+    const held = Promise.withResolvers<void>()
+    const entered = Promise.withResolvers<void>()
+    const order: string[] = []
+    let reads = 0
+    Object.assign(host.context.session, {
+      context: async () => {
+        reads += 1
+        order.push(`read ${reads}`)
+        if (reads === 1) {
+          entered.resolve()
+          await held.promise
+        }
+        return []
+      },
+    })
+    const { run, identity } = await fixture({}, host)
+    const user = { source: "user", user_quote: "네" }
+
+    // when: 두 번째 호출을 넣고, 찫 호출이 멈춘 뒤에 풀어 준다
+    const first = run("s1", { ...create, file_path: "system/n1.md", ...user }).then((result) => {
+      order.push("call 1 done")
+      return result
+    })
+    const second = run("s1", { ...create, file_path: "system/n2.md", ...user })
+    await entered.promise
+    held.resolve()
+    const results = await Promise.all([first, second])
+
+    // then: 두 번째 호출은 찫 호출이 끝난 뒤에야 준비를 시작한다
+    const { paths } = await identity("s1")
+    expect(order).toEqual(["read 1", "call 1 done", "read 2"])
+    expect(results.every((result) => String((result as { content: string }).content).startsWith("Memory create committed locally"))).toBe(true)
+    expect(git(paths.repo, "log", "--format=%s").trim().split("\n")).toHaveLength(3)
+  })
+})

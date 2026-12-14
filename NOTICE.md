@@ -48,6 +48,17 @@ Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, n
 
 Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 428ec99350, `packages/senpi-task/src/agents/invocation-guard.ts` and `packages/omo-senpi/src/components/task/skill-invocation-tracker.ts`: the plan-gated agent conditions, the verdict and its denial messages in `src/plan-gate/guard.ts`, and the session state and observation rules in `src/plan-gate/tracker.ts`. Modified: opencode `execute.after` results and prompt skill attachments instead of senpi `tool_result` and `input` events. Each file's header names its changes. `src/plan-gate/register.ts` (the hooks) is this package's own MIT code.
 
+## senpi memory core (Sustainable Use License 1.0)
+
+Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit ceec5ecc4b:
+
+- `packages/memory-core/src/`: the files in `src/memory/core/`, in the same layout, and the tests in `test/memory/core/` taken from the tests next to those files. Modified: the memory root is `~/.opencode-omo/memory` and is a function argument instead of `OMO_MEMORY_HOME`, the legacy slug directory rule and the post-commit mirror push are left out, the projection sentinel is `opencode-omo-memory`, and one function of `facts/person-routing.ts` is copied into `agreements/format.ts`. Each changed place has a comment.
+- `packages/utils/src/home-directory.ts`: `src/memory/core/identity/home-directory.ts`, unchanged.
+- `test-support/remove-tree.ts` (repository root): `test/memory/core/_support/remove-tree.ts`, unchanged.
+- `packages/omo-senpi/src/components/memory/`: the tool texts and the session, projection, pin, read-version, consent and call-bound logic in `src/memory/` (`binding.ts`, `consent.ts`, `engine.ts`, `projection.ts`, `read-path.ts`, `read-versions.ts`, `sessions.ts`, `tool.ts`, `tool-call-bound.ts`), and the canonical-path rules of `project-memory-grants.ts` in `src/memory/permission.ts`. Modified for opencode hooks, tools and `ctx.storage`, as each file's header says.
+
+`src/memory/register.ts` is this package's own MIT code. senpi's memory design is inspired by letta-code (Apache-2.0); senpi states that no letta-code source was copied.
+
 ## comment-checker
 
 Copyright (c) YeonGyu Kim. MIT License. The `@code-yeongyu/comment-checker` dependency provides the `comment-checker` binary; it is installed from npm, not copied into this package.

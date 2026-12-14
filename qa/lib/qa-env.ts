@@ -143,6 +143,10 @@ type QaConfig = {
   readonly env?: Readonly<Record<string, string | undefined>>
 }
 
+/**
+ * 모든 시나리오에서 서버의 HOME(Windows는 USERPROFILE)을 실행 루트 아래 `home`으로 바꾼다. memory는 기본으로 켜져 있고 모델이
+ * 어느 시나리오에서나 memory 도구를 부를 수 있다. 그래서 실제 홈의 `~/.opencode-omo/memory`에 쓰지 않게 한다. 인증은 XDG 경로로 따로 옮긴다.
+ */
 export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", pluginSpec], config: extra = {}, env: override = {} }: QaConfig) {
   const root = await mkdtemp(join(tmpdir(), "opencode-omo-plugin-"))
   const work = join(root, "work")
@@ -153,6 +157,7 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
   const config = join(root, "config", "opencode")
   const data = join(root, "data", "opencode")
   const serverLog = join(root, "server.log")
+  const home = join(root, "home")
   const env = {
     ...process.env,
     XDG_CONFIG_HOME: dirname(config),
@@ -166,6 +171,8 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
     OPENCODE_DISABLE_CLAUDE_CODE: "1",
     OPENCODE_PASSWORD: undefined,
     OPENCODE_SERVER_PASSWORD: password,
+    HOME: home,
+    USERPROFILE: home,
     ...override,
     [marker]: runID,
   }
@@ -233,7 +240,7 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
     return response.status === 204 ? undefined : response.json()
   }
   try {
-    await Promise.all([mkdir(config, { recursive: true }), mkdir(data, { recursive: true }), initGit(work)])
+    await Promise.all([mkdir(config, { recursive: true }), mkdir(data, { recursive: true }), mkdir(home), initGit(work)])
     await writeFile(join(config, "opencode.json"), JSON.stringify({
       $schema: "https://opencode.ai/config.json", model, small_model: model, permission: "allow", plugins, ...extra,
     }))
@@ -269,7 +276,7 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
     get url() { return url },
     get serverPid() { return server?.pid },
     pluginTarget: typeof pluginSpec === "string" ? pluginSpec : pluginSpec.package,
-    password, env, root, work, serverLog, request, track, stop,
+    password, env, root, work, home, serverLog, request, track, stop,
     async createSession({ directory = work }: { readonly directory?: string } = {}) {
       if (directory !== work) {
         if (dirname(directory) !== join(root, "projects") || resolve(directory) !== directory) {

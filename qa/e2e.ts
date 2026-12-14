@@ -1,4 +1,6 @@
+import { existsSync } from "node:fs"
 import { mkdir, readFile, readdir } from "node:fs/promises"
+import { userInfo } from "node:os"
 import { join, resolve } from "node:path"
 import { assertEvidenceSafe, createQaEnv, writeEvidence } from "./lib/qa-env.ts"
 import { TodoUnavailable } from "./lib/e2e-events.ts"
@@ -36,11 +38,13 @@ import { e30 } from "./scenarios/e30.ts"
 import { e31 } from "./scenarios/e31.ts"
 import { E32_AGENT, E32_AGENT_CONFIG, e32 } from "./scenarios/e32.ts"
 import { E33_AGENTS, E33_OPTIONS, e33 } from "./scenarios/e33.ts"
+import { E34_CONFIG, e34 } from "./scenarios/e34.ts"
+import { E35_OPTIONS, e35 } from "./scenarios/e35.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
   E20: e20, E21: e21, E22: e22, E23: e23, E24: e24, E25: e25, E26: e26, E27: e27, E28: e28, E29: e29,
-  E30: e30, E31: e31, E32: e32, E33: e33,
+  E30: e30, E31: e31, E32: e32, E33: e33, E34: e34, E35: e35,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12 runs a subset; the default is every scenario.
@@ -95,6 +99,7 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
     const lspOff = { package: spec, options: { lsp: { enabled: false } } }
     const fanoutOff = { package: spec, options: { todo_fanout_reminder: false } }
     const categories = { package: spec, options: E33_OPTIONS }
+    const memoryOff = { package: spec, options: E35_OPTIONS }
     env = await createQaEnv(
       id === "E12" ? { pluginSpec: lspOff, plugins: ["-opencode.goal", lspOff, probe] } :
       id === "E13" ? { pluginSpec, config: { agents: { explore: { system: USER_EXPLORE_SYSTEM } } } } :
@@ -113,6 +118,10 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       id === "E29" ? { pluginSpec: fanoutOff, plugins: ["-opencode.goal", fanoutOff, probe] } :
       // E33은 category 설정을 가진 플러그인, 프로브, opencode `agents.artistry` 설정을 로드한다.
       id === "E33" ? { pluginSpec: categories, plugins: ["-opencode.goal", categories, probe], config: { agents: E33_AGENTS } } :
+      // E34는 opencode 기본 권한과 프로브로 memory를 확인한다. 서버 HOME은 모든 시나리오에서 실행 루트 아래이다.
+      id === "E34" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E34_CONFIG } :
+      // E35는 memory를 끈 플러그인과 프로브를 로드한다.
+      id === "E35" ? { pluginSpec: memoryOff, plugins: ["-opencode.goal", memoryOff, probe] } :
       { pluginSpec, ...(id === "E7" ? { plugins: [pluginSpec] } : {}), ...(copy ? { env: copy.env } : {}) },
     )
     signal.throwIfAborted()
@@ -155,6 +164,10 @@ async function run() {
   const results: Partial<Record<ID, { readonly pass: boolean; readonly retries: number; readonly reason?: string;
     readonly receipts: readonly string[] }>> = {}
   await mkdir(suiteDir, { recursive: true })
+  // 서버 HOME은 실행 루트 아래이다. QA 프로세스의 HOME을 바꾸어 실행해도 실제 사용자 홈(passwd 항목)을 본다. 실행 전에 없던
+  // `~/.opencode-omo`가 실행 뒤에 있으면 어느 시나리오가 실제 홈에 memory를 쓴 것이다.
+  const realMemoryHome = join(userInfo().homedir, ".opencode-omo")
+  const realMemoryHomeBefore = existsSync(realMemoryHome)
   const onSignal = () => shutdown.abort()
   process.on("SIGINT", onSignal)
   process.on("SIGTERM", onSignal)
@@ -184,11 +197,13 @@ async function run() {
     process.off("SIGINT", onSignal)
     process.off("SIGTERM", onSignal)
   }
+  const realMemoryHomeCreated = !realMemoryHomeBefore && existsSync(realMemoryHome)
+  if (realMemoryHomeCreated) console.error(`QA created the real ${realMemoryHome}; a scenario wrote memory outside its run root`)
   const summary = join(suiteDir, "summary.json")
   // Reasons rejected by the scanner never get a second chance to enter the summary.
-  await save(summary, { scenarios: results, secretsFound, leftoverProcesses, cleanupFailed })
+  await save(summary, { scenarios: results, secretsFound, leftoverProcesses, cleanupFailed, realMemoryHomeBefore, realMemoryHomeCreated })
   console.log(summary)
-  return !suiteSignal.aborted && !secretsFound && !cleanupFailed &&
+  return !suiteSignal.aborted && !secretsFound && !cleanupFailed && !realMemoryHomeCreated &&
     selected.every(key => results[key]?.pass) ? 0 : 1
 }
 
