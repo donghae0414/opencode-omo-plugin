@@ -1,4 +1,5 @@
 // senpi omo-senpi `components/memory/worker/health.test.ts`(oh-my-openagent ceec5ecc4b)를 이식했다.
+// oh-my-openagent 4cda6c98f2까지의 수정(469fed88d5)을 반영했다.
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -33,6 +34,7 @@ describe("reflection health", () => {
 
         expect(health).toEqual({
           streak: 4,
+          allDroppedStreak: 0,
           fingerprint: "child_exit:same detail suffix one",
           lastFailure: {
             runId: "four",
@@ -127,6 +129,7 @@ describe("reflection health", () => {
 
     expect(health).toEqual({
       streak: 0,
+      allDroppedStreak: 0,
       fingerprint: "",
       counts: { merged: 0, no_changes: 0, failed: 0, timed_out: 0 },
       pendingCount: 0,

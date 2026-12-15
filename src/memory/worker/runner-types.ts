@@ -1,7 +1,7 @@
 import type { MemoryIdentity } from "../core/identity/resolve"
-import type { ReflectionFailureSignal } from "../core/reflection/park"
 import type { ReflectionOutcome, ReservedRun } from "../core/reflection/machine"
 import type { ReflectionParkTransition } from "../core/reflection/park-file"
+import type { ReflectionCompletionOptions, ReflectionReservationLockOptions } from "../core/reflection/reservation"
 import type { ReflectionTranscriptState } from "../core/journal/cursor"
 import type { SenpiModelPort, SenpiModelRegistryPort } from "./category/types"
 
@@ -12,21 +12,12 @@ import type { ResolveAndPreflightMemoryLaunch } from "./memory-launch-preflight"
 import type { ReflectionSessionModel, ReflectionThinkingLevel } from "./resolve-model"
 import type { ReflectionSandbox } from "./spawn"
 
-export interface ReflectionReservationLockOptions {
-  readonly waitTimeoutMs?: number
-}
-
-export interface ReflectionReservationCompleteOptions extends ReflectionReservationLockOptions {
-  readonly failure?: ReflectionFailureSignal
-  readonly deferPending?: true
-}
-
 export interface ReflectionReservationPort {
   readState(options?: ReflectionReservationLockOptions): Promise<{ readonly active?: ReservedRun }>
   complete(
     runId: string,
     outcome: ReflectionOutcome,
-    options?: ReflectionReservationCompleteOptions,
+    options?: ReflectionCompletionOptions,
   ): Promise<{
     readonly outcome: ReflectionOutcome
     readonly launch?: ReservedRun

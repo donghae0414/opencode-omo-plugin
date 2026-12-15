@@ -1,4 +1,5 @@
 // senpi omo-senpi `components/memory/worker/completion-delivery.test.ts`(oh-my-openagent ceec5ecc4b)를 이식했다.
+// oh-my-openagent 4cda6c98f2까지의 수정(469fed88d5)을 반영했다.
 import { afterEach, describe, expect, test } from "bun:test"
 import { realpathSync } from "node:fs"
 import { mkdtemp, readFile } from "node:fs/promises"
@@ -7,6 +8,12 @@ import { join } from "node:path"
 
 import { REFLECTION_COMPLETION_ENTRY_TYPE, type ReflectionCompletionRecord } from "../../../src/memory/worker/completion-contracts"
 import { deliverReflectionCompletion } from "../../../src/memory/worker/completion-delivery"
+import { createMemoryReflectionLive } from "../../../src/memory/reflection-live"
+import {
+  consumePendingReflectionCompletions,
+  recordReflectionCompletion,
+  registerReflectionCompletionRenderer,
+} from "../../../src/memory/worker/completion"
 import { recapFixture } from "./reflection-recap.test-support"
 import { rmEfaultTolerant } from "../teardown.test-support"
 
@@ -55,6 +62,42 @@ async function deliverLive(record: ReflectionCompletionRecord) {
 }
 
 describe("deliverReflectionCompletion", () => {
+  test("renders one redacted notice for an offline drop beyond the drain limit and none for empty runs", async () => {
+    const root = await mkdtemp(join(tmpdir(), "reflection-drop-delivery-"))
+    roots.push(root)
+    const empty = failedRecord({ outcome: "no_changes" })
+    const dropped = failedRecord({
+      outcome: "no_changes",
+      runId: "older-dropped",
+      finishedAt: empty.startedAt,
+      droppedCount: 2,
+      dropReason: "frontmatter",
+      detail: "error: raw provider/model text; private-path.md",
+    })
+    await recordReflectionCompletion(root, dropped)
+    for (const index of [1, 2, 3, 4, 5, 6]) {
+      await recordReflectionCompletion(root, { ...empty, runId: `empty-${index}` })
+    }
+
+    const notices: string[] = []
+    const wiring = createMemoryReflectionLive({
+      notify: async (_sessionId, notice) => {
+        notices.push(`${notice.title}\n${notice.message}`)
+      },
+    })
+    const api = wiring.completionApi("next-session")
+    registerReflectionCompletionRenderer(api)
+    const live = { sessionId: "next-session", api }
+    const now = Date.parse(empty.finishedAt)
+    await consumePendingReflectionCompletions(root, empty.identity, live, now)
+    await consumePendingReflectionCompletions(root, empty.identity, live, now)
+
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toContain("Reflection dropped 2 memory entries")
+    expect(notices[0]).toContain("invalid frontmatter")
+    expect(notices[0]).not.toMatch(/raw provider|private-path/)
+  })
+
   test("#given a proven merge #when delivered #then only the transcript is enriched", async () => {
     const root = await mkdtemp(join(tmpdir(), "recap-delivery-"))
     roots.push(root)

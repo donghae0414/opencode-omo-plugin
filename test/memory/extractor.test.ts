@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { createFakeServerContext, type FakeServerHarness, type SessionInfo } from "../helpers/fake-context.ts"
 import { readSettings } from "../../src/options.ts"
 import { agreementItemsOf } from "../../src/memory/core/agreements/ledger-file"
+import { FactsQueue } from "../../src/memory/core/facts/queue"
 import { FACTS_AGENT } from "../../src/memory/extractor.ts"
 import { registerMemory } from "../../src/memory/register.ts"
 import { resolveAutoIdentity } from "../../src/memory/core/identity/resolve.ts"
@@ -64,7 +65,7 @@ async function fixture({ seedRepo = true, sessionModel = true, deadlineMs = unde
  * `execution.awaitIdle`). `session.interrupt`는 실행을 멈추고 세션을 `interrupted` 결과로 idle로 만든다
  * (`packages/core/src/session/message-updater.ts`). 그래서 여기서는 자식의 wait가 그 세션의 interrupt가 올 때 끝난다.
  */
-function interruptOnly(host: FakeServerHarness, running?: () => void) {
+function interruptOnly(host: FakeServerHarness, running?: (sessionID: string) => void | Promise<void>) {
   const idle = new Map<string, PromiseWithResolvers<void>>()
   const of = (sessionID: string) => idle.get(sessionID) ?? idle.set(sessionID, Promise.withResolvers()).get(sessionID)!
   const interrupt = host.context.session.interrupt
@@ -76,8 +77,8 @@ function interruptOnly(host: FakeServerHarness, running?: () => void) {
       return result
     },
   })
-  host.setWait(({ sessionID }) => {
-    running?.()
+  host.setWait(async ({ sessionID }) => {
+    await running?.(sessionID)
     return of(sessionID).promise
   })
 }
@@ -225,11 +226,32 @@ describe("facts extractor", () => {
     expect(failureReasons(paths)).toEqual(["deadline_exceeded"])
   })
 
+  it("settles a child terminated by a repeated refusal and commits the fact already recorded", async () => {
+    const { host, registered, call, repo, paths } = await fixture({ deadlineMs: 2_000 })
+    const accepted = { scope: "project", text: "The project uses Bun.", date: "2026-10-11" }
+    // 도구 스키마는 문자열 날짜를 받지만 추출 검증기는 이 형식을 거부한다.
+    const refused = { scope: "project", text: "The project lints with Biome.", date: "October 2026" }
+    const headBefore = git(repo, "rev-parse", "HEAD")
+    interruptOnly(host, async (sessionID) => {
+      await call("record_fact", sessionID, accepted)
+      await expect(call("record_fact", sessionID, refused)).rejects.toThrow()
+      await expect(call("record_fact", sessionID, refused)).rejects.toThrow()
+    })
+
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts?.settled()
+
+    expect(host.interrupts).toEqual([{ sessionID: "ses_child1" }])
+    expect(await new FactsQueue({ identityPaths: paths }).listPending()).toHaveLength(0)
+    expect(git(repo, "rev-parse", "HEAD")).not.toBe(headBefore)
+    expect(readFileSync(join(repo, "notes", "facts", "2026-10.md"), "utf8")).toContain(accepted.text)
+  })
+
   it("cancels a running child when the plugin stops, removes it, and abandons the run without a failure", async () => {
     // given
     const { host, registered, paths } = await fixture()
     const running = Promise.withResolvers<void>()
-    interruptOnly(host, running.resolve)
+    interruptOnly(host, () => running.resolve())
 
     // when: 자식이 도는 동안 플러그인이 멈춘다
     await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
