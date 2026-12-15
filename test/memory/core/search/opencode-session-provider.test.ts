@@ -157,6 +157,36 @@ describe("opencode session provider", () => {
     expect(provider.listConversations().length).toBe(20)
   })
 
+  test("#given many sessions #when it loads #then read results converted to documents are released", async () => {
+    // given: 결과 배열마다 WeakRef를 둔다. 새 읽기가 시작될 때 GC를 실행하고 살아 있는 결과를 센다. 문서로 바꾼 결과를 놓으면
+    // 다른 worker 7개의 결과까지만 살아 있다. provider가 결과를 계속 붙잡으면 읽은 세션 수만큼 늘어난다.
+    const host = createFakeServerContext()
+    for (let index = 0; index < 40; index += 1) {
+      host.setSession(`ses_${index}`, session(`ses_${index}`, 1000 + index))
+      host.setMessages(`ses_${index}`, [{ id: `msg_${index}`, type: "user", text: `note ${index}`, time: { created: 1000 + index } }] as never)
+    }
+    const results: WeakRef<object>[] = []
+    let maxAlive = 0
+    const reader = {
+      list: host.context.session.list,
+      context: async (input: { readonly sessionID: string }) => {
+        await Promise.resolve()
+        Bun.gc(true)
+        maxAlive = Math.max(maxAlive, results.filter((result) => result.deref() !== undefined).length)
+        const messages = [...(await host.context.session.context(input))]
+        results.push(new WeakRef(messages))
+        return messages
+      },
+    }
+
+    // when
+    const provider = await OpencodeSessionProvider.load(reader)
+
+    // then
+    expect(maxAlive).toBeLessThan(8)
+    expect(provider.listConversations().length).toBe(40)
+  })
+
   test("#given archived and internal sessions #when a search runs #then they are hidden unless asked for", async () => {
     // given
     const host = createFakeServerContext()
