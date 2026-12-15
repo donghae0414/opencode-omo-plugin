@@ -133,6 +133,13 @@ export function createMemoryProjection(deps: {
     return { session, repo, head }
   }
 
+  /** omo `status.ts:250-262` `systemPressureReached`: HEAD의 system/ 추정이 pressure 목표(0.8 x compile_warn_tokens)에 닿았는지이다. */
+  const pressureReached = async (sessionID: string): Promise<boolean> => {
+    const opened = await open(sessionID)
+    if (opened === undefined || opened.head === null) return false
+    return (await estimatePressure(opened.repo, opened.head)) >= Math.floor(MEMORY_PRESSURE_SOFT_RATIO * deps.settings.compileWarnTokens)
+  }
+
   const block = async (sessionID: string): Promise<{ readonly identity: string; readonly text: string } | undefined> => {
     const opened = await open(sessionID)
     if (opened === undefined) return undefined
@@ -172,6 +179,7 @@ export function createMemoryProjection(deps: {
   }
 
   return {
+    pressureReached,
     async context(event: Pick<SessionContext, "sessionID" | "system" | "tools">): Promise<void> {
       // senpi처럼 projection 실패는 경고만 남기고 블록 없이 요청을 보낸다.
       const projected = await block(event.sessionID).catch((error: unknown) => {

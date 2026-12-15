@@ -242,7 +242,7 @@ describe("memory commands", () => {
     // when
     const report = await command("doctor", "s1")
     const json = JSON.parse((await command("doctor", "s1", "--json"))!.message) as Record<string, unknown>
-    const fix = await failure("doctor", "s1", "--fix")
+    const fix = await command("doctor", "s1", "--fix --dry-run")
 
     // then
     expect(missing).toContain("[fail] repository: missing at ")
@@ -253,14 +253,25 @@ describe("memory commands", () => {
       "ok persona",
       "ok soul-seed",
       "ok locks",
+      "ok worktrees",
+      "ok abandoned-runs",
+      "ok quarantined-runs",
+      "ok receipts",
+      "ok reservation",
+      "ok reflection-health",
       "ok tokens",
+      "ok runtime-size",
       "ok projection",
       "ok audit",
       "info skills",
     ])
     expect(Object.keys(json)).toEqual(["identity", "level", "checks", "audit", "skills", "receipts", "quarantinedRuns", "runtimeSize"])
-    expect([json["receipts"], json["quarantinedRuns"], json["runtimeSize"]]).toEqual([null, [], null])
-    expect(fix).toBe("unknown flag --fix")
+    expect([json["receipts"], json["quarantinedRuns"]]).toEqual([{ dream: null, facts: null, reflection: null }, []])
+    // 크기는 파일 시스템 할당에 따라 다르므로 한도와 보존 기간 밖 항목 수만 본다.
+    expect(json["runtimeSize"]).toMatchObject({ maxBytes: 2147483648, percent: 0, pastRetention: { runs: 0, journals: 0, sidecars: 0 } })
+    // 건강한 repo에서는 고칠 잠금이 없으므로 `--fix --dry-run`은 검사 보고만 주고 [fix] 줄이 없다(omo `doctor-runtime.ts:99-107`).
+    expect(fix?.message.split("\n").filter((line) => line.startsWith("[fix]"))).toEqual([])
+    expect(fix?.message).toContain("[ok] reservation: no active reservation")
   })
 })
 

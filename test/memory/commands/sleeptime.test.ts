@@ -1,5 +1,5 @@
 // senpi omo-senpi `components/memory/commands/sleeptime.test.ts`(oh-my-openagent ceec5ecc4b)를 이식했다.
-// 바꾼 점: opencode 명령 포트의 알림 또는 오류를 검사한다. dream·people 항목은 제외했다.
+// 바꾼 점: opencode 명령 포트의 알림 또는 오류를 검사한다. people 항목은 제외했다. dream 항목은 omo 원본 4cda6c98f2의 값이다.
 import { describe, expect, test } from "bun:test"
 import type { Notice } from "../../../src/goal/notice.ts"
 import type { MemoryCommandDeps } from "../../../src/memory/commands/shared.ts"
@@ -80,9 +80,19 @@ describe("/sleeptime", () => {
         enabled: { value: true, overridden: false },
         debounceSettles: { value: 4, overridden: false },
       },
+      dream: {
+        enabled: { value: true, overridden: false },
+        idleMinutes: { value: 30, overridden: false },
+        minHoursBetween: { value: 24, overridden: false },
+        shutdownLaunch: { value: true, overridden: false },
+        autoSelectMax: { value: 5, overridden: false },
+        autoSelectMaxChars: { value: 150000, overridden: false },
+      },
       soul: { editNotice: { value: true, overridden: false } },
     })
     expect(text).toContain("Reflection: on")
+    expect(text).toContain("Dream select chars: max 150000 chars")
+    expect(text).toContain("Dream now: /dream [--auto|--recent N|--conversation <ids>] [focus]")
     expect(notices).toEqual([{ title: "/sleeptime", message: text, variant: "info" }])
   })
 
@@ -101,6 +111,7 @@ describe("/sleeptime", () => {
             timeout_minutes: 30,
             sandbox: "required",
           },
+          dream: { shutdown_launch: false, auto_select_max: 3, auto_select_max_chars: 25000 },
           soul: { edit_notice: false },
         },
       },
@@ -132,9 +143,20 @@ describe("/sleeptime", () => {
         enabled: { value: false, overridden: false },
         debounceSettles: { value: 8, overridden: false },
       },
+      dream: {
+        enabled: { value: true, overridden: false },
+        idleMinutes: { value: 30, overridden: false },
+        minHoursBetween: { value: 24, overridden: false },
+        shutdownLaunch: { value: false, overridden: true },
+        autoSelectMax: { value: 3, overridden: true },
+        autoSelectMaxChars: { value: 25000, overridden: true },
+      },
       soul: { editNotice: { value: false, overridden: true } },
     })
     for (const line of [
+      "Dream shutdown: shutdown launch off [agent override]",
+      "Dream select: select max 3 [agent override]",
+      "Dream select chars: max 25000 chars [agent override]",
       "Reflection: off [agent override]",
       "On compaction: off [agent override]",
       "Category: deep [agent override]",

@@ -349,15 +349,18 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
       }
       return request("/api/session", { method: "POST", body: JSON.stringify({ location: { directory } }) })
     },
-    async restart({ graceful }: { readonly graceful: boolean }) {
+    /** 옛 서버를 끄고 새 서버를 시작한다. 옛 서버 프로세스가 끝난 시각을 돌려준다. */
+    async restart({ graceful }: { readonly graceful: boolean }): Promise<{ readonly stoppedAt: number }> {
       if (cleanup || !server) throw new QaError("OpenCode QA environment is stopped")
       await terminate(server, graceful)
+      const stoppedAt = Date.now()
       try {
         await start()
       } catch (error) {
         await stop()
         throw error
       }
+      return { stoppedAt }
     },
   }
 }

@@ -152,9 +152,8 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
     await hideRemoteResearch(ctx.agent)
   }
   await removeDisabledTools(ctx.tool, settings.disabledTools)
-  // 종료 때 senpi 종료 drain처럼 실행 중인 facts 추출을 멈추고 기다린 뒤 LSP를 끄다.
+  // 종료 때 memory가 senpi 종료 drain을 실행한 뒤(실행 중인 facts 추출 취소, shutdown dream 포함) LSP를 끈다.
   const stop = async () => {
-    await memory?.facts?.stop()
     await memory?.stop()
     await stopLsp?.()
   }

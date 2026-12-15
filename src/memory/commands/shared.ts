@@ -4,6 +4,7 @@
 // - senpi `respond`는 `ctx.ui.notify`로 알리고 같은 텍스트를 돌려준다. opencode 명령은 값을 돌려주지 않으므로 `/agreements`(#19)처럼
 //   info·warning은 TUI 알림으로 보이고, error는 명령 오류로 던진다. 둘 다 senpi처럼 비밀처럼 보이는 값을 가린다.
 // - 확인·선택 UI가 없으므로 senpi의 noninteractive 경로만 있다(오너 결정 B1-Q3).
+// - `components/memory/commands/types.ts`(oh-my-openagent 4cda6c98f2)의 `/doctor` 복구 포트를 추가했다.
 import { join } from "node:path"
 import type { Plugin } from "@opencode/plugin"
 import { existsSync } from "../core/fs/resilient"
@@ -14,6 +15,7 @@ import { redactSecretLikeMaterial } from "../core/sync/redact"
 import { memoryHookChecker } from "../engine.ts"
 import type { Notice } from "../../goal/notice.ts"
 import type { MemorySettings } from "../../options.ts"
+import type { DreamFireOutcome, ManualDreamRequest } from "../dream-trigger"
 import type { ManualReflectionReceipt, ManualReflectionRequest } from "../reflection-wiring"
 import type { MemorySessions } from "../sessions.ts"
 
@@ -25,7 +27,8 @@ export interface MemoryCommandIdentity {
 
 export interface MemoryCommandDeps {
   readonly sessions: Pick<MemorySessions, "get">
-  readonly settings: Pick<MemorySettings, "compileWarnTokens" | "projection" | "reflection" | "agents" | "soul" | "nudge" | "facts">
+  readonly settings: Pick<MemorySettings, "compileWarnTokens" | "projection" | "reflection" | "agents" | "soul" | "nudge" | "facts" | "dream"> &
+    Partial<Pick<MemorySettings, "runtime">>
   readonly notify: (sessionID: string, notice: Notice) => Promise<void>
   /** `/remember`, `/memory-init`이 사용자 turn을 보낸다. */
   readonly session: Pick<Plugin.Context["session"], "prompt">
@@ -33,11 +36,17 @@ export interface MemoryCommandDeps {
   readonly bustPromptCache: () => void
   /** `/reflect`: 이 세션 identity에 manual reflection을 예약한다(omo `reflectionSink`). */
   readonly requestReflection?: (sessionID: string, request: ManualReflectionRequest) => Promise<ManualReflectionReceipt>
+  /** `/dream`: 이 세션 identity에 manual dream을 예약한다(omo `dreamSink`). 모든 자동 gate를 건너뛴다. */
+  readonly requestDream?: (sessionID: string, request: ManualDreamRequest) => Promise<DreamFireOutcome>
+  /** 플러그인 디렉터리이다. `/dream --from`의 상대 경로 기준이다(senpi 세션 cwd). */
+  readonly directory?: string
   /** `/facts retry`: 이 세션 identity의 facts 추출을 한 번 시작한다. */
   readonly launchFacts?: (sessionID: string) => Promise<void>
   readonly now?: () => number
   /** `/doctor` locks 검사의 pid 확인이다. 테스트만 바꾼다. */
   readonly isProcessAlive?: (pid: number) => boolean
+  /** `/doctor --fix`: 바인딩된 세션의 reflection 잠금을 검사하고 복구한다. */
+  readonly reflectionLockFix?: (sessionID: string, options: { readonly dryRun: boolean }) => Promise<readonly string[]>
 }
 
 /** 사용자 turn을 보낸 명령의 메타데이터 표시이다. Omo-Turn과 nudge의 user turn 수에 세지 않는다(senpi는 extension 입력을 세지 않음). */

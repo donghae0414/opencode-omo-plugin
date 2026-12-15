@@ -1,8 +1,9 @@
 // senpi omo-senpi `components/memory/wiring-reflection-live.ts`(oh-my-openagent ceec5ecc4b)의 live 세션, bind 때의 완료 기록 전달,
 // health·park 알림을 이식했다.
+// oh-my-openagent 4cda6c98f2까지의 수정(469fed88d5, 32dd432e43)을 반영했다.
 // 바꾼 점:
 // - 오너 결정 B3-Q6: senpi `appendEntry`(세션 기록의 사람용 항목)와 `registerEntryRenderer` 대신, 등록한 renderer가 그리는 항목을
-//   그 자리에서 TUI toast로 보낸다(`worker/notice-box.ts`). omo에서 renderer가 없는 항목(launched, no-change·실패 완료, summary)은
+//   그 자리에서 TUI toast로 보낸다(`worker/notice-box.ts`). omo에서 renderer가 없는 항목(launched, 빈 실행·실패 완료, summary)은
 //   그리지 않으므로 toast도 없다. senpi `ui.notify`도 toast이다. 나중에 연 TUI와 세션 기록에는 남지 않는다.
 // - live 세션: senpi는 `session_start`에서 bind한다. opencode에는 그 이벤트가 없으므로 이 프로세스에서 세션의 사용자 프롬프트를 받을
 //   때 bind한다. 마지막으로 bind한 세션이 live 세션이다(omo와 같음).
@@ -15,6 +16,7 @@ import type { MemoryIdentityContext } from "./context"
 import { createOncePerSessionGuard } from "./once-per-session"
 import { consumePendingReflectionCompletions } from "./worker/completion-delivery"
 import type { ReflectionCompletionApi, ReflectionLiveSession } from "./worker/completion-contracts"
+import { registerReflectionCompletionRenderer } from "./worker/completion-renderers"
 import type { EntryRenderer } from "./worker/entry-renderers"
 import { emitReflectionHealthAlert } from "./worker/health-alert"
 import { describeReflectionLauncher } from "./worker/launcher-identity"
@@ -34,6 +36,7 @@ export interface MemoryReflectionLive {
 export function createMemoryReflectionLive(input: {
   readonly notify: (sessionID: string, notice: Notice) => Promise<void>
   readonly logger?: ComponentLogger
+  readonly now?: () => number
 }): MemoryReflectionLive {
   const renderers = new Map<string, EntryRenderer<unknown>>()
   const healthAlertOnce = createOncePerSessionGuard()
@@ -53,9 +56,11 @@ export function createMemoryReflectionLive(input: {
     currentSession: () => liveSession.current,
     completionApi,
     async bind(sessionId, identity): Promise<void> {
+      const api = completionApi(sessionId)
+      registerReflectionCompletionRenderer(api)
       liveSession.current = {
         sessionId,
-        api: completionApi(sessionId),
+        api,
         identityContext: identity,
         ui: {
           notify: (message, level) =>
@@ -64,12 +69,11 @@ export function createMemoryReflectionLive(input: {
         ...(input.logger === undefined ? {} : { logger: input.logger }),
       }
       try {
-        await drainCompletions(
-          identity,
-          liveSession.current,
+        await drainCompletions(identity, liveSession.current, {
           healthAlertOnce,
-          describeReflectionLauncher({ env: process.env, execPath: process.execPath, pid: process.pid, sessionId }),
-        )
+          currentLauncher: describeReflectionLauncher({ env: process.env, execPath: process.execPath, pid: process.pid, sessionId }),
+          now: (input.now ?? Date.now)(),
+        })
       } catch (error) {
         input.logger?.warn("memory reflection completion drain failed", { error: describe(error) })
       }
@@ -83,19 +87,20 @@ export function createMemoryReflectionLive(input: {
 async function drainCompletions(
   identity: MemoryIdentityContext,
   liveSession: ReflectionLiveSession,
-  healthAlertOnce: (key: string) => boolean,
-  currentLauncher: ReturnType<typeof describeReflectionLauncher>,
+  context: {
+    readonly healthAlertOnce: (key: string) => boolean
+    readonly currentLauncher: ReturnType<typeof describeReflectionLauncher>
+    readonly now: number
+  },
 ): Promise<void> {
   const completionsDir = join(identity.identityPaths.reflection, "completions")
-  const consumed = await consumePendingReflectionCompletions(completionsDir, identity.identity, liveSession)
-  const observedRunIds = consumed
-    .filter((record) => record.outcome !== "merged" && record.outcome !== "no_changes")
-    .map((record) => record.runId)
-  await emitReflectionHealthAlert(completionsDir, identity.identity, liveSession, healthAlertOnce, {
-    observedRunIds,
-    currentLauncher,
+  const consumed = await consumePendingReflectionCompletions(completionsDir, identity.identity, liveSession, context.now)
+  await emitReflectionHealthAlert(completionsDir, identity.identity, liveSession, context.healthAlertOnce, {
+    observedRunIds: consumed.map((record) => record.runId),
+    currentLauncher: context.currentLauncher,
+    now: context.now,
   })
-  await emitReflectionParkAlert(identity.identityPaths.reflection, identity.identity, liveSession, healthAlertOnce)
+  await emitReflectionParkAlert(identity.identityPaths.reflection, identity.identity, liveSession, context.healthAlertOnce)
 }
 
 function describe(error: unknown): string {

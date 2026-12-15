@@ -30,6 +30,8 @@ import { resolveAgentNudgeSettings } from "./reflection-settings"
 import { registerFactsExtractor } from "./extractor.ts"
 import { createMemoryNotice } from "./notice.ts"
 import { createMemorySessions, type MemorySessions } from "./sessions.ts"
+import { createSessionInputWatch, idleProbe } from "./session-input-watch.ts"
+import type { DreamTriggerScheduler } from "./dream-trigger"
 import { registerMemoryTool } from "./tool.ts"
 
 type Context = Pick<Plugin.Context, "tool" | "event" | "storage"> & {
@@ -61,6 +63,8 @@ export async function registerMemory(
     readonly callTimeoutMs?: number
     /** 테스트만 넘긴다. facts 추출 자식 세션의 실행 기한이다. */
     readonly factsDeadlineMs?: number
+    /** 테스트만 넘긴다. dream idle 타이머의 스케줄러이다. */
+    readonly dreamScheduler?: DreamTriggerScheduler
   },
 ) {
   const now = options.now ?? Date.now
@@ -71,9 +75,12 @@ export async function registerMemory(
     // omo `isOneShotSurface`처럼 알 수 없는 세션(세션 정보를 읽지 못함)은 대화형으로 보고 durable 경로를 쓴다.
     oneShot: (sessionID) => ctx.session.get({ sessionID }).then(isOneShotSession, () => false),
   })
-  const commandDeps = (deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts" | "requestReflection">): MemoryCommandDeps => ({
+  const commandDeps = (
+    deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts" | "requestReflection" | "requestDream" | "reflectionLockFix">,
+  ): MemoryCommandDeps => ({
     ...deps,
     settings,
+    directory,
     notify: options.notify,
     session: ctx.session,
     now,
@@ -129,6 +136,11 @@ export async function registerMemory(
   // senpi의 facts 자식은 persona만 받는 bare 실행이다. 그래서 memory의 다른 훅은 추출 세션에서 실행하지 않는다.
   // 추출 요청을 persona와 두 record 도구로 줄이는 것은 추출기 자신의 훅이다.
   const own = skipSessionHooks(ctx, facts.isExtraction)
+  // omo `dream-trigger.ts`의 `hasPendingMessages`와 `agent_start`·`session_abort` 초기화이다(`session-input-watch.ts`).
+  const inputs = createSessionInputWatch(ctx.event, {
+    runChanged: (sessionID) => reflection.input(sessionID),
+    warn: (error) => void options.warn(error),
+  })
   const reflection = createMemoryReflectionWiring(ctx, {
     sessions,
     settings: { categories: options.categories ?? {}, excludeModels: options.excludeModels ?? [], memory: settings },
@@ -136,6 +148,11 @@ export async function registerMemory(
     pluginID: options.pluginID ?? "",
     notify: options.notify,
     logger: createComponentLogger(options.log, options.warn),
+    facts,
+    // omo `dream-trigger.ts`의 `isIdleNow`(`isIdle` && !`hasPendingMessages`)이다(`session-input-watch.ts` `idleProbe`).
+    isIdle: idleProbe(ctx.session, inputs),
+    pressureReached: projection.pressureReached,
+    ...(options.dreamScheduler === undefined ? {} : { dreamScheduler: options.dreamScheduler }),
   })
 
   await registerMemoryTool(ctx.tool, {
@@ -159,6 +176,8 @@ export async function registerMemory(
       bustPromptCache: projection.refresh,
       launchFacts: facts.launch,
       requestReflection: reflection.requestReflection,
+      requestDream: reflection.requestDream,
+      reflectionLockFix: reflection.reflectionLockFix,
     }),
   )
   await own.session.hook("context", safeHook(options.warn, projection.context))
@@ -167,6 +186,8 @@ export async function registerMemory(
   // (senpi는 extension 입력을 세지 않는다). opencode에는 입력을 받아들인 뒤의 세션 훅이 없다. `prompt` 훅은 첨부와 스킬을 풀기
   // 전에 실행되므로, 그 단계에서 실패한 입력도 센다(senpi는 받아들인 입력만 센다). notice보다 먼저 세서 nudge가 이번 메시지를 포함한다.
   await own.session.hook("prompt", safeHook(options.warn, async (event) => {
+    // omo `dream-trigger.ts`의 `input`·`agent_start` 초기화이다. 자동 프롬프트도 turn을 시작하므로 아래 사용자 입력 거르기보다 먼저이다.
+    reflection.input(event.sessionID)
     const source = event.metadata?.["source"]
     if (event.metadata?.["automation"] !== undefined || source === "goal" || source === MEMORY_COMMAND_SOURCE) return
     await sessions.countUserTurn(event.sessionID, event.messageID)
@@ -180,10 +201,11 @@ export async function registerMemory(
     await facts.onSettled(event.sessionID)
     await reflection.settled(event.sessionID)
   }))
+  // omo `dream-trigger.ts:195-199`처럼 압축에서 dream 타이머를 바로 지운다. 아래 await가 실패해도 지운 상태이다.
   await own.session.hook("compaction", safeHook(options.warn, async (event) => {
+    reflection.compacted(event.sessionID)
     await reflection.journal(event.sessionID)
     await facts.compacting(event.sessionID)
-    reflection.compacted(event.sessionID)
   }))
   // senpi `prompt.ts`처럼 notice 입력의 실패는 경고만 남기고 notice 없이 보낸다.
   await own.session.hook("prompt", safeHook(options.warn, notice.prompt))
@@ -211,6 +233,7 @@ export async function registerMemory(
   const forget = safeHook(options.warn, async (sessionID: string) => {
     const run = sessions.peek(sessionID)?.run
     permission.forget(sessionID)
+    inputs.forget(sessionID)
     guard.forget(sessionID)
     nudge.forget(sessionID)
     reflection.forget(sessionID)

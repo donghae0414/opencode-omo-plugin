@@ -6,6 +6,7 @@
 // - launch scope(`launch-facts.ts`)는 사실 스냅샷 대신 부모 세션 id를 담는다. trigger가 아닌 launch와 reconcile은 부르는 세션을 명시적으로 받는다.
 import { dirname, join } from "node:path"
 
+import { stat } from "./core/fs/resilient"
 import { userHomeDir } from "./core/identity/home-directory"
 
 import { ReflectionReservationStore } from "./core/reflection/reservation"
@@ -53,13 +54,23 @@ export interface MemoryIdentityRuntime {
   readonly runner: SenpiSubprocessRunner
   /** `callerSessionId`는 launch를 부르는 세션이다. run의 대화에 들어 있을 때만 부모로 쓴다(`launch-facts.ts`). */
   launch(run: ReservedRun, callerSessionId?: string): Promise<void>
-  reconcile(signal?: AbortSignal, options?: ReconcileOptions): Promise<void>
+  reconcile(signal?: AbortSignal, options?: MemoryReconcileOptions): Promise<void>
   /** Resolves once every launch started in this process has returned (a detached child may still be running). */
   settled(): Promise<void>
 }
 
-export interface ReconcileOptions {
+/**
+ * How one reconcile pass meets a held reflection-scheduler lock, and whether it may skip unchanged state.
+ * `onContention: "defer"` (the default) skips what the lock guards, so a pass on a turn's budget never waits on
+ * another holder; `wait` takes the lock's bounded wait instead, for a pass that runs beside the turn and would
+ * otherwise lose to the settle's own short reads (#12355). `skipUnchanged` returns at once when the last pass left
+ * every run directory reconciled and no run directory or reservation file changed since. `waitPolicy: "none"` (the
+ * per-turn pass) never waits on a run's deadline.
+ */
+export interface MemoryReconcileOptions {
+  readonly skipUnchanged?: boolean
   readonly waitPolicy?: "deadline" | "none"
+  readonly onContention?: "defer" | "wait"
   /** reconcile을 부르는 세션이다. reconcile이 시작하는 launch는 이 세션이 그 run의 대화일 때만 부모로 쓴다. */
   readonly callerSessionId?: string
 }
@@ -191,6 +202,40 @@ export function createIdentityRuntime(
   }
 
   let reconciliation: { readonly promise: Promise<void>; readonly signal: AbortSignal | undefined } | undefined
+  // Taken before a pass that then left nothing to reconcile and no reservation held. A reservation write
+  // replaces active.lock or pending.json, and adding or removing a run directory changes runs/, so an equal
+  // stamp means no state a new pass would act on has changed (#12355). The reflection directory's own mtime
+  // is not used: the scheduler lock is created and removed there by every pass.
+  let settledRunsStamp: string | undefined
+  const reflectionDir = identity.identityPaths.reflection
+  const runsDir = join(reflectionDir, "runs")
+  const reservationPaths = [join(reflectionDir, "active.lock"), join(reflectionDir, "pending.json")]
+  const runsStamp = async (): Promise<string> =>
+    (await Promise.all([runsDir, ...reservationPaths].map(modifiedAt))).join(":")
+  const startReconciliation = (
+    signal: AbortSignal | undefined,
+    onContention: MemoryReconcileOptions["onContention"],
+    callerLaunch: (run: ReservedRun) => Promise<void>,
+  ): Promise<void> => {
+    let pendingWork: number | undefined
+    return runsStamp().then(async (stamp) => {
+      settledRunsStamp = undefined
+      await reconcileReflectionRuns({
+        identity: asMemoryIdentity(identity),
+        reservation: store,
+        launch: callerLaunch,
+        deferOnSchedulerContention: onContention !== "wait",
+        // A kept completion temporary is cleanup a later pass owes once it ages, and nothing it waits for touches
+        // runs/ or the reservation files, so it keeps the latch off like an unsettled run does.
+        onPassComplete: (state) => {
+          pendingWork = state.unsettledRuns + state.keptCompletionTemporaries
+        },
+        ...(signal === undefined ? {} : { signal }),
+      })
+      const reserved = (await Promise.all(reservationPaths.map(modifiedAt))).some((mtime) => mtime !== -1)
+      if (pendingWork === 0 && !reserved) settledRunsStamp = stamp
+    })
+  }
   const runtime: MemoryIdentityRuntime = {
     identity,
     store,
@@ -200,10 +245,10 @@ export function createIdentityRuntime(
     async settled(): Promise<void> {
       while (inFlight.size > 0) await Promise.all([...inFlight])
     },
-    async reconcile(signal?: AbortSignal, options?: ReconcileOptions): Promise<void> {
-      const callerLaunch = (run: ReservedRun) => launch(run, options?.callerSessionId)
+    async reconcile(signal?: AbortSignal, options: MemoryReconcileOptions = {}): Promise<void> {
+      const callerLaunch = (run: ReservedRun) => launch(run, options.callerSessionId)
       // The per-turn pass never waits on a run's deadline, so it does not join or start the shared flight.
-      if (options?.waitPolicy === "none") {
+      if (options.waitPolicy === "none") {
         await reconcileReflectionRuns({
           identity: asMemoryIdentity(identity),
           reservation: store,
@@ -214,28 +259,22 @@ export function createIdentityRuntime(
         })
         return
       }
+      if (options.skipUnchanged === true && settledRunsStamp !== undefined && (await runsStamp()) === settledRunsStamp)
+        return
       // One identity-wide pass, including any already-admitted durable transition. Its first
       // observer owns cancellation; an independent caller retries a foreign abort once, and that
       // retry always runs under the joiner's OWN signal (#11277): it waits for any flight a third
       // caller opened meanwhile, then takes the shared slot itself, so a third caller's abort can
       // never fail it. Never clear the flight on timeout alone: a committed transition may still
-      // be finishing.
+      // be finishing. The caller that opens a flight decides how it meets a held scheduler lock; a joiner shares it.
       const startFlight = (owner: AbortSignal | undefined) => {
         const flight: { signal: AbortSignal | undefined; promise: Promise<void> } = {
           signal: owner,
           promise: Promise.resolve(),
         }
-        flight.promise = reconcileReflectionRuns({
-          identity: asMemoryIdentity(identity),
-          reservation: store,
-          launch: callerLaunch,
-          deferOnSchedulerContention: true,
-          ...(owner === undefined ? {} : { signal: owner }),
+        flight.promise = startReconciliation(owner, options.onContention, callerLaunch).finally(() => {
+          if (reconciliation === flight) reconciliation = undefined
         })
-          .then(() => undefined)
-          .finally(() => {
-            if (reconciliation === flight) reconciliation = undefined
-          })
         return flight
       }
       for (let attempt = 0; ; attempt += 1) {
@@ -277,6 +316,15 @@ export function opencodeStateDirs(env: NodeJS.ProcessEnv): string[] {
     base("XDG_CACHE_HOME", ".cache"),
     ...(db === undefined || db === "" ? [] : [dirname(db)]),
   ]
+}
+
+async function modifiedAt(path: string): Promise<number> {
+  try {
+    return (await stat(path)).mtimeMs
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return -1
+    throw error
+  }
 }
 
 function sameConversations(a: readonly string[], b: readonly string[]): boolean {

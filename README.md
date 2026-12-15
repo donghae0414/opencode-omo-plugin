@@ -90,7 +90,7 @@ Three more settings are recommended:
 | `keyword_detector` | `{}` | The same keys as omo's `keyword_detector`. `{ "disabled_keywords": ["ultrawork"] }`, or an `enabled_expansions` list without `"ultrawork"`, turns off the ultrawork keyword. |
 | `todo_fanout_reminder` | `true` | `false` turns off only the fan-out reminder on the first todo list of an ultrawork session (omo's `omo-senpi-todo-fanout-reminder-disabled`). |
 | `categories` | `{}` | Settings for each category agent, with a subset of the keys of omo's `categories.<name>`. See [Category agents](#category-agents). |
-| `memory` | `{}` | omo's `memory` keys `enabled` (`true`), `agent` (`"auto"`), `auto_identity` (`"path"`), `projection.max_entries_per_directory` (`0`), `projection.max_bytes` (`40960`), `compile_warn_tokens` (`30000`), `facts.enabled` (`true`), `facts.debounce_settles` (`4`), `facts.model`, `agreements.enabled` (`true`), `agreements.needs_human_threshold` (`3`), `agreements.max_items` (`64`), `nudge.enabled` (`true`), `nudge.every_user_turns` (`10`), `reflection.*` (`enabled`, `trigger.step_count`, `trigger.on_compaction`, `merge`, `category`, `timeout_minutes`, `max_concurrent_runs`, `sandbox`), `soul.edit_notice` (`true`) and `agents.<identity>` (per-identity `reflection`, `soul`, `nudge` and `facts` overrides). `enabled: false` removes the projection. The `memory` tool stays, as in senpi, and every call returns senpi's "no memory identity bound" error. See [Memory](#memory). |
+| `memory` | `{}` | omo's `memory` keys `enabled` (`true`), `agent` (`"auto"`), `auto_identity` (`"path"`), `projection.max_entries_per_directory` (`0`), `projection.max_bytes` (`40960`), `compile_warn_tokens` (`30000`), `facts.enabled` (`true`), `facts.debounce_settles` (`4`), `facts.model`, `agreements.enabled` (`true`), `agreements.needs_human_threshold` (`3`), `agreements.max_items` (`64`), `nudge.enabled` (`true`), `nudge.every_user_turns` (`10`), `reflection.*` (`enabled`, `trigger.step_count`, `trigger.on_compaction`, `merge`, `category`, `timeout_minutes`, `max_concurrent_runs`, `sandbox`), `soul.edit_notice` (`true`), `dream.*` (`enabled`, `idle_minutes` (`30`), `min_hours_between` (`24`), `shutdown_launch`, `auto_select_max` (`5`), `auto_select_max_chars` (`150000`)), `runtime.*` (`retention_days` (`7`), `abandoned_journal_days` (`14`), `completions_days` (`30`), `pass_budget_ms`, `discard_unreflected_journals` (`false`), `max_bytes` (2 GiB)) and `agents.<identity>` (per-identity `reflection`, `soul`, `nudge`, `facts`, `dream` and `runtime` overrides). `enabled: false` removes the projection. The `memory` tool stays, as in senpi, and every call returns senpi's "no memory identity bound" error. See [Memory](#memory). |
 
 The explore prompt only names the LSP tools that are registered, so with `lsp.enabled: false` or an `lsp_*` name in `disabled_tools` it never tells the model to call a missing tool. A malformed option is reported in the server log and its default is used.
 
@@ -376,9 +376,14 @@ The plugin gives the agent senpi's persistent memory core: a git repository of m
 | `/recompile` | Rebuild the memory part of the prompt from the latest notes on the next request |
 | `/memory-repository <set\|unset\|status\|push> [url]` | Configure a push-only mirror remote. The plugin pushes only on `push` and `/memfs sync`, never after each commit |
 | `/facts [retry [--conversation <id>]]` | Show the facts extractor's queue and failures; retry parked batches |
-| `/doctor [--json]` | Run the memory health checks and repair missing `name:` in skill files |
+| `/sleeptime` | Show the resolved reflection, nudge, facts, dream and soul settings |
+| `/reflect [--recent N \| --conversation <ids>] [focus]` | Start a background reflection run now |
+| `/dream [--auto \| --recent N \| --conversation <ids> \| --from transcript:<path>] [--to <doc>] [focus]` | Start a background dream run that consolidates several conversations now |
+| `/doctor [--json] [--fix [--dry-run]]` | Run the memory health checks and repair missing `name:` in skill files. `--fix` releases a reflection lock that no live run holds. `--dry-run` only shows the lock it would release; the `name:` repair in skill files still writes, as in omo |
 
-senpi's recall, dream, desktop sync, people records and their commands are not in the plugin yet. [docs/harness-status.md](docs/harness-status.md) lists them.
+- **Dream.** The plugin also starts a dream when a session is idle for `memory.dream.idle_minutes`, when the opencode server stops, and when `system/` notes grow past 80% of `compile_warn_tokens`. To dream an opencode session, give its session ID: `/dream --conversation <session id>`. `--from transcript:<path>` accepts only a senpi session JSONL file; it does not accept the JSON of `opencode session export`.
+
+senpi's recall, desktop sync, people records and their commands are not in the plugin yet. [docs/harness-status.md](docs/harness-status.md) lists them.
 
 ## Limitations
 

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+// oh-my-openagent 4cda6c98f2까지의 수정(608ef68454)을 반영했다.
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -189,6 +190,38 @@ describe("facts record tool", () => {
       expect(await readFile(path, "utf8")).toBe(
         '{"scope":"project","text":"The project uses Bun.","date":"2026-10-22","receipt":{"source":"inferred"}}\n',
       )
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("#given a rejected call #when the model resends it with its keys reordered #then it counts as the same call and the run ends (#10929)", async () => {
+    // given
+    const root = await mkdtemp(join(tmpdir(), "facts-record-tool-"))
+    try {
+      const path = join(root, "extraction.jsonl")
+      await Bun.write(path, "")
+      const tool = createFactsRecordTool({ exchanges: [], extractionPath: path })
+      const first = await tool.execute({
+        scope: "project",
+        person: { name: "Mina", aliases: [] },
+        text: "Mina reviews releases.",
+        date: "2026-10-22",
+      })
+
+      // when: the same arguments, every object's keys in another order
+      const resend = await tool.execute({
+        date: "2026-10-22",
+        text: "Mina reviews releases.",
+        person: { aliases: [], name: "Mina" },
+        scope: "project",
+      })
+
+      // then
+      expect(first.isError).toBe(true)
+      expect(first.terminate).toBeUndefined()
+      expect(resend.isError).toBe(true)
+      expect(resend.terminate).toBe(true)
     } finally {
       await rm(root, { recursive: true, force: true })
     }

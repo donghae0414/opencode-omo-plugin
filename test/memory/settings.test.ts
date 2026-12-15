@@ -31,6 +31,15 @@ describe("memory settings", () => {
         sandbox: "auto",
       },
       soul: { edit_notice: true },
+      dream: { enabled: true, idle_minutes: 30, min_hours_between: 24, shutdown_launch: true, auto_select_max: 5, auto_select_max_chars: 150000 },
+      runtime: {
+        retention_days: 7,
+        abandoned_journal_days: 14,
+        completions_days: 30,
+        pass_budget_ms: 60000,
+        discard_unreflected_journals: false,
+        max_bytes: 2147483648,
+      },
       agents: {},
     })
     expect(problems).toEqual([])
@@ -57,6 +66,15 @@ describe("memory settings", () => {
         sandbox: "required",
       },
       soul: { edit_notice: false },
+      dream: { enabled: false, idle_minutes: 0, min_hours_between: 2, shutdown_launch: false, auto_select_max: 10, auto_select_max_chars: 10000 },
+      runtime: {
+        retention_days: 1,
+        abandoned_journal_days: 2,
+        completions_days: 3,
+        pass_budget_ms: 500,
+        discard_unreflected_journals: true,
+        max_bytes: 0,
+      },
       agents: { "backend-lead": { reflection: { trigger: { step_count: 3 }, sandbox: "off" }, soul: { edit_notice: true } } },
     })
 
@@ -80,9 +98,46 @@ describe("memory settings", () => {
         sandbox: "required",
       },
       soul: { edit_notice: false },
+      dream: { enabled: false, idle_minutes: 0, min_hours_between: 2, shutdown_launch: false, auto_select_max: 10, auto_select_max_chars: 10000 },
+      runtime: {
+        retention_days: 1,
+        abandoned_journal_days: 2,
+        completions_days: 3,
+        pass_budget_ms: 500,
+        discard_unreflected_journals: true,
+        max_bytes: 0,
+      },
       agents: { "backend-lead": { reflection: { trigger: { step_count: 3 }, sandbox: "off" }, soul: { edit_notice: true } } },
     })
     expect(problems).toEqual([])
+  })
+
+  it("keeps omo's dream and runtime ranges and reads them as agent layers", () => {
+    // given / when: OmoMemoryDreamSchema idle_minutes min 0, min_hours_between min 1, auto_select_max 1..10,
+    // auto_select_max_chars min 10000; OmoMemoryRuntimeSchema days and pass_budget_ms min 1, max_bytes min 0
+    const { memory, problems } = read({
+      dream: { idle_minutes: -1, min_hours_between: 0, auto_select_max: 11, auto_select_max_chars: 9999 },
+      runtime: { retention_days: 0, max_bytes: -1, keep: 1 },
+      agents: { a: { dream: { idle_minutes: 1, auto_select_max: 0 }, runtime: { retention_days: 2 } } },
+    })
+
+    // then
+    expect(memory.dream).toEqual({
+      enabled: true, idle_minutes: 30, min_hours_between: 24, shutdown_launch: true, auto_select_max: 5, auto_select_max_chars: 150000,
+    })
+    expect(memory.runtime.retention_days).toBe(7)
+    expect(memory.runtime.max_bytes).toBe(2147483648)
+    expect(memory.agents).toEqual({ a: { dream: { idle_minutes: 1 }, runtime: { retention_days: 2 } } })
+    expect(problems).toEqual([
+      'option "memory.dream.idle_minutes" must be an integer of 0 or more',
+      'option "memory.dream.min_hours_between" must be a positive integer',
+      'option "memory.dream.auto_select_max" must be an integer from 1 to 10',
+      'option "memory.dream.auto_select_max_chars" must be an integer of 10000 or more',
+      'option "memory.runtime.keep" is not supported and is ignored',
+      'option "memory.runtime.retention_days" must be a positive integer',
+      'option "memory.runtime.max_bytes" must be an integer of 0 or more',
+      'option "memory.agents.a.dream.auto_select_max" must be an integer from 1 to 10',
+    ])
   })
 
   it("keeps senpi's reflection ranges and refuses max_concurrent_runs in an agent override", () => {

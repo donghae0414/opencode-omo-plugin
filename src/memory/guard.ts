@@ -1,5 +1,6 @@
 // omo 원본 omo-senpi `components/memory/guard.ts`(oh-my-openagent ceec5ecc4b)를 opencode tool 훅으로 옮겼다. 다른 identity의
 // memory 영역을 파일 도구로 읽거나 쓰는 호출을 막는다. 판정 규칙, 도구 이름 규칙, 문구는 원문 그대로이다.
+// oh-my-openagent 4cda6c98f2까지의 수정(6bf0887a19, a38ccd62ad, e718a26729, e04fd565f8, 34bf91fda6, fef7391908, a683abc783)을 반영했다.
 //
 // 바꾼 점:
 // - senpi `tool_call`의 `{ block, reason }` 대신 `execute.before`에서 `reason`을 메시지로 하는 도구 오류를 던진다. opencode는 그
@@ -18,12 +19,12 @@
 // - Code Mode 호출은 스크립트가 `output`을 받는다(opencode `core/src/codemode/tool.ts`의 `resultValue`). 그래서 영수증 알림을
 //   `output`에도 넣는다.
 import { homedir } from "node:os"
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path"
+import { isAbsolute, join, resolve, sep } from "node:path"
 import { Error as ToolError } from "@opencode/plugin/promise/tool"
-import { lstatSync, readdirSync, realpathSync } from "./core/fs/resilient"
+import { readdirSync } from "./core/fs/resilient"
 import { AGENTS_DIRNAME } from "./core/identity/layout"
-import { isWithin as isWithinPath, scanForeignRoots, type AreaEntry, type ForeignRootScan } from "./guard-foreign-roots.ts"
-import { isDarwinAutomountTriggerPath } from "./read-path.ts"
+import { scanForeignRoots, type AreaEntry, type ForeignRootScan } from "./guard-foreign-roots.ts"
+import { classifyTarget, NODE_PATH, resolveGuardRoots, stableRoots, unboundMemoryTarget, type AncestorCheck, type GuardRoots } from "./guard-target.ts"
 import { UNVERIFIED_RECEIPT_NOTICE, unverifiedReceiptNotice } from "./receipt-read-guard.ts"
 import type { MemorySession, MemorySessions } from "./sessions.ts"
 import { TRANSIENT_DIRNAME } from "./transient-identity.ts"
@@ -31,7 +32,6 @@ import { TRANSIENT_DIRNAME } from "./transient-identity.ts"
 const FILE_TOOL_NAMES = ["read", "write", "edit", "ls", "find", "grep", "glob"] as const
 const ENUMERATION_TOOL_NAMES = new Set(["ls", "find", "grep", "glob"])
 const PATH_ARGUMENT_NAMES = ["path", "filePath", "file_path", "target"] as const
-const NODE_PATH = { isAbsolute, relative, resolve }
 /** 세션마다의 상한이다. 넘으면 조상 호출을 확인 없이 두지 않고 막는다. */
 const MAX_PENDING_ANCESTOR_CHECKS = 256
 const BASH_ADVISORY =
@@ -48,20 +48,7 @@ type Content = string | ReadonlyArray<{ readonly type: string; readonly text?: s
 type AfterEvent = Omit<BeforeEvent, "input"> & { readonly codemode: boolean } &
   ({ readonly status: "completed"; result: { content?: Content; output?: unknown; metadata?: unknown } } | { readonly status: "error"; error: ToolError })
 
-/** 조상 열거를 허용할 때 쓴 값이다. 결과가 오면 다시 목록을 본다. */
-type AncestorCheck = {
-  /** 물리적 memory 영역마다 정규 경로 하나이다. */
-  readonly areas: readonly string[]
-  /** 목록 항목과 비교할 자기 루트이다. 정규 영역 아래로 옮긴 문자열 자기 루트도 포함한다. */
-  readonly ownRoots: readonly string[]
-}
 type PendingAncestorCheck = AncestorCheck & { readonly toolName: string; readonly rawPath: string }
-type TargetVerdict = { readonly kind: "inside" } | ({ readonly kind: "ancestor" } & AncestorCheck)
-type GuardRoots = {
-  /** 바인딩된 실행이 자기 루트 밖에서 건드리면 안 되는 모든 memory 영역이다(문자열 경로). */
-  readonly deniedRoots: readonly string[]
-  readonly ownRoot: string
-}
 
 export function createMemoryGuard(input: {
   readonly sessions: Pick<MemorySessions, "get">
@@ -103,7 +90,7 @@ export function createMemoryGuard(input: {
       let ancestor: PendingAncestorCheck | undefined
       for (const rawPath of extractTargetPaths(event.input, operation === "patch")) {
         const target = targetPath(event.tool, operation, rawPath)
-        const verdict = classifyTarget(target, input.directory, roots, recursive)
+        const verdict = classifyTarget(target, roots, recursive)
         if (verdict === undefined) continue
         if (verdict.kind === "inside") {
           throw new ToolError({
@@ -177,16 +164,16 @@ export function createMemoryGuard(input: {
     const path = win32DevicePath(rawPath, platform)
     const name = normalizeToolName(toolName)
     if (name === operation || name === "apply_patch") return resolveToolPath(input.directory, path, home, platform)
-    return isAbsolute(path) ? path : `${input.directory}/${path}`
+    if (platform === "win32" && /^[A-Za-z]:(?![\\/])/.test(path)) return resolve(input.directory, path)
+    return isAbsolute(path) ? path : `${input.directory}${sep}${path}`
   }
 
   // omo `policy-guard.ts`의 바인딩 없는 세션 판정이다. 정책 요청의 operation(read, enumerate, write)과 정규 경로로 알린다.
   function denyUnbound(event: BeforeEvent, toolInput: Record<string, unknown>, operation: string): void {
     for (const rawPath of extractTargetPaths(toolInput, operation === "patch")) {
-      if (rawPath.includes("\0")) continue
       const target = targetPath(event.tool, operation, rawPath)
-      const canonical = canonicalizeFromNearestExisting(target) ?? resolve(target)
-      if (!unboundAreas.some((area) => isWithin(area, canonical))) continue
+      const canonical = unboundMemoryTarget(target, unboundAreas)
+      if (canonical === undefined) continue
       const kind = ENUMERATION_TOOL_NAMES.has(operation) ? "enumerate" : operation === "read" ? "read" : "write"
       throw new ToolError({ message: `cross-identity memory access denied: ${kind} ${canonical}` })
     }
@@ -344,94 +331,6 @@ function extractPatchDirectivePaths(patch: string): string[] {
     if (move.startsWith(PATCH_MOVE_HEADER)) paths.push(move.slice(PATCH_MOVE_HEADER.length).trim())
   }
   return paths.filter((path) => path.length > 0)
-}
-
-/**
- * 구조 규칙이다(omo #7765): "memory 영역 안이고 자기 루트 밖"이면 막는다. 그래서 목록을 읽지 않고, 실행한 run 수에 따라 비용이
- * 늘지 않는다. transient 실행의 자기 루트는 `transient-runs/` 아래이고 durable memory는 `agents/` 아래이므로 두 영역을 모두 막는다.
- */
-function resolveGuardRoots(session: Pick<MemorySession, "paths" | "durableRoot">): GuardRoots {
-  const ownRoot = resolve(session.paths.root)
-  const durableAgentsRoot = dirname(resolve(session.durableRoot))
-  const memoryRoot = dirname(durableAgentsRoot)
-  return {
-    ownRoot,
-    deniedRoots: uniquePaths([dirname(ownRoot), durableAgentsRoot, join(memoryRoot, TRANSIENT_DIRNAME)]),
-  }
-}
-
-/**
- * `inside`: 대상이 자기 루트 밖의 memory 영역 안이다. `ancestor`: 재귀 도구가 위에서 memory 영역으로 걸어 들어간다. 이때는 그
- * 영역에 다른 identity 루트가 있을 때만 막는다(omo #12301).
- */
-function classifyTarget(rawPath: string, cwd: string, roots: GuardRoots, recursive: boolean): TargetVerdict | undefined {
-  if (rawPath.includes("\0")) return undefined
-  const lexical = resolve(cwd, rawPath)
-  const candidates = uniquePaths([lexical, canonicalizeFromNearestExisting(rawPath)])
-  const deniedRoots = uniquePaths(roots.deniedRoots.flatMap((root) => [root, canonicalizeFromNearestExisting(root)]))
-  const ownRoots = uniquePaths([roots.ownRoot, canonicalizeFromNearestExisting(roots.ownRoot)])
-
-  let ancestor = false
-  for (const candidate of candidates) {
-    if (ownRoots.some((root) => isWithin(root, candidate))) continue
-    // `agents/.DS_Store` 같은 파일을 바로 읽는 것도 막는다. 조상 확인은 이런 파일을 건너뛰지만, 구조 규칙은 넓게 막아도 해가 없다.
-    if (deniedRoots.some((root) => isWithin(root, candidate))) return { kind: "inside" }
-    if (recursive && deniedRoots.some((root) => isWithin(candidate, root))) ancestor = true
-  }
-  return ancestor ? { kind: "ancestor", ...ancestorScanInputs(roots, ownRoots) } : undefined
-}
-
-/**
- * 어떤 경로 표기로 디렉터리에 닿았는지에 따라 판정이 달라지면 안 된다. 물리적 영역마다 정규 경로로 한 번 목록을 보고, 자기 루트와
- * 정규 영역 아래로 옮긴 문자열 자기 루트를 함께 비교한다(심볼릭 링크 home 아래의 대소문자 다른 자기 디렉터리).
- */
-function ancestorScanInputs(roots: GuardRoots, ownRoots: readonly string[]): AncestorCheck {
-  const areas = roots.deniedRoots.map((root) => ({ lexical: root, canonical: canonicalizeFromNearestExisting(root) ?? root }))
-  const rerooted = areas
-    .filter((area) => isWithin(area.lexical, roots.ownRoot))
-    .map((area) => resolve(area.canonical, relative(area.lexical, roots.ownRoot)))
-  return {
-    areas: uniquePaths(areas.map((area) => area.canonical)),
-    ownRoots: uniquePaths([...ownRoots, ...rerooted]),
-  }
-}
-
-function canonicalizeFromNearestExisting(target: string): string | undefined {
-  // macOS automount trigger는 문자열 그대로 둔다. 그 아래의 lstat/realpath는 호스트 루프를 멈출 수 있다(omo #11545).
-  if (isDarwinAutomountTriggerPath(target)) return undefined
-  let candidate = target
-  const missingSegments: string[] = []
-  while (true) {
-    try {
-      lstatSync(candidate)
-      return resolve(realpathSync.native(candidate), ...missingSegments.reverse())
-    } catch (error) {
-      if (!isMissingPathError(error)) return undefined
-      const parent = dirname(candidate)
-      if (parent === candidate) return undefined
-      missingSegments.push(basename(candidate))
-      candidate = parent
-    }
-  }
-}
-
-function stableRoots(paths: readonly string[]): string[] {
-  return uniquePaths(paths.flatMap((path) => [path, canonicalizeFromNearestExisting(path)]))
-}
-
-function uniquePaths(paths: readonly (string | undefined)[]): string[] {
-  return [...new Set(paths.filter((path): path is string => path !== undefined).map((path) => resolve(path)))]
-}
-
-function isWithin(root: string, target: string): boolean {
-  return isWithinPath(root, target, NODE_PATH)
-}
-
-// ENOTDIR도 없는 경로로 보는 것은 여기서만이다. 이 걷기는 막는 쪽으로 실패하는 거부 판정에 쓰이므로, 디렉터리 자리에 파일이 있는
-// 조상을 지나 위로 가도 안전하다. 자기 repo 읽기 허용(`permission.ts`)은 ENOENT만 받는다. 거기서 느슨하면 읽기를 허용하게 된다.
-function isMissingPathError(error: unknown): boolean {
-  if (!(error instanceof Error) || !("code" in error)) return false
-  return error.code === "ENOENT" || error.code === "ENOTDIR"
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
