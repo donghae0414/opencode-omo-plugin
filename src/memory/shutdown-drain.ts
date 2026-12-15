@@ -1,31 +1,28 @@
 // omo 원본 omo-senpi `components/memory/shutdown-drain.ts`(oh-my-openagent 4cda6c98f2)를 바꾸지 않고 이식했다(오너 결정 B3b-Q3).
 // 이 플러그인은 opencode 서버가 플러그인을 끌 때(`register.ts`의 `stop`)만 reason "quit"으로 부른다. senpi 핸들러 한도 대신 같은
 // 1500 ms 예산과 같은 단계 순서를 쓴다.
-// Bounded session_shutdown drain (IC-10). senpi bounds each session_shutdown handler with its own
-// warn threshold, per-handler hard timeout and total quit budget - shipped defaults of 2 s, 10 s and
-// 2 s, all user-tunable and 0-disableable - so the drain owns a hard budget: an absolute deadline
-// propagated with a shared AbortSignal into every step.
-// Shutdown enqueues the final transcript delta but never launches facts: an in-process
-// extractor cannot outlive this session. Pending work is launched by the next session_start
-// reconcile path.
+// 한도가 있는 session_shutdown drain이다(IC-10). senpi는 각 session_shutdown 핸들러에 warn 기준, 핸들러별
+// hard timeout, 전체 quit 예산을 둔다. 기본값은 2 s, 10 s, 2 s이다. 모두 사용자가 바꿀 수 있고 0으로 끌 수 있다.
+// 그러므로 drain은 자기의 hard 예산을 가진다. 그 예산은 절대 기한이고, 공유 AbortSignal로 모든 단계에 전달한다.
+// shutdown은 마지막 transcript delta를 큐에 넣지만 facts를 시작하지 않는다. 프로세스 안의
+// 추출기는 이 세션보다 오래 살 수 없다. 남은 작업은 다음 session_start의 reconcile 경로가
+// 시작한다.
 
 import type { ComponentLogger } from "./component-logger"
 
-// senpi's handler bounds are settings, not fixed facts: `sessionShutdownHandlerWarnMs`,
-// `sessionShutdownHandlerTimeoutMs` and `sessionShutdownQuitBudgetMs` in
-// code-yeongyu/senpi `packages/coding-agent/src/core/settings-manager.ts` (senpi#3711), whose shipped
-// defaults are a 2 s warning and a 10 s hard timeout for one handler plus a 2 s total wait on every
-// handler when the process quits. omo adds no cap of its own; the drain budget below is sized against
-// those defaults and `shutdown-drain.test.ts` reads them from the installed senpi, so a host release
-// that lowers a default under the drain fails there instead of quietly here.
+// senpi의 핸들러 한도는 고정 사실이 아니고 설정이다. 설정은 code-yeongyu/senpi
+// `packages/coding-agent/src/core/settings-manager.ts`(senpi#3711)의 `sessionShutdownHandlerWarnMs`,
+// `sessionShutdownHandlerTimeoutMs`, `sessionShutdownQuitBudgetMs`이다. 기본값은 핸들러 하나에 2 s 경고와
+// 10 s hard timeout, 그리고 프로세스가 끝날 때 모든 핸들러에 2 s 전체 대기이다. omo는 자기 한도를 더하지 않는다.
+// 아래 drain 예산은 그 기본값에 맞춘 크기이다. `shutdown-drain.test.ts`는 설치된 senpi에서 기본값을 읽는다.
+// 그러므로 호스트 릴리스가 기본값을 drain 아래로 낮추면 여기에서 조용히 실패하지 않고 그 테스트가 실패한다.
 /**
- * Hard drain budget in milliseconds. Under senpi's default handler bounds the host waits for this
- * handler until it settles or its 10 s timeout aborts it, and the whole shutdown pass only gets the
- * 2 s quit budget, so the drain stays below the warn threshold and the quit budget: the drain plus
- * the teardown after it in the same handler finish inside the host's bounds and cannot outlive them.
- * 1500 ms still leaves room for a real journal flush without a hung persist stalling shutdown. An
- * operator who lowers `sessionShutdownHandlerWarnMs` or `sessionShutdownQuitBudgetMs` below this
- * value puts the host's bound first, which is their call to make - the drain never blocks on it.
+ * drain의 hard 예산이다. 단위는 밀리초이다. senpi의 기본 핸들러 한도에서 호스트는 이 핸들러가 끝나거나
+ * 10 s timeout이 중단할 때까지 기다린다. 전체 shutdown pass는 2 s quit 예산만 받는다. 그러므로 drain은
+ * warn 기준과 quit 예산 아래에 있다. drain과 같은 핸들러에서 그 다음의 teardown은 호스트 한도 안에서 끝나고,
+ * 한도보다 오래 살 수 없다. 1500 ms는 실제 journal flush에 충분하다. 멈춘 persist가 shutdown을 막지도 않는다.
+ * 운영자가 `sessionShutdownHandlerWarnMs`나 `sessionShutdownQuitBudgetMs`를 이 값보다 낮추면 호스트 한도가
+ * 먼저 적용된다. 그것은 운영자의 결정이다. drain은 그 한도에서 막히지 않는다.
  */
 export const SESSION_SHUTDOWN_DRAIN_BUDGET_MS = 1500
 
@@ -38,46 +35,44 @@ export interface ShutdownEvaluatorInput {
   readonly signal: AbortSignal
 }
 
-/** IC-10 evaluator: appended by registration, run sequentially in registration order. */
+/** IC-10 evaluator이다. 등록할 때 추가하고, 등록 순서대로 하나씩 실행한다. */
 export type ShutdownEvaluator = (input: ShutdownEvaluatorInput) => Promise<void> | void
 
 export interface ShutdownDrainInput {
   readonly reason: ShutdownReason
   readonly sessionId: string
   readonly deadlineAt: number
-  /** Injectable clock; the fake-clock deadline test drives the race through it. */
+  /** 주입할 수 있는 시계이다. fake-clock 기한 테스트가 이것으로 경쟁을 움직인다. */
   readonly now?: () => number
 }
 
 export interface ShutdownDrainSteps {
-  /** (a) IC-11 journal flush. */
+  /** (a) IC-11 journal flush이다. */
   flushJournal(sessionId: string, signal: AbortSignal): Promise<void>
-  /** (b) final un-enqueued transcript delta. */
+  /** (b) 큐에 넣지 않은 마지막 transcript delta이다. */
   enqueueFinalDelta(sessionId: string, signal: AbortSignal): Promise<void>
-  /** (c') debounced skills-usage writer. */
+  /** (c') debounce한 skills-usage writer이다. */
   flushSkillsUsage(sessionId: string, signal: AbortSignal): Promise<void>
 }
 
 export interface ShutdownDrain {
   registerEvaluator(evaluator: ShutdownEvaluator): void
   /**
-   * Runs only the journal flush, FIRST in the shutdown handler before any pre-drain await can
-   * consume the budget. Returns whether the flush completed inside the budget; emits no
-   * journal-loss alarm itself, because the run(input, { journalFlushed }) call that follows
-   * owns that alarm exactly once.
+   * journal flush만 실행한다. shutdown 핸들러에서 drain 전의 await가 예산을 쓰기 전에 가장 먼저 실행한다.
+   * flush가 예산 안에서 끝났는지 돌려준다. journal 손실 경보는 직접 내지 않는다. 다음의
+   * run(input, { journalFlushed }) 호출이 그 경보를 정확히 한 번 낸다.
    */
   flushJournal(input: ShutdownDrainInput): Promise<boolean>
   /**
-   * One pre-drain cleanup await, raced against the SAME deadline the drain steps share. The work
-   * is always started (it is what hands back the resources the session still holds - the Kibitzer
-   * wake lease, the sidecar directory owner lock, the facts child) but never awaited past the
-   * budget: on expiry this logs the drain's budget warning with `step: name`, RETURNS, and lets the
-   * work run detached to completion, reporting a late failure instead of leaving it unhandled.
-   * Returns whether the work completed inside the budget.
+   * drain 전의 정리 await 하나이다. drain 단계가 같이 쓰는 같은 기한과 경쟁한다. 작업은 항상 시작한다.
+   * 이 작업이 세션이 아직 가진 자원(Kibitzer wake lease, sidecar 디렉터리 owner lock, facts child)을 돌려준다.
+   * 그러나 예산을 넘어서 기다리지 않는다. 기한이 지나면 `step: name`으로 drain의 예산 경고를 기록하고 돌아간다.
+   * 작업은 분리된 상태로 끝까지 실행한다. 늦은 실패는 처리되지 않은 채로 두지 않고 보고한다.
+   * 작업이 예산 안에서 끝났는지 돌려준다.
    */
   raceDetached(input: ShutdownDrainInput, name: string, work: () => Promise<void>): Promise<boolean>
   run(input: ShutdownDrainInput, options?: { readonly journalFlushed?: boolean }): Promise<void>
-  /** Removes the session's detached-step record once the last post-drain settle has been raced (#11696). */
+  /** drain 뒤의 마지막 settle 경쟁이 끝나면 세션의 detached-step 기록을 지운다(#11696). */
   releaseDetached(sessionId: string): void
 }
 
@@ -86,14 +81,14 @@ export interface ShutdownDrainOptions {
   readonly logger?: ComponentLogger
 }
 
-/** The absolute deadline a shutdown handler hands to the drain. */
+/** shutdown 핸들러가 drain에 주는 절대 기한이다. */
 export function shutdownDeadlineAt(now: () => number): number {
   return now() + SESSION_SHUTDOWN_DRAIN_BUDGET_MS
 }
 
 export function createShutdownDrain(options: ShutdownDrainOptions): ShutdownDrain {
   const evaluators: ShutdownEvaluator[] = []
-  /** Detached steps that completed inside the budget, per session; read by the next budget warning. */
+  /** 예산 안에서 끝난 분리된 단계이다. 세션별로 둔다. 다음 예산 경고가 읽는다. */
   const detachedSteps = new Map<string, string[]>()
 
   const execute = async (
@@ -121,22 +116,22 @@ export function createShutdownDrain(options: ShutdownDrainOptions): ShutdownDrai
       if (step === "shutdown-evaluator") {
         options.logger?.info("memory shutdown drain deferred optional work", details)
       } else if (step === "journal-flush") {
-        // A journal flush that never started or never finished is silent data loss, not deferred
-        // optional work: alarm-grade, distinct from the budget warnings optional steps emit.
+        // 시작하지 않았거나 끝나지 않은 journal flush는 미룬 선택 작업이 아니고 조용한 데이터 손실이다.
+        // 그러므로 경보 등급이다. 선택 단계가 내는 예산 경고와 다르다.
         if (!settings.journalOnly) options.logger?.error("memory shutdown drain skipped the journal flush", details)
       } else {
         options.logger?.warn("memory shutdown drain hit its budget", details)
       }
     }
 
-    /** Races one step against the remaining budget. Returns false once the budget is gone. */
+    /** 단계 하나를 남은 예산과 경쟁시킨다. 예산이 없어지면 false를 돌려준다. */
     const runStep = async (name: string, work: () => Promise<void>): Promise<boolean> => {
       if (signal.aborted || now() >= input.deadlineAt) {
         exhaust(name)
         return false
       }
-      // Errors are settled at attach time so an abandoned step can never surface as an
-      // unhandled rejection after the drain returned; only a step that wins its race is reported.
+      // 오류는 연결할 때 settle한다. 그러므로 버린 단계가 drain이 돌아간 뒤에 처리되지 않은 rejection으로
+      // 나타나지 않는다. 경쟁에서 이긴 단계만 보고한다.
       const settled = settleInline(work)
       const outcome = await raceAgainstBudget(settled, Math.max(0, input.deadlineAt - now()))
       if (outcome === BUDGET_EXPIRED) {
@@ -180,8 +175,8 @@ export function createShutdownDrain(options: ShutdownDrainOptions): ShutdownDrai
       }
       return { journalCompleted, completedSteps }
     } finally {
-      // The handler is returning and the component releases the session next: nothing that
-      // still holds this signal may start further work, budget spent or not.
+      // 핸들러가 돌아가고 컴포넌트가 다음에 세션을 놓는다. 예산을 다 썼는지와 관계없이, 이 signal을
+      // 아직 가진 것은 새 작업을 시작하면 안 된다.
       controller.abort()
     }
   }
@@ -200,7 +195,7 @@ export function createShutdownDrain(options: ShutdownDrainOptions): ShutdownDrai
       const settled = settleInline(work)
       const outcome = await raceAgainstBudget(settled, Math.max(0, input.deadlineAt - now()))
       if (outcome === BUDGET_EXPIRED) {
-        // The handler returns here; the work keeps running so what it owns is still released.
+        // 핸들러는 여기에서 돌아간다. 작업은 계속 실행하므로 작업이 가진 것은 그래도 놓인다.
         void settled.then((error: unknown) => {
           if (error === undefined) return
           options.logger?.warn("memory shutdown drain detached step failed", {
@@ -231,10 +226,9 @@ export function createShutdownDrain(options: ShutdownDrainOptions): ShutdownDrai
     },
     async run(input: ShutdownDrainInput, settings): Promise<void> {
       const { completedSteps } = await execute(input, settings)
-      // The settles the handler races after the drain read this record for their own budget
-      // warnings, so the drain's completed steps join it instead of the record being dropped here
-      // (the old delete left a re-created, never-removed entry and emptied later warnings, #11696);
-      // releaseDetached removes it once the last settle has been raced.
+      // 핸들러가 drain 다음에 경쟁시키는 settle은 자기 예산 경고에 이 기록을 읽는다. 그러므로 여기에서
+      // 기록을 버리지 않고 drain의 끝난 단계를 기록에 더한다(예전의 delete는 다시 만들어지고 지워지지 않는
+      // 항목을 남겼고, 나중 경고를 비웠다, #11696). 마지막 settle 경쟁이 끝나면 releaseDetached가 지운다.
       const record = detachedSteps.get(input.sessionId) ?? []
       record.push(...completedSteps)
       detachedSteps.set(input.sessionId, record)
@@ -245,7 +239,7 @@ export function createShutdownDrain(options: ShutdownDrainOptions): ShutdownDrai
   }
 }
 
-/** Starts the work and turns its rejection into a value, so an abandoned step never goes unhandled. */
+/** 작업을 시작하고 rejection을 값으로 바꾼다. 그러므로 버린 단계가 처리되지 않은 채로 남지 않는다. */
 function settleInline(work: () => Promise<void>): Promise<unknown> {
   return work().then(
     () => undefined,
@@ -253,7 +247,7 @@ function settleInline(work: () => Promise<void>): Promise<unknown> {
   )
 }
 
-/** The settled result (`undefined` on success, otherwise the error) or `BUDGET_EXPIRED`. */
+/** settle한 결과(성공이면 `undefined`, 아니면 오류) 또는 `BUDGET_EXPIRED`이다. */
 async function raceAgainstBudget(settled: Promise<unknown>, remainingMs: number): Promise<unknown> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const expired = new Promise<typeof BUDGET_EXPIRED>((resolve) => {

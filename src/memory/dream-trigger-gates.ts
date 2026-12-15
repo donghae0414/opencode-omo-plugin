@@ -6,13 +6,13 @@ import type { MemorySettings } from "../options.ts"
 import { readFile } from "./core/fs/resilient"
 import type { DreamOrigin } from "./core/reflection/machine"
 
-/** Unreflected-volume floor for transcript-driven automatic dream origins, in UTF-8 bytes (plan todo 24). */
+/** transcript 기반 자동 dream origin의 unreflected-volume 하한이다. 단위는 UTF-8 바이트이다(plan todo 24). */
 export const DREAM_VOLUME_GATE_BYTES = 8192
 
 /**
- * Pressure dreams keep their own short spacing instead of `min_hours_between` (#15054): an idle dream that
- * ended `no_changes` must not hold the corrective trim back for a day, yet a trim that keeps missing its
- * target must not relaunch on every settled turn either.
+ * pressure dream은 `min_hours_between` 대신 자기의 짧은 간격을 쓴다(#15054). `no_changes`로 끝난 idle dream이
+ * 교정 trim을 하루 동안 막으면 안 된다. 그러나 목표에 계속 못 미치는 trim이 정상으로 끝난 turn마다
+ * 다시 시작해서도 안 된다.
  */
 const PRESSURE_DREAM_SPACING_MS = 3_600_000
 
@@ -34,7 +34,7 @@ export const DEFAULT_DREAM_TRIGGER_SETTINGS: DreamTriggerSettings = {
   autoSelectMaxChars: 150000,
 }
 
-/** Resolved dream policy for the bound identity: per-agent overrides win field by field. */
+/** 바인딩된 identity의 확정된 dream 정책이다. 에이전트별 override가 필드마다 우선한다. */
 export function resolveDreamTriggerSettings(settings: Pick<MemorySettings, "dream" | "agents">, agentName?: string): DreamTriggerSettings {
   const base = settings.dream
   const override = agentName === undefined ? undefined : settings.agents[agentName]?.dream
@@ -53,7 +53,7 @@ export type DreamGateRejection = "disabled" | "shutdown_disabled" | "too_soon" |
 export type DreamGateDecision =
   { readonly allowed: true } | { readonly allowed: false; readonly rejection: DreamGateRejection }
 
-/** Lazily probed gate inputs so an early rejection never pays for a later probe. */
+/** gate 입력을 늦게 probe한다. 그러므로 이른 거부는 나중 probe의 비용을 내지 않는다. */
 export interface DreamGateProbe {
   readonly nowMs: number
   readonly lastDreamAtMs: () => Promise<number | null>
@@ -61,10 +61,10 @@ export interface DreamGateProbe {
 }
 
 /**
- * The single dream gate evaluation. Manual bypasses every automatic gate. Pressure applies
- * dream.enabled and its own one-hour spacing, but not min_hours_between or transcript volume. Idle and
- * shutdown additionally require unreflected volume strictly greater than 8192 bytes, while
- * shutdown also requires shutdown_launch.
+ * 하나뿐인 dream gate 평가이다. manual은 모든 자동 gate를 건너뛴다. pressure는 dream.enabled와
+ * 자기의 1시간 간격을 적용한다. min_hours_between과 transcript volume은 적용하지 않는다. idle과
+ * shutdown은 추가로 unreflected volume이 8192 바이트보다 커야 한다. shutdown은 shutdown_launch도
+ * 필요하다.
  */
 export async function evaluateDreamGates(
   origin: DreamOrigin,
@@ -85,7 +85,7 @@ export async function evaluateDreamGates(
   return { allowed: true }
 }
 
-/** Reads the todo 13 dream ledger (runtime/dream/state.json); absent or malformed means never. */
+/** todo 13 dream ledger(runtime/dream/state.json)를 읽는다. 없거나 형식이 잘못되면 dream이 없었던 것으로 본다. */
 export async function readLastDreamAtMs(runtimeDir: string): Promise<number | null> {
   let raw: string
   try {

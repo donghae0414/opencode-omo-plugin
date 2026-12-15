@@ -19,7 +19,7 @@ export async function fireDream(input: {
   readonly isStopping?: () => boolean
   readonly warnLaunchFailure: (error: unknown) => void
   readonly loadConversations?: (transcriptsDir: string) => Promise<readonly LoadedConversation[]>
-  /** The dream selection; it ships in the memory commands sidecar and loads only when a fire needs it. */
+  /** dream 선택이다. memory 명령 sidecar에 들어 있고, fire가 필요로 할 때만 불러온다. */
   readonly loadSelection?: () => Promise<DreamSelectionModule>
 }): Promise<DreamFireOutcome> {
   const { session, origin, settings, request, now } = input
@@ -53,8 +53,8 @@ export async function fireDream(input: {
   })
   if (!decision.allowed) return { fired: false, rejection: decision.rejection }
   if (stopped()) return { fired: false, rejection: "aborted" }
-  // Pressure is re-checked on every settled turn (#15054). A run already in flight settles first and the
-  // next turn re-checks, so queueing behind it would only merge a redundant dream into the pending slot.
+  // pressure는 정상으로 끝난 turn마다 다시 확인한다(#15054). 이미 실행 중인 run이 먼저 끝나고 다음 turn이 다시 확인한다.
+  // 그러므로 그 뒤에 대기시키면 불필요한 dream을 pending 자리에 합칠 뿐이다.
   if (origin === "pressure") {
     const reservation = await session.store.readState()
     if (reservation.active !== undefined || reservation.pending !== undefined)
@@ -129,7 +129,7 @@ export async function fireDream(input: {
   return { fired: true, runId: result.run.runId, status: result.status }
 }
 
-/** Live read of the drain signal: AbortSignal.aborted mutates externally, so it is never narrowed. */
+/** drain signal을 실시간으로 읽는다. AbortSignal.aborted는 외부에서 바뀌므로 타입을 좁히지 않는다. */
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true
 }

@@ -27,20 +27,20 @@ export interface MemorySessionShutdownParts {
 
 export async function runMemorySessionShutdown(parts: MemorySessionShutdownParts, input: ShutdownDrainInput): Promise<void> {
   const drain = parts.shutdownDrain
-  // Background packing is never worth holding an exit for: stop it before the drain.
+  // 백그라운드 packing은 종료를 붙잡을 가치가 없다. drain 전에 멈춘다.
   parts.maintenance.dispose()
-  // The journal flush runs FIRST, before the pre-drain awaits can consume the fixed budget.
+  // journal flush를 가장 먼저 실행한다. drain 전의 await가 고정 예산을 쓰기 전이다.
   const journalFlushed = await drain.flushJournal(input)
   await drain.raceDetached(input, "maintenance-settle", () => parts.maintenance.settled())
   const { reconciling } = parts
   if (reconciling !== undefined) await drain.raceDetached(input, "reconcile-settle", () => reconciling)
   await drain.raceDetached(input, "facts-cancel", () => parts.cancelFacts())
   await drain.run(input, { journalFlushed })
-  // A reflection launch runs its child under the identity dir too. It is awaited on what budget is
-  // left: a run that outlives it keeps going detached (by design).
+  // reflection launch도 identity dir 아래에서 child를 실행한다. 남은 예산 안에서 기다린다.
+  // 예산보다 오래 걸리는 run은 분리된 상태로 계속 실행한다(의도한 동작이다).
   await drain.raceDetached(input, "reflection-launch-settle", () => parts.launches.settled())
   await drain.raceDetached(input, "memory-work-settle", () => parts.work.settled())
-  // The last settle has been raced: the session's detached-step record can go (#11696).
+  // 마지막 settle의 경쟁이 끝났다. 세션의 detached-step 기록을 지울 수 있다(#11696).
   drain.releaseDetached(input.sessionId)
   parts.resetSession(input.sessionId)
 }

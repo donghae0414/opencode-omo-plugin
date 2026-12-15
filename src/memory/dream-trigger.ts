@@ -24,7 +24,7 @@ import { isReflectionHostStopping } from "./worker/launcher-identity"
 
 export * from "./dream-trigger-gates"
 
-/** Per-session dream state the wiring evaluates against. */
+/** wiring이 평가에 쓰는 세션별 dream 상태이다. */
 export interface DreamTriggerSession {
   readonly conversationId: string
   readonly identity: string
@@ -34,7 +34,7 @@ export interface DreamTriggerSession {
   readonly launch: (run: ReservedRun) => void
 }
 
-/** Timer seam; tests inject a deterministic scheduler. */
+/** 타이머 seam이다. 테스트는 결정적 scheduler를 주입한다. */
 export interface DreamTriggerScheduler {
   schedule(fire: () => void, delayMs: number): unknown
   cancel(handle: unknown): void
@@ -43,7 +43,7 @@ export interface DreamTriggerScheduler {
 const defaultScheduler: DreamTriggerScheduler = {
   schedule: (fire, delayMs) => {
     const timer = setTimeout(fire, delayMs)
-    // An idle-detection timer must never keep the host process alive.
+    // idle 감지 타이머는 호스트 프로세스를 살려 두면 안 된다.
     timer.unref()
     return timer
   },
@@ -66,16 +66,16 @@ export interface ManualDreamRequest {
 }
 
 export interface DreamTriggerWiringOptions {
-  /** Resolves the bound session for a host event; undefined means memory is not active there. */
+  /** 호스트 이벤트의 바인딩된 세션을 찾는다. undefined이면 그 세션에서 memory가 활성이 아니다. */
   readonly resolveSession: (sessionId: string) => DreamTriggerSession | undefined
-  /** Resolves a session by id for the manual path and the shutdown evaluator, with no user-activity gate. */
+  /** 수동 경로와 shutdown evaluator를 위해 id로 세션을 찾는다. 사용자 활동 gate는 없다. */
   readonly resolveSessionById: (sessionId: string) => DreamTriggerSession | undefined
   readonly resolveSettings: (identity: string) => DreamTriggerSettings
   /** opencode 세션이 지금 idle이고 처리할 입력이 없는지이다. 알 수 없으면 false이다(fail closed). */
   readonly isIdle: (sessionId: string) => Promise<boolean>
   readonly now?: () => number
   readonly scheduler?: DreamTriggerScheduler
-  /** The memory work the shutdown drain awaits; each idle fire is tracked there as well. */
+  /** shutdown drain이 기다리는 memory 작업이다. 각 idle fire도 여기에서 추적한다. */
   readonly work?: InFlightReads
   readonly logger?: ComponentLogger
   readonly env?: NodeJS.ProcessEnv
@@ -88,13 +88,13 @@ export interface DreamTriggerWiring {
   reset(sessionId: string): void
   /** 플러그인 정지의 처음이다. 모든 idle 타이머와 진행 중인 probe를 무효로 하고 새 무장을 막는다. shutdown evaluator는 그대로 쓴다. */
   close(): void
-  /** IC-10 evaluator for the drain; the drain runs it only on quit, after the fixed steps. */
+  /** drain의 IC-10 evaluator이다. drain은 quit에서만, 고정 단계 다음에 이것을 실행한다. */
   shutdownEvaluator(): ShutdownEvaluator
-  /** Manual entrypoint for /dream. Bypasses every automatic gate. */
+  /** /dream의 수동 진입점이다. 모든 자동 gate를 건너뛴다. */
   requestManualDream(sessionId: string, request?: ManualDreamRequest): Promise<DreamFireOutcome>
-  /** Status-refresh entrypoint for system-token pressure; bypasses idle and transcript-volume gates. */
+  /** system-token pressure의 status-refresh 진입점이다. idle gate와 transcript-volume gate를 건너뛴다. */
   requestPressureDream(sessionId: string): Promise<DreamFireOutcome>
-  /** Resolves once every fire started so far has finished. */
+  /** 지금까지 시작한 모든 fire가 끝나면 resolve한다. */
   whenIdle(): Promise<void>
 }
 
@@ -159,7 +159,7 @@ export function createDreamTriggerWiring(options: DreamTriggerWiringOptions): Dr
     const epoch = epochs.get(conversationId) ?? 0
     track(async () => {
       const idle = await options.isIdle(conversationId).catch(() => false)
-      // New input, a compaction or the session end arrived while the probe ran: this fire is stale.
+      // probe 동안 새 입력, 압축 또는 세션 끝이 왔다. 이 fire는 오래되었다.
       if (!idle || closed || (epochs.get(conversationId) ?? 0) !== epoch) return
       const session = options.resolveSession(conversationId)
       if (session === undefined || session.conversationId !== conversationId) return
