@@ -124,6 +124,39 @@ describe("opencode session provider", () => {
     expect(provider.listConversations().map((conversation) => conversation.id)).toEqual(listed)
   })
 
+  test("#given many sessions #when it loads #then at most eight read results wait to become documents", async () => {
+    // given: 결과 배열의 반복자를 감싸서 문서로 바뀐 시점을 기록한다. 새 읽기가 시작될 때 문서로 바뀌지 않은 결과는
+    // 다른 worker 7개의 결과까지만 있어야 한다(새 읽기와 합쳐 8개).
+    const host = createFakeServerContext()
+    for (let index = 0; index < 20; index += 1) {
+      host.setSession(`ses_${index}`, session(`ses_${index}`, 1000 + index))
+      host.setMessages(`ses_${index}`, [{ id: `msg_${index}`, type: "user", text: `note ${index}`, time: { created: 1000 + index } }] as never)
+    }
+    let unconverted = 0
+    let maxUnconverted = 0
+    const reader = {
+      list: host.context.session.list,
+      context: async (input: { readonly sessionID: string }) => {
+        maxUnconverted = Math.max(maxUnconverted, unconverted)
+        const messages = [...(await host.context.session.context(input))]
+        const values = messages[Symbol.iterator].bind(messages)
+        messages[Symbol.iterator] = () => {
+          unconverted -= 1
+          return values()
+        }
+        unconverted += 1
+        return messages
+      },
+    }
+
+    // when
+    const provider = await OpencodeSessionProvider.load(reader)
+
+    // then
+    expect(maxUnconverted).toBeLessThan(8)
+    expect(provider.listConversations().length).toBe(20)
+  })
+
   test("#given archived and internal sessions #when a search runs #then they are hidden unless asked for", async () => {
     // given
     const host = createFakeServerContext()

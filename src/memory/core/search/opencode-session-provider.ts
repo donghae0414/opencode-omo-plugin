@@ -10,6 +10,7 @@
 // - TranscriptProvider는 동기 인터페이스이다. 그래서 `load`가 모든 대화를 한 번 읽어 스냅숏을 만든다. 세션을 바꾸지 않는다.
 // - senpi는 파일을 하나씩 읽는다(`listConversations`). 여기서는 `session.context`를 한 번에 8개까지 같이 부른다(오너 결정).
 //   호출마다 서버 왕복을 기다리기 때문이다. 결과는 목록 순서대로 모은다. 그래서 대화 순서와 결과는 하나씩 읽을 때와 같다.
+//   senpi처럼 원래 결과는 읽은 worker 안에서 바로 문서로 바꾸고 문서만 둔다. 그래서 원래 결과는 한 번에 8개까지만 메모리에 있다.
 import type { Plugin } from "@opencode/plugin"
 import { isInternalSession } from "../../../internal-session.ts"
 import type { TranscriptConversation, TranscriptProvider } from "./engine"
@@ -33,22 +34,22 @@ export class OpencodeSessionProvider implements TranscriptProvider {
       sessions.push(...page.data)
       cursor = page.data.length === 0 ? undefined : (page.cursor.next ?? undefined)
     } while (cursor !== undefined)
-    const contexts: (readonly unknown[] | undefined)[] = new Array(sessions.length)
+    const documentsBySession: (SearchDocument[] | undefined)[] = new Array(sessions.length)
     let next = 0
     const worker = async () => {
       while (next < sessions.length) {
         const index = next++
+        const id = sessions[index]!.id
         // senpi는 읽지 못한 파일을 건너뛴다. 목록을 읽은 뒤 지워진 세션도 같이 건너뛴다.
-        contexts[index] = await reader.context({ sessionID: sessions[index]!.id }).catch(() => undefined)
+        const messages = await reader.context({ sessionID: id }).catch(() => undefined)
+        documentsBySession[index] = messages === undefined ? undefined : toDocuments(messages, id)
       }
     }
     await Promise.all(Array.from({ length: Math.min(CONTEXT_CONCURRENCY, sessions.length) }, worker))
     const conversations: TranscriptConversation[] = []
     for (const [index, session] of sessions.entries()) {
-      const messages = contexts[index]
-      if (messages === undefined) continue
-      const documents = toDocuments(messages, session.id)
-      if (documents.length === 0) continue
+      const documents = documentsBySession[index]
+      if (documents === undefined || documents.length === 0) continue
       const hidden = session.time.archived !== undefined || isInternalSession(session)
       conversations.push({ id: session.id, messages: documents, ...(hidden ? { hidden } : {}) })
     }
