@@ -8,6 +8,7 @@ import { readSettings } from "../../src/options.ts"
 import { agreementItemsOf } from "../../src/memory/core/agreements/ledger-file"
 import { FactsQueue } from "../../src/memory/core/facts/queue"
 import { FACTS_AGENT } from "../../src/memory/extractor.ts"
+import { internalSessionMetadata } from "../../src/internal-session.ts"
 import { registerMemory } from "../../src/memory/register.ts"
 import { resolveAutoIdentity } from "../../src/memory/core/identity/resolve.ts"
 
@@ -72,7 +73,7 @@ function interruptOnly(host: FakeServerHarness, running?: (sessionID: string) =>
   Object.assign(host.context.session, {
     interrupt: async (input: Parameters<typeof interrupt>[0]) => {
       const result = await interrupt(input)
-      host.setSession(input.sessionID, { id: input.sessionID, parentID: "s1", outcome: "interrupted" } as unknown as SessionInfo)
+      host.setSession(input.sessionID, { id: input.sessionID, metadata: internalSessionMetadata(FACTS_AGENT), outcome: "interrupted" } as unknown as SessionInfo)
       of(input.sessionID).resolve()
       return result
     },
@@ -83,6 +84,38 @@ function interruptOnly(host: FakeServerHarness, running?: (sessionID: string) =>
   })
 }
 
+/**
+ * opencode 세션 실행을 대신한다. `steps`의 항목 하나가 모델 요청 하나이고, 그 안의 값은 그 step이 보내는 record_fact 입력이다.
+ * 동작은 실제 서버에서 본 것이다(QA E53, `qa/scenarios/e53.ts`):
+ * - 한 step의 도구 호출은 함께 시작한다. 두 record_fact의 `execute.before`가 둘 다 `execute.after`보다 먼저 왔다.
+ * - 도구 결과를 받은 뒤 모델 요청이 하나 더 있다. 도구를 부르지 않는 step(`finish: "stop"`) 뒤 실행은 succeeded이다.
+ * - 도구가 실행 중인 세션을 interrupt하면 실행은 interrupted로 끝나고 `session.wait`가 돌아오며, 그 뒤 step은 없다.
+ * 돌려주는 배열은 모델 요청마다 그 세션 id를 담는다.
+ */
+function modelSteps(host: FakeServerHarness, call: (name: string, sessionID: string, input: Record<string, unknown>) => Promise<unknown>, steps: readonly (readonly Record<string, unknown>[])[]) {
+  const requests: string[] = []
+  const interrupted = new Set<string>()
+  const interrupt = host.context.session.interrupt
+  Object.assign(host.context.session, {
+    interrupt: (input: Parameters<typeof interrupt>[0]) => {
+      interrupted.add(input.sessionID)
+      return interrupt(input)
+    },
+  })
+  const end = (sessionID: string, outcome: string) =>
+    host.setSession(sessionID, { id: sessionID, metadata: internalSessionMetadata(FACTS_AGENT), outcome } as unknown as SessionInfo)
+  host.setWait(async ({ sessionID }) => {
+    for (const step of steps) {
+      requests.push(sessionID)
+      await Promise.all(step.map((input) => call("record_fact", sessionID, input).catch(() => undefined)))
+      if (interrupted.has(sessionID)) return end(sessionID, "interrupted")
+    }
+    requests.push(sessionID)
+    end(sessionID, "succeeded")
+  })
+  return requests
+}
+
 const failureReasons = (paths: { readonly factsQueue: string }) => {
   const path = join(paths.factsQueue, "failures.json")
   if (!existsSync(path)) return []
@@ -90,7 +123,7 @@ const failureReasons = (paths: { readonly factsQueue: string }) => {
 }
 
 describe("facts extractor", () => {
-  it("runs the extractor in a removed child session and commits the agreement it records", async () => {
+  it("runs the extractor in a removed internal session and commits the agreement it records", async () => {
     // given: 자식 세션의 모델이 사용자의 교정을 약속으로 기록하고 정상으로 끝난다
     const { host, registered, call, repo } = await fixture()
     host.setWait(async ({ sessionID }) => {
@@ -98,7 +131,7 @@ describe("facts extractor", () => {
         action: "new", applies: "global", text: "Never put emojis in commit messages.", date: "2026-12-14",
         source: { sessionId: "s1", messageId: "msg_u1" },
       })
-      host.setSession(sessionID, { id: sessionID, parentID: "s1", outcome: "succeeded" } as unknown as SessionInfo)
+      host.setSession(sessionID, { id: sessionID, metadata: internalSessionMetadata(FACTS_AGENT), outcome: "succeeded" } as unknown as SessionInfo)
     })
 
     // when
@@ -106,13 +139,33 @@ describe("facts extractor", () => {
     await registered.facts!.settled()
 
     // then
-    expect(host.creates).toEqual([{ parentID: "s1", agent: FACTS_AGENT, model: { providerID: "openai", id: "gpt-6-luna" }, title: "memory facts extraction" }])
+    // 부모 대화에 결과 메시지가 들어가지 않도록 parentID 없는 내부 작업 세션이다(QA E53 실측).
+    expect(host.creates).toEqual([{
+      agent: FACTS_AGENT, model: { providerID: "openai", id: "gpt-6-luna" }, title: "memory facts extraction",
+      location: { directory: work }, metadata: internalSessionMetadata(FACTS_AGENT),
+    }])
     expect(host.prompts[0]!.text).toStartWith("Extract durable facts from this payload and record each accepted fact with record_fact.\n\n")
     expect(host.prompts[0]!.text).toContain('"source_message_id": "msg_u1"')
     expect(host.removes).toEqual([{ sessionID: "ses_child1" }])
     const items = agreementItemsOf(readFileSync(join(repo, "system", "agreements.md"), "utf8"))
     expect(items.map((item) => [item.by, item.text, item.n])).toEqual([["agent", "Never put emojis in commit messages.", 1]])
     expect(git(repo, "log", "-1", "--format=%B")).toContain("Omo-Writer: facts-extractor")
+  })
+
+  it("drops the phone notification of the extraction session's turn and keeps the user session's", async () => {
+    // given: opencode는 최상위 세션의 turn이 끝나면 푸시 알림을 `push` `send` 훅에 거친 뒤 보낸다(`packages/core/src/push/watcher.ts`)
+    const { host, registered } = await fixture()
+    host.setWait(async ({ sessionID }) => {
+      host.setSession(sessionID, { id: sessionID, metadata: internalSessionMetadata(FACTS_AGENT), outcome: "succeeded" } as unknown as SessionInfo)
+    })
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts!.settled()
+    const turn = (sessionID: string) =>
+      host.firePush({ id: sessionID, type: "turn", sessionID, directory: work, time: 0, attention: false, data: {} as never, title: "t", body: "b", skip: false })
+
+    // then
+    expect((await turn("ses_child1")).skip).toBe(true)
+    expect((await turn("s1")).skip).toBe(false)
   })
 
   it("registers a hidden agent that can only record, and keeps the record tools out of other sessions", async () => {
@@ -146,7 +199,7 @@ describe("facts extractor", () => {
     }
     host.setWait(async ({ sessionID }) => {
       await host.fire("context", { ...request, sessionID } as never)
-      host.setSession(sessionID, { id: sessionID, parentID: "s1", outcome: "succeeded" } as unknown as SessionInfo)
+      host.setSession(sessionID, { id: sessionID, metadata: internalSessionMetadata(FACTS_AGENT), outcome: "succeeded" } as unknown as SessionInfo)
     })
 
     // when
@@ -166,7 +219,7 @@ describe("facts extractor", () => {
         action: "new", applies: "global", text: "Never put emojis in commit messages.", date: "2026-12-14",
         source: { sessionId: "s1", messageId: "msg_u1" },
       })
-      host.setSession(sessionID, { id: sessionID, parentID: "s1", outcome: "succeeded" } as unknown as SessionInfo)
+      host.setSession(sessionID, { id: sessionID, metadata: internalSessionMetadata(FACTS_AGENT), outcome: "succeeded" } as unknown as SessionInfo)
     })
 
     // when
@@ -186,7 +239,7 @@ describe("facts extractor", () => {
     host.setWait(async ({ sessionID }) => {
       if (++runs === 2)
         await call("record_fact", sessionID, { scope: "project", text: "Commit messages carry no emojis.", date: "2026-12-14", source: "user", user_quote: "네" })
-      host.setSession(sessionID, { id: sessionID, parentID: "s1", outcome: "succeeded" } as unknown as SessionInfo)
+      host.setSession(sessionID, { id: sessionID, metadata: internalSessionMetadata(FACTS_AGENT), outcome: "succeeded" } as unknown as SessionInfo)
     })
     const settle = async () => {
       await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
@@ -226,21 +279,21 @@ describe("facts extractor", () => {
     expect(failureReasons(paths)).toEqual(["deadline_exceeded"])
   })
 
-  it("settles a child terminated by a repeated refusal and commits the fact already recorded", async () => {
-    const { host, registered, call, repo, paths } = await fixture({ deadlineMs: 2_000 })
+  // omo 원본 2253abb938 `facts-engine-boundary.test.ts:359`(#16615)이다. omo는 실제 runner에 대본 모델을 넣는다. 여기는 실제
+  // 추출기와 runner가 돌고, opencode 세션 실행만 `modelSteps`가 대신한다.
+  it("#given a facts child that resends a refused record_fact call #when the second refusal ends the run with terminate #then the real runner settles it completed and commits the fact already recorded", async () => {
+    const { host, registered, call, repo, paths } = await fixture()
     const accepted = { scope: "project", text: "The project uses Bun.", date: "2026-10-11" }
-    // 도구 스키마는 문자열 날짜를 받지만 추출 검증기는 이 형식을 거부한다.
+    // 도구 스키마는 문자열 날짜를 받지만 추출 검증기는 이 형식을 거부한다. 그래서 보낼 때마다 거부된다.
     const refused = { scope: "project", text: "The project lints with Biome.", date: "October 2026" }
     const headBefore = git(repo, "rev-parse", "HEAD")
-    interruptOnly(host, async (sessionID) => {
-      await call("record_fact", sessionID, accepted)
-      await expect(call("record_fact", sessionID, refused)).rejects.toThrow()
-      await expect(call("record_fact", sessionID, refused)).rejects.toThrow()
-    })
+    const requests = modelSteps(host, call, [[accepted, refused], [refused]])
 
     await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
     await registered.facts?.settled()
 
+    // 두 번째 같은 거부가 terminate이므로 자식의 turn은 세 번째 모델 요청 없이 끝난다.
+    expect(requests).toEqual(["ses_child1", "ses_child1"])
     expect(host.interrupts).toEqual([{ sessionID: "ses_child1" }])
     expect(await new FactsQueue({ identityPaths: paths }).listPending()).toHaveLength(0)
     expect(git(repo, "rev-parse", "HEAD")).not.toBe(headBefore)
@@ -270,7 +323,7 @@ describe("facts extractor", () => {
     // given: 자식의 마지막 실행이 실패로 끝난다(opencode 세션 `outcome`의 `failed`)
     const { host, registered, paths } = await fixture()
     host.setWait(async ({ sessionID }) => {
-      host.setSession(sessionID, { id: sessionID, parentID: "s1", outcome: "failed" } as unknown as SessionInfo)
+      host.setSession(sessionID, { id: sessionID, metadata: internalSessionMetadata(FACTS_AGENT), outcome: "failed" } as unknown as SessionInfo)
     })
 
     // when
@@ -324,7 +377,7 @@ describe("facts extractor", () => {
     const identity = resolveAutoIdentity(work, join(root, "memory")).id
     const { host, registered } = await fixture({ memoryOptions: { agents: { [identity]: { facts: { model: "openai/gpt-6-sol" } } } } })
     host.setModels([luna, sol] as never)
-    host.setWait(async ({ sessionID }) => host.setSession(sessionID, { id: sessionID, parentID: "s1", outcome: "succeeded" } as unknown as SessionInfo))
+    host.setWait(async ({ sessionID }) => host.setSession(sessionID, { id: sessionID, metadata: internalSessionMetadata(FACTS_AGENT), outcome: "succeeded" } as unknown as SessionInfo))
 
     // when
     await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
@@ -340,7 +393,7 @@ describe("facts extractor", () => {
     const { host, registered } = await fixture({
       memoryOptions: { facts: { enabled: false, debounce_settles: 1 }, agents: { [identity]: { facts: { enabled: true } } } },
     })
-    host.setWait(async ({ sessionID }) => host.setSession(sessionID, { id: sessionID, parentID: "s1", outcome: "succeeded" } as unknown as SessionInfo))
+    host.setWait(async ({ sessionID }) => host.setSession(sessionID, { id: sessionID, metadata: internalSessionMetadata(FACTS_AGENT), outcome: "succeeded" } as unknown as SessionInfo))
 
     // when
     await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)

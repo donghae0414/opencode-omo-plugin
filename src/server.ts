@@ -58,6 +58,7 @@ type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick
   readonly location: { readonly directory: string }
   readonly session: Pick<Plugin.Context["session"], "interrupt" | "wait" | "create" | "prompt" | "remove">
   readonly model: Pick<Plugin.Context["model"], "list">
+  readonly experimental: { readonly push: Pick<Plugin.Context["experimental"]["push"], "hook"> }
 }
 
 export async function setupTodo(ctx: TodoContext, options: SetupOptions = { boot: currentBoot(), warn, clock }) {

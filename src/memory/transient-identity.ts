@@ -7,8 +7,9 @@
 //
 // 바꾼 점: omo `isOneShotSurface`는 headless(`hasUI === false`)이거나 senpi-task 자식이면 일회성이다. opencode 세션 정보에는
 // `parentID`만 있고 headless 표시가 없다. 그래서 `parentID`가 있는 세션(서브에이전트)을 일회성으로 보고, headless
-// `opencode run`은 durable이다(오너 결정 B2-Q1).
+// `opencode run`은 durable이다(오너 결정 B2-Q1). 이 플러그인의 내부 작업 세션(`../internal-session.ts`, parentID 없음)도 일회성이다.
 import { join } from "node:path"
+import { isInternalSession } from "../internal-session.ts"
 import { removeTree } from "./core/fs/remove-tree"
 import { existsSync } from "./core/fs/resilient"
 import { REPO_DIRNAME, buildIdentityPaths, type MemoryIdentityPaths } from "./core/identity/layout"
@@ -36,9 +37,9 @@ export interface IdentityRunPaths {
  */
 export type IdentityRunDisposition = "durable" | "removed" | "kept"
 
-/** 일회성 판정이다. opencode에서는 부모 세션이 있는 세션(서브에이전트)이다(오너 결정 B2-Q1). */
-export function isOneShotSession(session: { readonly parentID?: string | undefined }): boolean {
-  return session.parentID !== undefined
+/** 일회성 판정이다. opencode에서는 부모 세션이 있는 세션(서브에이전트)과 내부 작업 세션이다(오너 결정 B2-Q1). */
+export function isOneShotSession(session: Parameters<typeof isInternalSession>[0]): boolean {
+  return (session.parentID ?? undefined) !== undefined || isInternalSession(session)
 }
 
 /** 기준이다. identity는 `repo/`를 가질 때만 durable이다. */

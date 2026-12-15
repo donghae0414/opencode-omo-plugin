@@ -8,6 +8,7 @@ import { setupPlugin } from "../../src/server"
 import { isUltraworkInput } from "../../src/ultrawork/classify"
 import { ULTRAWORK_DIRECTIVE, ULTRAWORK_REMINDER } from "../../src/ultrawork/directive"
 import { ULTRAWORK_MARK } from "../../src/ultrawork/inject"
+import { internalSessionMetadata } from "../../src/internal-session"
 import { createFakeServerContext } from "../helpers/fake-context"
 import type { SessionHookInput, SessionInfo } from "../helpers/fake-context"
 
@@ -17,6 +18,7 @@ async function plugin(pluginOptions?: Record<string, unknown>) {
   const host = createFakeServerContext()
   host.setSession("top", { id: "top" } as SessionInfo)
   host.setSession("child", { id: "child", parentID: "top" } as unknown as SessionInfo)
+  host.setSession("internal", { id: "internal", metadata: internalSessionMetadata("memory-facts") } as unknown as SessionInfo)
   const setup = await setupPlugin({ ...host.context, ...(pluginOptions ? { options: pluginOptions } : {}) }, {
     boot: currentBoot(), warn: (error) => { throw error }, clock: host.clock,
   })
@@ -89,12 +91,13 @@ describe("ultrawork prompt marking", () => {
     expect(event.metadata).toEqual({ other: 1, [ULTRAWORK_MARK]: "trigger" })
   })
 
-  test("leaves a child session, a prompt without the keyword, and a negated mention unmarked", async () => {
+  test("leaves a child session, an internal work session, a prompt without the keyword, and a negated mention unmarked", async () => {
     // given
     const host = await plugin()
 
     // then
     expect(await prompt(host, "child", "ulw fix it")).toBeUndefined()
+    expect(await prompt(host, "internal", "ulw fix it")).toBeUndefined()
     expect(await prompt(host, "top", "fix it")).toBeUndefined()
     expect(await prompt(host, "top", "never use ulw here")).toBeUndefined()
   })

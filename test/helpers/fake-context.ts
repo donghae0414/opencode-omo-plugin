@@ -1,4 +1,5 @@
 import type { Plugin, Rpc } from "@opencode/plugin"
+import type { PushSend } from "@opencode/plugin/promise/push"
 import type { ToolHooks } from "@opencode/plugin/promise/tool"
 import type { Plugin as TuiPlugin } from "@opencode/plugin/tui"
 import { createStore, produce } from "solid-js/store"
@@ -54,6 +55,7 @@ export type FakeServerContext = {
   readonly skill: Pick<ServerContext["skill"], "transform">
   readonly permission: Pick<ServerContext["permission"], "assert" | "hook">
   readonly location: { readonly directory: string }
+  readonly experimental: { readonly push: Pick<ServerContext["experimental"]["push"], "hook"> }
 }
 
 /** Operations a test may make fail. */
@@ -100,6 +102,8 @@ export interface FakeServerHarness {
   /** Runs every callback registered for the hook; the input object is shared so tests can read mutations. */
   fire<Name extends SessionHookName>(name: Name, input: SessionHookInput<Name>): Promise<void>
   fireTool<Name extends keyof ToolHooks>(name: Name, input: ToolHooks[Name]): Promise<void>
+  /** Runs every `experimental.push` `send` hook on `event`, as opencode does before it sends a phone notification. */
+  firePush(event: PushSend): Promise<PushSend>
   /** Runs every `permission.evaluate` hook on a copy of `event`, as opencode does after its own rules, and returns it. */
   evaluate(event: PermissionEvaluation): Promise<PermissionEvaluation>
   /** Storage content, for assertions. */
@@ -217,6 +221,7 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
   const commands: CommandDefinition[] = []
   const hooks = new Map<string, Array<(input: never) => Promise<void> | void>>()
   const toolHooks = new Map<keyof ToolHooks, Array<(input: never) => Promise<void> | void>>()
+  const pushHooks: Array<(input: PushSend) => Promise<void> | void> = []
   const rpcDefinitions: Rpc.PortableDefinition[] = []
   const rpcEmits: RecordedRpcEmit[] = []
   const rpcHandlers = new Map<string, RpcHandler>()
@@ -384,7 +389,12 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
       create: async (input?: SessionCreateInput) => {
         creates.push(input ?? {})
         const id = `ses_child${creates.length}`
-        const session = { id, ...(input?.parentID ? { parentID: input.parentID } : {}), ...(input?.agent ? { agent: input.agent } : {}) } as unknown as SessionInfo
+        const session = {
+          id,
+          ...(input?.parentID ? { parentID: input.parentID } : {}),
+          ...(input?.agent ? { agent: input.agent } : {}),
+          ...(input?.metadata ? { metadata: input.metadata } : {}),
+        } as unknown as SessionInfo
         sessions.set(id, session)
         return session as never
       },
@@ -451,6 +461,14 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
       },
     },
     location: { directory: options.directory ?? "/test" },
+    experimental: {
+      push: {
+        hook: async (_name, callback) => {
+          pushHooks.push(callback as (input: PushSend) => Promise<void> | void)
+          return registration
+        },
+      },
+    },
   }
 
   return {
@@ -478,6 +496,10 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
     },
     async fireTool(name, input) {
       for (const callback of toolHooks.get(name) ?? []) await callback(input as never)
+    },
+    async firePush(event) {
+      for (const callback of pushHooks) await callback(event)
+      return event
     },
     async evaluate(event) {
       const input = { ...event }

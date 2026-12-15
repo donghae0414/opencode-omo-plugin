@@ -7,6 +7,7 @@ import type { Plugin } from "@opencode/plugin"
 import type { SessionPrompt } from "@opencode/plugin/promise/session"
 import type { Warn } from "../hooks.ts"
 import { safeHook } from "../hooks.ts"
+import { isUserTopLevelSession } from "../internal-session.ts"
 import { PLAN_GATED_AGENT_NAMES, evaluateInvocationGuard } from "./guard.ts"
 import { createPlanGateTracker } from "./tracker.ts"
 
@@ -41,7 +42,7 @@ async function isSessionGone(session: Context["session"], sessionID: string, war
  */
 async function isUserPrompt(session: Context["session"], event: SessionPrompt) {
   if (event.metadata?.["automation"] !== undefined || event.metadata?.["source"] === "goal") return false
-  return (await session.get({ sessionID: event.sessionID })).parentID === undefined
+  return isUserTopLevelSession(await session.get({ sessionID: event.sessionID }))
 }
 
 /**

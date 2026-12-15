@@ -31,7 +31,7 @@ const memoryPart = (request: ProbedRequest | undefined, id: string) =>
   request?.system.find((part) => part.head.startsWith(`<!-- opencode-omo-memory:${id}:begin -->`))
 
 /** 조건이 참이 될 때까지 파일 상태를 다시 읽는다. 추출기는 백그라운드 자식 세션이라 기다릴 이벤트가 없다. */
-async function until<T>(read: () => Promise<T | undefined>, deadlineMs: number, signal: AbortSignal): Promise<T | undefined> {
+export async function until<T>(read: () => Promise<T | undefined>, deadlineMs: number, signal: AbortSignal): Promise<T | undefined> {
   const end = Date.now() + deadlineMs
   for (;;) {
     const value = await read()

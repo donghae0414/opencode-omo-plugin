@@ -42,6 +42,7 @@ type Context = Pick<Plugin.Context, "tool" | "event" | "storage"> & {
   readonly session: Pick<Plugin.Context["session"], "hook" | "context" | "get" | "create" | "prompt" | "wait" | "interrupt" | "remove">
   readonly permission: Pick<Plugin.Context["permission"], "hook">
   readonly location: { readonly directory: string }
+  readonly experimental: { readonly push: Pick<Plugin.Context["experimental"]["push"], "hook"> }
 }
 
 export async function registerMemory(

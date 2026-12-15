@@ -2,17 +2,21 @@
 // `wiring.ts`·`wiring-runtime.ts`(settle 때 큐에 넣기, bind 때 reconcile)(oh-my-openagent ceec5ecc4b)를 opencode에 연결했다.
 // 바꾼 점:
 // - senpi는 record_fact·record_agreement만 허용한 프로세스 안 자식 에이전트를 한 턴 돌린다. opencode에서는 숨은 에이전트
-//   `memory-facts`(system prompt는 facts persona 원문)로 settle된 세션의 자식 세션을 만들어 한 턴 돌리고, 끝나면 그 세션을 지운다(오너 결정 D1).
+//   `memory-facts`(system prompt는 facts persona 원문)로 내부 작업 세션을 만들어 한 턴 돌리고, 끝나면 그 세션을 지운다(오너 결정 D1).
+//   그 세션은 settle된 세션의 자식(parentID)이 아니다. 자식이면 opencode가 끝날 때마다 부모 대화에 결과 메시지를 넣고 부모를 깨운다.
+//   그러면 추출마다 사용자 대화에 메시지와 모델 turn이 늘고, 그 turn의 settle이 다시 추출을 시작한다(QA E53 실측). 그래서 parentID 없는
+//   내부 작업 세션(`../internal-session.ts`)으로 만들고, 그 세션의 turn 끝 푸시 알림도 보내지 않는다(오너 결정).
 //   두 도구는 Code Mode 밖의 플러그인 도구이고, 실행 중인 추출 세션에서만 보이고 실행된다. 도구 루프, 거부 문구, 한도는 senpi와 같다.
 // - settle은 opencode `experimental.idle` 훅이다(정상 종료 때만 실행됨). 대화는 omo처럼 transcript journal에서 읽는다. `register.ts`가
 //   journal을 reconcile한 뒤 `settled`·`compacting`을 부른다(omo `wiring-static.ts`의 settle 순서). 압축 직전에도 큐에 넣는다.
-// - senpi는 RPC task 자식에서 추출하지 않는다. 여기서는 부모가 있는 세션(서브에이전트 세션)에서 추출하지 않는다.
+// - senpi는 RPC task 자식에서 추출하지 않는다. 여기서는 부모가 있는 세션(서브에이전트 세션)과 내부 작업 세션에서 추출하지 않는다.
 // - 모델은 omo `facts-model.ts`(`./facts-model.ts`)의 규칙이다: `memory.agents.<id>.facts.model` 또는 `memory.facts.model`, 선언된
 //   `categories.quick` 후보(`model`, `models`, `fallback_models`를 memory 모델 사다리로 고름), 세션 모델 순서이다. `exclude_models`를
 //   빼고, 지금 쓸 수 있는 모델 목록에 있어야 한다. facts 켬기와 debounce도 `memory.agents.<id>.facts`가 덮어쓴다.
 import type { Plugin } from "@opencode/plugin"
 import type { SessionContext } from "@opencode/plugin/promise/session"
 import { Error as ToolError } from "@opencode/plugin/promise/tool"
+import { internalSessionMetadata, isUserTopLevelSession } from "../internal-session.ts"
 import type { CategorySettings, MemorySettings } from "../options.ts"
 import { resolveFactsModel } from "./facts-model"
 import { resolveAgentFactsSettings } from "./reflection-settings"
@@ -40,6 +44,7 @@ type Context = {
   readonly model: Pick<Plugin.Context["model"], "list">
   readonly session: Pick<Plugin.Context["session"], "hook" | "context" | "get" | "create" | "prompt" | "wait" | "interrupt" | "remove">
   readonly location: { readonly directory: string }
+  readonly experimental: { readonly push: Pick<Plugin.Context["experimental"]["push"], "hook"> }
 }
 
 type Run = { readonly tools: readonly FactsRecordTool[]; terminated: boolean }
@@ -58,6 +63,8 @@ export async function registerFactsExtractor(
   },
 ) {
   const runs = new Map<string, Run>()
+  // 추출 세션의 turn 끝 푸시 알림은 그 세션을 지운 뒤에도 올 수 있다. 그래서 `runs`와 따로 프로세스가 끝날 때까지 둔다.
+  const extractionSessions = new Set<string>()
   const inFlight = new Set<Promise<unknown>>()
   const track = <T>(work: Promise<T>) => {
     inFlight.add(work)
@@ -67,16 +74,23 @@ export async function registerFactsExtractor(
   const extractors = new Map<string, { readonly wiring: MemoryFactsWiring; parent: string }>()
   const logger = { warn: (message: string, fields?: Readonly<Record<string, unknown>>) => deps.log(`${message}${fields === undefined ? "" : ` ${JSON.stringify(fields)}`}`) }
 
-  const launch = async (parentID: string, input: FactsLaunchInput): Promise<FactsLaunchOutcome> => {
+  const launch = async (input: FactsLaunchInput): Promise<FactsLaunchOutcome> => {
     const separator = input.model.indexOf("/")
     const model = { providerID: input.model.slice(0, separator), id: input.model.slice(separator + 1), ...(input.thinking === undefined ? {} : { variant: input.thinking }) }
-    const child = await ctx.session.create({ parentID, agent: FACTS_AGENT, model, title: "memory facts extraction" }).catch((error: unknown) => {
+    const child = await ctx.session.create({
+      agent: FACTS_AGENT,
+      model,
+      title: "memory facts extraction",
+      location: { directory: ctx.location.directory },
+      metadata: internalSessionMetadata(FACTS_AGENT),
+    }).catch((error: unknown) => {
       deps.warn(error)
       return undefined
     })
     if (child === undefined) return { status: "failed", cause: "session_create_failed" }
     const run: Run = { tools: input.tools, terminated: false }
     runs.set(child.id, run)
+    extractionSessions.add(child.id)
     let cancelled = false
     const stop = () => ctx.session.interrupt({ sessionID: child.id }).catch(deps.warn)
     input.onCancel(() => {
@@ -131,7 +145,7 @@ export async function registerFactsExtractor(
       identity,
       settings: () => ({ ...deps.settings, facts: resolveAgentFactsSettings(deps.settings, session.identity) }),
       resolveModel: () => resolveModel(state.parent, session.identity),
-      launch: (input) => launch(state.parent, input),
+      launch,
       logger,
       ...(deps.deadlineMs === undefined ? {} : { deadlineMs: deps.deadlineMs }),
     })
@@ -155,7 +169,7 @@ export async function registerFactsExtractor(
 
   const conversation = async (sessionID: string) => {
     if (runs.has(sessionID)) return undefined
-    if ((await ctx.session.get({ sessionID })).parentID !== undefined) return undefined
+    if (!isUserTopLevelSession(await ctx.session.get({ sessionID }))) return undefined
     const session = await deps.sessions.get(sessionID)
     if (session === undefined || !resolveAgentFactsSettings(deps.settings, session.identity).enabled) return undefined
     return extractor(session, sessionID)
@@ -195,6 +209,9 @@ export async function registerFactsExtractor(
         },
       })
     }
+  })
+  await ctx.experimental.push.hook("send", (event) => {
+    if (event.type === "turn" && extractionSessions.has(event.sessionID)) event.skip = true
   })
   // opencode는 사용자 전역 권한을 에이전트 규칙 뒤에 붙이므로, 추출 에이전트의 제한과 두 도구의 범위를 이 훅으로도 지킨다.
   await ctx.permission.hook("evaluate", (event) => {
