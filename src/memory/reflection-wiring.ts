@@ -320,7 +320,8 @@ export function createMemoryReflectionWiring(
         await untilAborted(reflectionSettle(), signal, deps.logger)
       } finally {
         // omo `wiring.ts:386-395`: pressure 확인은 stale holder 확인의 결과와 상관없이 실행한다(#15915).
-        if (contextOf(sessionID) === identity && userActivity.has(sessionID)) pressure.checkAfterSettle(sessionID)
+        // `identityContext`는 부를 때마다 새 객체를 만든다. 같은 identity인지는 id로 비교한다(omo는 같은 객체를 다시 줌).
+        if (contextOf(sessionID)?.identity === identity.identity && userActivity.has(sessionID)) pressure.checkAfterSettle(sessionID)
       }
       // omo에서 trigger wiring은 자기 settle observer(따로 2초 예산)이다.
       await trigger.settled(sessionID, settleBudget())
