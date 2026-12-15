@@ -53,6 +53,8 @@ export interface MemoryCommandDeps {
   readonly people?: {
     readonly ask: PeopleAskRunner
     readonly transcripts: () => Promise<TranscriptProvider>
+    /** 대화 목록을 읽지 못한 오류를 서버 로그에 남긴다. */
+    readonly warn: (error: unknown) => void
   }
 }
 

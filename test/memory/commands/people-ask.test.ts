@@ -31,7 +31,7 @@ describe("/people --ask", () => {
     // given
     const identity = await peopleFixture()
     const { asked, ask } = recorder("never reached")
-    const harness = fakeDeps(identity, { people: { ask, transcripts: async () => NO_TRANSCRIPTS } })
+    const harness = fakeDeps(identity, { people: { ask, transcripts: async () => NO_TRANSCRIPTS, warn: () => {} } })
 
     // when
     const result = await invoke(harness, 'nia-blank --ask "does nia ship on fridays?"')
@@ -46,7 +46,7 @@ describe("/people --ask", () => {
     // given
     const identity = await peopleFixture(3)
     const { asked, ask } = recorder("Jane reviews small diffs.")
-    const harness = fakeDeps(identity, { people: { ask, transcripts: async () => NO_TRANSCRIPTS } })
+    const harness = fakeDeps(identity, { people: { ask, transcripts: async () => NO_TRANSCRIPTS, warn: () => {} } })
 
     // when
     const result = await invoke(harness, 'jane-doe --ask "how does jane review?"')
@@ -76,7 +76,7 @@ describe("/people --ask", () => {
         messages: [{ id: "msg_u1", conversationId: "ses_past", date: "2026-03-02T10:00:00.000Z", messageType: "user", content: "Nia Blank   ships\non Fridays." }],
       }],
     }
-    const harness = fakeDeps(identity, { people: { ask, transcripts: async () => transcripts } })
+    const harness = fakeDeps(identity, { people: { ask, transcripts: async () => transcripts, warn: () => {} } })
 
     // when
     await invoke(harness, 'nia-blank --ask "does nia ship on fridays?"')
@@ -85,11 +85,30 @@ describe("/people --ask", () => {
     expect(asked[0]?.evidence).toEqual({ card: [], observations: [], searchHits: ["2026-03-02T10:00:00.000Z user Nia Blank ships on Fridays."] })
   }, 30_000)
 
+  test("#given the conversation list cannot be read #when --ask runs #then it warns once and answers from the card and observations", async () => {
+    // given: omo는 세션 디렉터리가 없으면 검색 근거만 빈 목록으로 하고 답한다(people-search.ts:22)
+    const identity = await peopleFixture(3)
+    const { asked, ask } = recorder("Jane reviews small diffs.")
+    const warnings: unknown[] = []
+    const failure = new Error("session.list failed")
+    const harness = fakeDeps(identity, { people: { ask, transcripts: async () => { throw failure }, warn: (error) => void warnings.push(error) } })
+
+    // when
+    const result = await invoke(harness, 'jane-doe --ask "how does jane review?"')
+
+    // then
+    expect(result).toEqual({ text: "Jane reviews small diffs.", level: "info" })
+    expect(asked[0]?.evidence.searchHits).toEqual([])
+    expect(asked[0]?.evidence.card.length).toBe(3)
+    expect(warnings.length).toBe(1)
+    expect((warnings[0] as Error).cause).toBe(failure)
+  }, 30_000)
+
   test("#given the all flag with --ask #when it runs #then the evidence keeps the capped observation set", async () => {
     // given
     const identity = await peopleFixture(25)
     const { asked, ask } = recorder("ok")
-    const harness = fakeDeps(identity, { people: { ask, transcripts: async () => NO_TRANSCRIPTS } })
+    const harness = fakeDeps(identity, { people: { ask, transcripts: async () => NO_TRANSCRIPTS, warn: () => {} } })
 
     // when
     await invoke(harness, 'jane-doe --all --ask "anything?"')

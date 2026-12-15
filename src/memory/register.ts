@@ -185,7 +185,7 @@ export async function registerMemory(
       requestReflection: reflection.requestReflection,
       requestDream: reflection.requestDream,
       reflectionLockFix: reflection.reflectionLockFix,
-      people: { ask: peopleAsk.runner, transcripts: () => OpencodeSessionProvider.load(ctx.session) },
+      people: { ask: peopleAsk.runner, transcripts: () => OpencodeSessionProvider.load(ctx.session), warn: (error) => void options.warn(error) },
     }),
   )
   await own.session.hook("context", safeHook(options.warn, projection.context))
