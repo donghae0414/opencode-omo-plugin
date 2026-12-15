@@ -24,6 +24,8 @@ import { createMemoryReadVersionCapture } from "./read-versions.ts"
 import type { Notice } from "../goal/notice.ts"
 import { registerAgreementsCommand } from "./agreements-command.ts"
 import { registerMemoryCommands } from "./commands/register.ts"
+import { registerPeopleAsk } from "./commands/people-ask.ts"
+import { OpencodeSessionProvider } from "./core/search/opencode-session-provider.ts"
 import { MEMORY_COMMAND_SOURCE, type MemoryCommandDeps } from "./commands/shared.ts"
 import { createMemoryNudge } from "./nudge.ts"
 import { resolveAgentNudgeSettings } from "./reflection-settings"
@@ -77,7 +79,7 @@ export async function registerMemory(
     oneShot: (sessionID) => ctx.session.get({ sessionID }).then(isOneShotSession, () => false),
   })
   const commandDeps = (
-    deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts" | "requestReflection" | "requestDream" | "reflectionLockFix">,
+    deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts" | "requestReflection" | "requestDream" | "reflectionLockFix" | "people">,
   ): MemoryCommandDeps => ({
     ...deps,
     settings,
@@ -134,9 +136,13 @@ export async function registerMemory(
   const facts = await registerFactsExtractor(ctx, { sessions, settings, categories: options.categories ?? {}, excludeModels: options.excludeModels ?? [], warn: options.warn, log: options.log, now,
     ...(options.factsDeadlineMs === undefined ? {} : { deadlineMs: options.factsDeadlineMs }),
   })
-  // senpi의 facts 자식은 persona만 받는 bare 실행이다. 그래서 memory의 다른 훅은 추출 세션에서 실행하지 않는다.
-  // 추출 요청을 persona와 두 record 도구로 줄이는 것은 추출기 자신의 훅이다.
-  const own = skipSessionHooks(ctx, facts.isExtraction)
+  const peopleAsk = await registerPeopleAsk(ctx, {
+    settings: { categories: options.categories ?? {}, excludeModels: options.excludeModels ?? [], memory: settings },
+    warn: (error) => void options.warn(error),
+  })
+  // senpi의 facts 자식과 `/people --ask` 자식은 persona만 받는 bare 실행이다(`--no-extensions`). 그래서 memory의 다른 훅은
+  // 그 세션에서 실행하지 않는다. 요청을 persona와 허용한 도구로 줄이는 것은 각 자식의 훅이다.
+  const own = skipSessionHooks(ctx, (sessionID) => facts.isExtraction(sessionID) || peopleAsk.isAsking(sessionID))
   // omo `dream-trigger.ts`의 `hasPendingMessages`와 `agent_start`·`session_abort` 초기화이다(`session-input-watch.ts`).
   const inputs = createSessionInputWatch(ctx.event, {
     runChanged: (sessionID) => reflection.input(sessionID),
@@ -179,6 +185,7 @@ export async function registerMemory(
       requestReflection: reflection.requestReflection,
       requestDream: reflection.requestDream,
       reflectionLockFix: reflection.reflectionLockFix,
+      people: { ask: peopleAsk.runner, transcripts: () => OpencodeSessionProvider.load(ctx.session), warn: (error) => void options.warn(error) },
     }),
   )
   await own.session.hook("context", safeHook(options.warn, projection.context))

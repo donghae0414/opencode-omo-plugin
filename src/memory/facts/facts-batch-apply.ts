@@ -1,7 +1,9 @@
 // senpi omo-senpi `components/memory/facts-batch-apply.ts`(oh-my-openagent ceec5ecc4b)를 이식했다.
 // 바꾼 점:
 // - 플러그인에는 새 온보딩 적용 항목을 만드는 경로가 없다. 적용과 기존 항목 복구만 남긴다.
-// - 사람 라우팅을 끈다. 메모리 변경 계획을 sidecar 없이 가져온다.
+// - 메모리 변경 계획을 sidecar 없이 가져온다.
+// - 사람 라우팅은 omo 원본 2253abb938 `facts-batch-apply.ts:140-148`(`resolveFactsPeopleRouting`)처럼 identity별 설정에서 푼다.
+//   omo 설정 대신 이 플러그인의 `MemorySettings`를 읽는다.
 // - memory-core 의존성이 있는 경우 실제 모듈에서 가져온다.
 import { join } from "node:path"
 
@@ -17,6 +19,7 @@ import type { AgreementEvent } from "../core/agreements/mutate"
 import { FactsPlanParentDirtyError, planFactsMutation, type FactsApplyRecovery } from "../core/facts/mutation-plan"
 import type { AgreementExtractionRecord, AgreementsPolicy } from "../core/agreements/types"
 import type { FactsPeopleRouting } from "../core/facts/person-routing"
+import type { MemorySettings } from "../../options.ts"
 
 import type { FactsIdentity, FactsLogger } from "./facts-runner-types"
 import type { FactsRunLedger } from "./facts-runner-types"
@@ -50,7 +53,14 @@ export function appliedFactsDir(factsDir: string): string {
   return join(factsDir, "applied")
 }
 
-export const FACTS_PEOPLE_ROUTING = { enabled: false, maxEntries: 40, maxEntryChars: 200 } as const
+export function resolveFactsPeopleRouting(settings: Pick<MemorySettings, "people" | "agents">, identity: string): FactsPeopleRouting {
+  const override = settings.agents[identity]?.people
+  return {
+    enabled: override?.enabled ?? settings.people.enabled,
+    maxEntries: override?.max_entries ?? settings.people.max_entries,
+    maxEntryChars: override?.max_entry_chars ?? settings.people.max_entry_chars,
+  }
+}
 
 type ClaimedApplyOptions = {
   readonly runDir: string
@@ -59,6 +69,7 @@ type ClaimedApplyOptions = {
   readonly records: ReturnType<typeof parseFactsExtractionJsonl>
   readonly agreements?: readonly AgreementExtractionRecord[]
   readonly agreementsPolicy?: AgreementsPolicy
+  readonly people: FactsPeopleRouting
   readonly identity: FactsIdentity
   readonly logger?: FactsLogger
 }
@@ -108,7 +119,7 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
       recovery = await planFactsMutation(
         options.repo,
         batch,
-        FACTS_PEOPLE_ROUTING,
+        options.people,
         undefined,
         options.agreementsPolicy,
         (event) => logAgreementEvent(options.logger, options.ledger.batchId, event),

@@ -83,6 +83,14 @@ export type MemoryAgentOverrides = {
   readonly facts?: { readonly enabled?: boolean; readonly debounce_settles?: number; readonly model?: string }
   readonly dream?: Partial<MemoryDreamSettings>
   readonly runtime?: Partial<MemoryRuntimeSettings>
+  readonly people?: Partial<MemoryPeopleSettings>
+}
+
+/** omo `OmoMemoryPeopleSchema`(`schema/memory.ts:144-150`)와 같은 키와 같은 기본값이다. people 기록과 facts의 사람 라우팅이다. */
+export type MemoryPeopleSettings = {
+  readonly enabled: boolean
+  readonly max_entries: number
+  readonly max_entry_chars: number
 }
 
 /** omo.json `memory`의 키 중 이 플러그인이 읽는 키이다. 기본값은 senpi 설정 스키마(`omo-config-core` `schema/memory.ts`)와 같다. */
@@ -103,6 +111,7 @@ export type MemorySettings = {
   readonly soul: { readonly edit_notice: boolean }
   readonly dream: MemoryDreamSettings
   readonly runtime: MemoryRuntimeSettings
+  readonly people: MemoryPeopleSettings
   /** identity별 덮어쓰기이다(omo `memory.agents`). */
   readonly agents: Readonly<Record<string, MemoryAgentOverrides>>
 }
@@ -135,12 +144,14 @@ const MEMORY_DEFAULTS: MemorySettings = {
     discard_unreflected_journals: false,
     max_bytes: 2 * 1024 * 1024 * 1024,
   },
+  people: { enabled: true, max_entries: 40, max_entry_chars: 200 },
   agents: {},
 }
 const MEMORY_KEYS = new Set([
   "enabled", "agent", "auto_identity", "projection", "compile_warn_tokens", "facts", "agreements", "nudge", "reflection", "soul", "dream",
-  "runtime", "agents",
+  "runtime", "people", "agents",
 ])
+const PEOPLE_KEYS = new Set(["enabled", "max_entries", "max_entry_chars"])
 const DREAM_KEYS = new Set(["enabled", "idle_minutes", "min_hours_between", "shutdown_launch", "auto_select_max", "auto_select_max_chars"])
 const RUNTIME_KEYS = new Set([
   "retention_days", "abandoned_journal_days", "completions_days", "pass_budget_ms", "discard_unreflected_journals", "max_bytes",
@@ -148,7 +159,7 @@ const RUNTIME_KEYS = new Set([
 const REFLECTION_KEYS = new Set(["enabled", "trigger", "merge", "category", "timeout_minutes", "max_concurrent_runs", "sandbox"])
 const TRIGGER_KEYS = new Set(["step_count", "on_compaction"])
 const SOUL_KEYS = new Set(["edit_notice"])
-const AGENT_KEYS = new Set(["reflection", "soul", "nudge", "facts", "dream", "runtime"])
+const AGENT_KEYS = new Set(["reflection", "soul", "nudge", "facts", "dream", "runtime", "people"])
 const isMerge = (item: unknown): item is "auto" | "integration" => item === "auto" || item === "integration"
 const isSandbox = (item: unknown): item is "auto" | "required" | "off" => item === "auto" || item === "required" || item === "off"
 const isName = (item: unknown): item is string => typeof item === "string" && item.length > 0
@@ -161,7 +172,7 @@ const isBoolean = (item: unknown): item is boolean => typeof item === "boolean"
 const isCount = (value: unknown, min: number): value is number => Number.isSafeInteger(value) && (value as number) >= min
 
 /**
- * omo.json의 `memory`와 같은 모양이다. 잘못된 값은 보고하고 그 키에는 기본값을 쓴다. 이 플러그인에 없는 기능의 키(recall, people, sync 등)는
+ * omo.json의 `memory`와 같은 모양이다. 잘못된 값은 보고하고 그 키에는 기본값을 쓴다. 이 플러그인에 없는 기능의 키(recall, sync 등)는
  * 보고하고 무시한다.
  */
 function readMemory(value: unknown, report: (problem: string) => void): MemorySettings {
@@ -223,6 +234,7 @@ function readMemory(value: unknown, report: (problem: string) => void): MemorySe
     soul: { edit_notice: readSection("memory.soul", value.soul, SOUL_KEYS, report).pick("edit_notice", isBoolean, MEMORY_DEFAULTS.soul.edit_notice, "true or false") },
     dream: readDream("memory.dream", value.dream, MEMORY_DEFAULTS.dream, report),
     runtime: readRuntime("memory.runtime", value.runtime, MEMORY_DEFAULTS.runtime, report),
+    people: readPeople("memory.people", value.people, MEMORY_DEFAULTS.people, report),
     agents: readAgents(value.agents, report),
   }
 
@@ -280,6 +292,16 @@ function readRuntime<F extends Partial<MemoryRuntimeSettings>>(name: string, val
   } as F extends MemoryRuntimeSettings ? MemoryRuntimeSettings : Partial<MemoryRuntimeSettings>
 }
 
+/** omo `OmoMemoryPeopleSchema`(`schema/memory.ts:144-150`)와 `OmoMemoryPeopleLayerSchema`(`:257-263`)와 같은 범위이다. */
+function readPeople<F extends Partial<MemoryPeopleSettings>>(name: string, value: unknown, fallback: F, report: (problem: string) => void) {
+  const section = readSection(name, value, PEOPLE_KEYS, report)
+  return {
+    enabled: section.pick("enabled", isBoolean, fallback.enabled, "true or false"),
+    max_entries: section.pick("max_entries", (item): item is number => isCount(item, 1) && item <= 100, fallback.max_entries, "an integer from 1 to 100"),
+    max_entry_chars: section.pick("max_entry_chars", (item): item is number => isCount(item, 50) && item <= 500, fallback.max_entry_chars, "an integer from 50 to 500"),
+  } as F extends MemoryPeopleSettings ? MemoryPeopleSettings : Partial<MemoryPeopleSettings>
+}
+
 /** omo `memory.agents.<id>`이다. 값이 있는 키만 남긴다. 이 플러그인이 읽지 않는 덮어쓰기 키는 보고하고 무시한다. */
 function readAgents(value: unknown, report: (problem: string) => void): Record<string, MemoryAgentOverrides> {
   if (value === undefined) return {}
@@ -308,7 +330,9 @@ function readAgents(value: unknown, report: (problem: string) => void): Record<s
     })
     const dream = definedFields(readDream(`${name}.dream`, entry.dream, {}, report))
     const runtime = definedFields(readRuntime(`${name}.runtime`, entry.runtime, {}, report))
+    const people = definedFields(readPeople(`${name}.people`, entry.people, {}, report))
     result[id] = {
+      ...(entry.people === undefined ? {} : { people }),
       ...(entry.dream === undefined ? {} : { dream }),
       ...(entry.runtime === undefined ? {} : { runtime }),
       ...(reflection === undefined ? {} : { reflection }),

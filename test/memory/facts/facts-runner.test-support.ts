@@ -18,6 +18,8 @@ export const AVAILABLE_MODEL = "omo-mock/mock-1"
 export const settings = (): FactsSettings => ({
   facts: { enabled: true, debounceSettles: 4 },
   agreements: { enabled: true, ...DEFAULT_AGREEMENTS_POLICY },
+  people: { enabled: true, max_entries: 40, max_entry_chars: 200 },
+  agents: {},
 })
 
 export function findTool(input: FactsLaunchInput, name: string): FactsRecordTool {

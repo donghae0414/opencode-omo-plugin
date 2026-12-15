@@ -19,7 +19,7 @@ import type { FactsFailureReason } from "../core/facts/failures-schema"
 import type { GitMemoryRepo } from "../core/git/repo"
 
 import type { FactsIdentity, FactsLogger } from "./facts-runner-types"
-import { applyFactsWithRetries } from "./facts-batch-apply"
+import { applyFactsWithRetries, resolveFactsPeopleRouting } from "./facts-batch-apply"
 import { FACTS_AGREEMENTS_FILENAME, resolveFactsAgreements } from "./facts-agreements"
 import { ledgerTargets } from "./facts-failure-recording"
 import { describe } from "./facts-run-storage"
@@ -129,6 +129,7 @@ function applyWithRetries(
     records,
     agreements,
     agreementsPolicy: resolveFactsAgreements(settings).policy,
+    people: resolveFactsPeopleRouting(settings, input.identity.id),
     identity: input.identity,
     logger: input.logger,
     withWriterLock: input.withWriterLock,

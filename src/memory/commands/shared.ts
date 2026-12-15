@@ -18,6 +18,8 @@ import type { MemorySettings } from "../../options.ts"
 import type { DreamFireOutcome, ManualDreamRequest } from "../dream-trigger"
 import type { ManualReflectionReceipt, ManualReflectionRequest } from "../reflection-wiring"
 import type { MemorySessions } from "../sessions.ts"
+import type { TranscriptProvider } from "../core/search/engine"
+import type { PeopleAskRunner } from "./people-ask"
 
 
 export interface MemoryCommandIdentity {
@@ -27,7 +29,7 @@ export interface MemoryCommandIdentity {
 
 export interface MemoryCommandDeps {
   readonly sessions: Pick<MemorySessions, "get">
-  readonly settings: Pick<MemorySettings, "compileWarnTokens" | "projection" | "reflection" | "agents" | "soul" | "nudge" | "facts" | "dream"> &
+  readonly settings: Pick<MemorySettings, "compileWarnTokens" | "projection" | "reflection" | "agents" | "soul" | "nudge" | "facts" | "dream" | "people"> &
     Partial<Pick<MemorySettings, "runtime">>
   readonly notify: (sessionID: string, notice: Notice) => Promise<void>
   /** `/remember`, `/memory-init`이 사용자 turn을 보낸다. */
@@ -47,6 +49,13 @@ export interface MemoryCommandDeps {
   readonly isProcessAlive?: (pid: number) => boolean
   /** `/doctor --fix`: 바인딩된 세션의 reflection 잠금을 검사하고 복구한다. */
   readonly reflectionLockFix?: (sessionID: string, options: { readonly dryRun: boolean }) => Promise<readonly string[]>
+  /** `/people --ask`: 근거에서 답하는 runner와 지난 대화를 읽는 provider이다(omo `deps.peopleAsk`, `deps.sessionsDir`). */
+  readonly people?: {
+    readonly ask: PeopleAskRunner
+    readonly transcripts: () => Promise<TranscriptProvider>
+    /** 대화 목록을 읽지 못한 오류를 서버 로그에 남긴다. */
+    readonly warn: (error: unknown) => void
+  }
 }
 
 /** 사용자 turn을 보낸 명령의 메타데이터 표시이다. Omo-Turn과 nudge의 user turn 수에 세지 않는다(senpi는 extension 입력을 세지 않음). */
