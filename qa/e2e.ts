@@ -50,17 +50,25 @@ import { E42_CONFIG, e42 } from "./scenarios/e42.ts"
 import { E43_OPTIONS, e43 } from "./scenarios/e43.ts"
 import { E44_OPTIONS, e44 } from "./scenarios/e44.ts"
 import { E45_CONFIG, E45_OPTIONS, e45 } from "./scenarios/e45.ts"
+import { E46_OPTIONS, e46 } from "./scenarios/e46.ts"
+import { E47_OPTIONS, e47 } from "./scenarios/e47.ts"
+import { E48_OPTIONS, e48 } from "./scenarios/e48.ts"
+import { E49_OPTIONS, e49 } from "./scenarios/e49.ts"
+import { E50_OPTIONS, e50 } from "./scenarios/e50.ts"
+import { E51_CONFIG, E51_OPTIONS, e51 } from "./scenarios/e51.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
   E20: e20, E21: e21, E22: e22, E23: e23, E24: e24, E25: e25, E26: e26, E27: e27, E28: e28, E29: e29,
   E30: e30, E31: e31, E32: e32, E33: e33, E34: e34, E35: e35, E36: e36, E37: e37, E38: e38, E39: e39,
-  E40: e40, E41: e41, E42: e42, E43: e43, E44: e44, E45: e45,
+  E40: e40, E41: e41, E42: e42, E43: e43, E44: e44, E45: e45, E46: e46, E47: e47, E48: e48, E49: e49, E50: e50, E51: e51,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12 runs a subset; the default is every scenario except the opt-in ones.
-// E45 calls a priced OpenRouter model, so it runs only when QA_SCENARIOS names it.
-const OPT_IN: ReadonlySet<ID> = new Set(["E45"])
+// E45 and E51 call a priced OpenRouter model, so they run only when QA_SCENARIOS names them.
+const OPT_IN: ReadonlySet<ID> = new Set(["E45", "E51"])
+// dream scenarios wait for a detached child run or an idle window, so they get a longer deadline.
+const LONG: ReadonlySet<ID> = new Set(["E46", "E47", "E48", "E49", "E50", "E51"])
 const selected = (Object.keys(scenarios) as ID[])
   .filter(id => process.env.QA_SCENARIOS ? process.env.QA_SCENARIOS.split(",").includes(id) : !OPT_IN.has(id))
 type Attempt = {
@@ -118,6 +126,8 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
     const reflectionFast = { package: spec, options: E43_OPTIONS }
     const reflectionManual = { package: spec, options: E44_OPTIONS }
     const reflectionFork = { package: spec, options: E45_OPTIONS }
+    const dream = (options: Readonly<Record<string, unknown>>) => ({ package: spec, options })
+    const dreamPlugin = (options: Readonly<Record<string, unknown>>) => ({ pluginSpec: dream(options), plugins: ["-opencode.goal", dream(options), probe] })
     env = await createQaEnv(
       id === "E12" ? { pluginSpec: lspOff, plugins: ["-opencode.goal", lspOff, probe] } :
       id === "E13" ? { pluginSpec, config: { agents: { explore: { system: USER_EXPLORE_SYSTEM } } } } :
@@ -153,6 +163,13 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       id === "E44" ? { pluginSpec: reflectionManual, plugins: ["-opencode.goal", reflectionManual, probe] } :
       // E45는 가격이 있는 OpenRouter 모델을 세션 모델과 quick 모델로 쓴다. reflection은 /reflect로만 시작한다.
       id === "E45" ? { pluginSpec: reflectionFork, plugins: ["-opencode.goal", reflectionFork, probe], config: E45_CONFIG } :
+      // E46~E50은 dream을 시험하는 설정(자동 reflection 없음)의 플러그인과 프로브를 로드한다. E51은 E45처럼 OpenRouter 모델을 쓴다.
+      id === "E46" ? dreamPlugin(E46_OPTIONS) :
+      id === "E47" ? dreamPlugin(E47_OPTIONS) :
+      id === "E48" ? dreamPlugin(E48_OPTIONS) :
+      id === "E49" ? dreamPlugin(E49_OPTIONS) :
+      id === "E50" ? dreamPlugin(E50_OPTIONS) :
+      id === "E51" ? { ...dreamPlugin(E51_OPTIONS), config: E51_CONFIG } :
       { pluginSpec, ...(id === "E7" ? { plugins: [pluginSpec] } : {}), ...(copy ? { env: copy.env } : {}) },
     )
     signal.throwIfAborted()
@@ -206,7 +223,7 @@ async function run() {
     for (const id of selected) {
       if (suiteSignal.aborted) break
       console.log(`WORKING: todo 10 - ${id}`)
-      const signal = AbortSignal.any([suiteSignal, AbortSignal.timeout(300_000)])
+      const signal = AbortSignal.any([suiteSignal, AbortSignal.timeout(LONG.has(id) ? 900_000 : 300_000)])
       const first = await attempt(id, 1, signal)
       const retry = !first.pass && !first.unavailable && !signal.aborted && !secretsFound && !cleanupFailed ?
         await attempt(id, 2, signal) : undefined
