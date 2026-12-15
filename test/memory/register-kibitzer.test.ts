@@ -234,8 +234,9 @@ test("the branch window keeps overlapping cursors and never reuses a reverted or
   expect(window.refresh(rows.slice(0, 1)).length).toBeGreaterThan(after.length)
 })
 
-// 자식 대화 전체(입력, assistant 글, 도구 호출과 결과)가 비공개 child.jsonl에 남고 비밀 패턴은 가려진다.
-test("the child conversation lands in a private bounded child.jsonl with secrets masked", async () => {
+// 자식 대화 전체(입력, assistant 글, 도구 호출과 결과)가 비공개 child.jsonl에 omo처럼 원문 그대로 남는다.
+// 도구 결과는 도구가 이미 가린다(tools/result.ts). 비밀 모양의 값은 자식 모델이 쓴 글과 도구 인자에만 둔다.
+test("the child conversation lands raw in a private bounded child.jsonl", async () => {
   const f = await fixture()
   try {
     const { host, kibitzer } = f
@@ -244,9 +245,9 @@ test("the child conversation lands in a private bounded child.jsonl with secrets
       host.setMessages(id, [{
         type: "assistant", id: "msg_child_1", model, tokens: { input: 1, output: 1, cache: { read: 0, write: 0 } },
         content: [
-          { type: "reasoning", text: "thinking about canary" },
-          { type: "tool", id: "tc_1", name: "read", state: { status: "completed", input: { path: "notes/checklist.md" }, content: [{ type: "text", text: "tool says " + secret }] } },
-          { type: "text", text: "final answer " + "x".repeat(20000) },
+          { type: "reasoning", text: "thinking about canary " + secret },
+          { type: "tool", id: "tc_1", name: "read", state: { status: "completed", input: { path: "notes/checklist.md", query: secret }, content: [{ type: "text", text: "tool says ok" }] } },
+          { type: "text", text: "final answer " + secret + " " + "x".repeat(20000) },
         ],
       }] as never)
       const child = await host.context.session.get({ sessionID: id })
@@ -263,9 +264,10 @@ test("the child conversation lands in a private bounded child.jsonl with secrets
     expect(rows.map((row) => row.kind)).toEqual(["start", "input", "reasoning", "tool_call", "tool_result", "assistant", "end"])
     expect(rows[1]).toMatchObject({ source: "seed" })
     expect(String(rows[1].text)).toContain("canary")
-    expect(rows[3]).toMatchObject({ id: "tc_1", name: "read", input: JSON.stringify({ path: "notes/checklist.md" }) })
-    expect(rows[4]).toMatchObject({ status: "completed" })
-    expect(text).not.toContain(secret)
+    expect(rows[2]).toMatchObject({ text: "thinking about canary " + secret })
+    expect(rows[3]).toMatchObject({ id: "tc_1", name: "read", input: JSON.stringify({ path: "notes/checklist.md", query: secret }) })
+    expect(rows[4]).toMatchObject({ status: "completed", text: "tool says ok" })
+    expect(String(rows[5].text)).toStartWith("final answer " + secret)
     expect(String(rows[5].text).length).toBeLessThanOrEqual(8192)
     expect(rows[6]).toMatchObject({ outcome: "succeeded" })
     expect(statSync(file).mode & 0o777).toBe(0o600)

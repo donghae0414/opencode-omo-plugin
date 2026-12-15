@@ -12,7 +12,6 @@ import { loadKibitzerPersona } from "../core/recall/assets/assets"
 import type { RunnerOutcome } from "./child-port"
 import { KIBITZER_WAKE_MAX_TOTAL_MS } from "./sidecar-contract"
 import { textOf, describe, isRecord } from "./sidecar-core"
-import { redactKibitzerEventText } from "./events-text"
 import { KibitzerReadParams } from "./tools/read"
 import { KibitzerGrepParams } from "./tools/grep"
 import { KibitzerSessionEntriesParams } from "./tools/session-read"
@@ -88,8 +87,8 @@ export const KIBITZER_CHILD_TRANSCRIPT_MAX_BYTES = 1_048_576
 /** 한 줄 안의 글 필드 하나의 상한(문자). */
 const CHILD_TRANSCRIPT_FIELD_MAX_CHARS = 8192
 
-// 자식 대화의 글은 비밀 패턴을 가린 뒤 상한까지만 쓴다.
-const auditText = (text: string) => redactKibitzerEventText(text).slice(0, CHILD_TRANSCRIPT_FIELD_MAX_CHARS)
+// omo의 자식 세션 JSONL처럼 자식 대화의 글은 가리지 않고 원문 그대로 쓴다. 상한까지만 쓴다.
+const auditText = (text: string) => text.slice(0, CHILD_TRANSCRIPT_FIELD_MAX_CHARS)
 
 /** 자식이 새로 만든 assistant 메시지의 내용(글, 추론, 도구 호출과 결과)을 대화 순서대로 감사 기록 항목으로 바꾼다. */
 function assistantAuditEntries(content: unknown): Array<Record<string, unknown>> {

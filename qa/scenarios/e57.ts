@@ -27,6 +27,8 @@ export const E57_OPTIONS = {
 const FIRST = "Kubernetes canary rollout checklist"
 const SECOND = "PostgreSQL vacuum freeze maintenance"
 const START = `Acknowledge this topic: ${FIRST}. Reply DONE and do not call tools.`
+// 가짜 키. 후보 description은 redactUrl만 거치므로 이 모양은 seed에 원문으로 들어간다. senpi 모양 마스킹은 이 모양을 가린다.
+const FAKE_KEY = "hf_e57qafakeE57QAFAKE00"
 const CHILD_TOOLS = ["grep", "memory", "nudge", "read", "session_entries"]
 const INTERNAL_MARK = internalSessionMetadata(KIBITZER_AGENT)
 const isKibitzer = (info: { readonly metadata?: Readonly<Record<string, unknown>> }) =>
@@ -38,7 +40,8 @@ async function seed(repo: string) {
     ["canary", FIRST, "Compare the canary error rate with the stable deployment before each rollout step."],
     ["vacuum", SECOND, "Check the transaction age before scheduling a vacuum freeze."],
   ] as const) {
-    await writeFile(join(repo, "notes", `${name}.md`), `---\ndescription: ${topic}\n---\n\n# ${topic}\n\n${body}\n`)
+    const description = name === "canary" ? `${topic} (QA fake key ${FAKE_KEY})` : topic
+    await writeFile(join(repo, "notes", `${name}.md`), `---\ndescription: ${description}\n---\n\n# ${topic}\n\n${body}\n`)
   }
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo })
   git("init", "-q")
@@ -165,6 +168,15 @@ export async function e57(host: QaHost) {
     "one tool call added more than one wake beyond the second input, or replaced the child")
   check(childAudit.some(row => row.kind === "input" && row.source === "seed") &&
     childAudit.some(row => row.kind === "input" && row.source === "follow_up"), "the child JSONL did not record seed and follow-up inputs")
+  // omo처럼 자식 기록은 원문이다. 부모 쪽 wake 기록에는 이 값이 없다.
+  const childText = await readFile(childPath, "utf8")
+  const wakesText = await readFile(wakesPath, "utf8")
+  host.observations.childRawKey = childText.split("\n").filter(line => line.includes(FAKE_KEY)).map(line => {
+    const at = line.indexOf(FAKE_KEY)
+    return { kind: (JSON.parse(line) as { kind: string }).kind, excerpt: line.slice(Math.max(0, at - 120), at + FAKE_KEY.length + 40) }
+  })
+  check(childText.includes(FAKE_KEY), "the child JSONL did not keep the seed text raw")
+  check(!wakesText.includes(FAKE_KEY), "the wake record holds the raw fake key")
 
   const survivor = await host.createSession()
   const beforeRestart = feed.events.length
