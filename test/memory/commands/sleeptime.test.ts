@@ -1,5 +1,5 @@
 // senpi omo-senpi `components/memory/commands/sleeptime.test.ts`(oh-my-openagent ceec5ecc4b)를 이식했다.
-// 바꾼 점: opencode 명령 포트의 알림 또는 오류를 검사한다. people 항목은 제외했다. dream 항목은 omo 원본 4cda6c98f2의 값이다.
+// 바꾼 점: opencode 명령 포트의 알림 또는 오류를 검사한다. dream 항목은 omo 원본 4cda6c98f2, people 항목은 omo 원본 2253abb938의 값이다.
 import { describe, expect, test } from "bun:test"
 import type { Notice } from "../../../src/goal/notice.ts"
 import type { MemoryCommandDeps } from "../../../src/memory/commands/shared.ts"
@@ -88,9 +88,15 @@ describe("/sleeptime", () => {
         autoSelectMax: { value: 5, overridden: false },
         autoSelectMaxChars: { value: 150000, overridden: false },
       },
+      people: {
+        enabled: { value: true, overridden: false },
+        maxEntries: { value: 40, overridden: false },
+        maxEntryChars: { value: 200, overridden: false },
+      },
       soul: { editNotice: { value: true, overridden: false } },
     })
     expect(text).toContain("Reflection: on")
+    expect(text).toContain("People: on\nPeople entries: max 40 entries\nPeople chars: max 200 chars\n")
     expect(text).toContain("Dream select chars: max 150000 chars")
     expect(text).toContain("Dream now: /dream [--auto|--recent N|--conversation <ids>] [focus]")
     expect(notices).toEqual([{ title: "/sleeptime", message: text, variant: "info" }])
@@ -112,6 +118,7 @@ describe("/sleeptime", () => {
             sandbox: "required",
           },
           dream: { shutdown_launch: false, auto_select_max: 3, auto_select_max_chars: 25000 },
+          people: { enabled: false, max_entries: 20, max_entry_chars: 100 },
           soul: { edit_notice: false },
         },
       },
@@ -151,6 +158,11 @@ describe("/sleeptime", () => {
         autoSelectMax: { value: 3, overridden: true },
         autoSelectMaxChars: { value: 25000, overridden: true },
       },
+      people: {
+        enabled: { value: false, overridden: true },
+        maxEntries: { value: 20, overridden: true },
+        maxEntryChars: { value: 100, overridden: true },
+      },
       soul: { editNotice: { value: false, overridden: true } },
     })
     for (const line of [
@@ -161,6 +173,9 @@ describe("/sleeptime", () => {
       "On compaction: off [agent override]",
       "Category: deep [agent override]",
       "Sandbox: required [agent override]",
+      "People: off [agent override]",
+      "People entries: max 20 entries [agent override]",
+      "People chars: max 100 chars [agent override]",
     ]) {
       expect(text).toContain(line)
     }
