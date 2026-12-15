@@ -61,13 +61,18 @@ import { E53_OPTIONS, e53 } from "./scenarios/e53.ts"
 import { E54_ENV, E54_OPTIONS, e54 } from "./scenarios/e54.ts"
 import { E55_OPTIONS, e55 } from "./scenarios/e55.ts"
 import { E56_OPTIONS, e56 } from "./scenarios/e56.ts"
+import { E57_OPTIONS, e57 } from "./scenarios/e57.ts"
+import { E58_OPTIONS, e58 } from "./scenarios/e58.ts"
+import { E59_OPTIONS, e59 } from "./scenarios/e59.ts"
+import { E60_OPTIONS, e60 } from "./scenarios/e60.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
   E20: e20, E21: e21, E22: e22, E23: e23, E24: e24, E25: e25, E26: e26, E27: e27, E28: e28, E29: e29,
   E30: e30, E31: e31, E32: e32, E33: e33, E34: e34, E35: e35, E36: e36, E37: e37, E38: e38, E39: e39,
   E40: e40, E41: e41, E42: e42, E43: e43, E44: e44, E45: e45, E46: e46, E47: e47, E48: e48, E49: e49, E50: e50, E51: e51, E52: e52, E53: e53, E54: e54,
-  E55: e55, E56: e56,
+  E55: e55, E56: e56, E57: e57, E58: e58, E59: e59,
+  E60: e60,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12는 일부 시나리오만 실행한다. 기본값은 opt-in 시나리오를 뺀 모든 시나리오이다.
@@ -133,6 +138,8 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
     const factsPush = { package: spec, options: E54_OPTIONS }
     const people = { package: spec, options: E55_OPTIONS }
     const peopleOff = { package: spec, options: E56_OPTIONS }
+    const kibitzer = { package: spec, options: E57_OPTIONS }
+    const recallCompaction = { package: spec, options: E59_OPTIONS }
     const nudgeFast = { package: spec, options: E39_OPTIONS }
     const reflectionFast = { package: spec, options: E43_OPTIONS }
     const reflectionManual = { package: spec, options: E44_OPTIONS }
@@ -173,6 +180,10 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       // E55는 settle마다 facts를 추출하고 quick 모델을 정한 플러그인과 프로브를 로드한다. E56은 같은 설정에서 people을 끈다.
       id === "E55" ? { pluginSpec: people, plugins: ["-opencode.goal", people, probe] } :
       id === "E56" ? { pluginSpec: peopleOff, plugins: ["-opencode.goal", peopleOff, probe] } :
+      id === "E57" ? { pluginSpec: kibitzer, plugins: ["-opencode.goal", kibitzer, probe], config: E34_CONFIG } :
+      id === "E58" ? { pluginSpec: { package: spec, options: E58_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E58_OPTIONS }, probe], config: E34_CONFIG } :
+      id === "E59" ? { pluginSpec: recallCompaction, plugins: ["-opencode.goal", recallCompaction, probe], config: E34_CONFIG } :
+      id === "E60" ? { pluginSpec: { package: spec, options: E60_OPTIONS } } :
       // E39는 nudge를 2 user turn마다로 줄인 플러그인과 프로브를 로드한다.
       id === "E39" ? { pluginSpec: nudgeFast, plugins: ["-opencode.goal", nudgeFast, probe] } :
       // E43은 첫 settle에서 reflection을 예약하는(step_count 1) 플러그인과 프로브를 로드한다. quick 자식은 프로브를 끈다.

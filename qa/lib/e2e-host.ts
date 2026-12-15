@@ -136,10 +136,10 @@ export class QaHost {
   }
 
   /** 옛 서버 프로세스가 끝난 시각을 돌려준다. `graceful: false`는 서버를 SIGKILL로 죽인다(도중 종료 재현). */
-  async restart({ graceful = true }: { readonly graceful?: boolean } = {}): Promise<{ readonly stoppedAt: number }> {
+  async restart({ graceful = true, afterStop }: { readonly graceful?: boolean; readonly afterStop?: () => void } = {}): Promise<{ readonly stoppedAt: number }> {
     await this.close()
     this.#stream = undefined
-    const stopped = await this.env.restart({ graceful })
+    const stopped = await this.env.restart({ graceful, ...(afterStop ? { afterStop } : {}) })
     this.client = this.#connect()
     return stopped
   }
@@ -183,10 +183,10 @@ export class QaHost {
     return names
   }
 
-  /** Primary requests of a session as the QA probe plugin (qa/probe) saw them after every plugin's context hook. */
-  async contexts({ sessionID }: Pick<Session, "sessionID">, label: string, directory = this.env.work) {
+  /** 프로브가 대상 플러그인의 훅 뒤에서 본 요청이다. 기본값은 주 요청이다. */
+  async contexts({ sessionID }: Pick<Session, "sessionID">, label: string, directory = this.env.work, kind = "primary") {
     const result = await this.client.rpc.call({
-      rpcID: "qa-tool-probe", method: "contexts", location: { directory }, input: { sessionID },
+      rpcID: "qa-tool-probe", method: "contexts", location: { directory }, input: { sessionID, kind },
     }, this.options)
     const value: unknown = result.output
     check(isRecord(value) && Array.isArray(value.requests), "invalid context probe response")
@@ -251,7 +251,8 @@ export type ProbedToolEvent = {
   readonly hook: "before" | "after"; readonly tool: string; readonly id: string; readonly codemode: boolean; readonly info: boolean
   readonly input?: unknown; readonly status?: string; readonly content?: unknown; readonly output?: unknown; readonly error?: string
 }
-export type ProbedSystemPart = { readonly type: string; readonly head: string; readonly tail: string; readonly length: number }
+export type ProbedSystemPart = { readonly type: string; readonly head: string; readonly tail: string; readonly length: number; readonly sha256: string }
 export type ProbedRequest = {
+  readonly at: number
   readonly model: string; readonly subagent?: string; readonly tools: readonly string[]; readonly system: readonly ProbedSystemPart[]; readonly messages: readonly ProbedMessage[]
 }
