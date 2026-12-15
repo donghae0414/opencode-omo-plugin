@@ -22,8 +22,18 @@ describe("resolveSegmentwise resolves in the order open(2) does", () => {
     const realpath = (path: string) => (exists.has(path) ? path : enoent(path))
     const lstat = (path: string) => (exists.has(path) ? { isDirectory: () => path !== note } : enoent(path))
 
+    test("accepts dot-dot that collapses onto an existing file, as the Windows opener does", () => {
+      expect(resolveSegmentwise(`${repo}\\missing\\..\\note.md`, { platform: "win32", realpath, lstat })).toBe(note)
+    })
+
     test("a dot-dot in the existing prefix does not invalidate a plain missing suffix", () => {
       expect(resolveSegmentwise(`${repo}/..\\repo/new/note.md`, { platform: "win32", realpath, lstat })).toBe(
+        "C:\\repo\\new\\note.md",
+      )
+    })
+
+    test("keeps a plain missing remainder", () => {
+      expect(resolveSegmentwise(`${repo}/new/note.md`, { platform: "win32", realpath, lstat })).toBe(
         "C:\\repo\\new\\note.md",
       )
     })
@@ -42,4 +52,17 @@ describe("resolveSegmentwise resolves in the order open(2) does", () => {
       /unresolvable remainder/,
     )
   })
+})
+
+const pathErrorCode = (operation: () => unknown): unknown => {
+  try {
+    operation()
+  } catch (error) {
+    if (error instanceof Error && "code" in error) return error.code
+  }
+  return undefined
+}
+
+test("#given an empty path #when segment-wise resolution runs #then it throws ENOENT", () => {
+  expect(pathErrorCode(() => resolveSegmentwise(""))).toBe("ENOENT")
 })
