@@ -1,5 +1,6 @@
 import type { Plugin } from "@opencode/plugin"
 import type { SessionContext, SessionPrompt } from "@opencode/plugin/promise/session"
+import { isUserTopLevelSession } from "../internal-session.ts"
 import { carriesDirective, isUltraworkInput } from "./classify.ts"
 import { ULTRAWORK_DIRECTIVE, ULTRAWORK_REMINDER } from "./directive.ts"
 
@@ -70,12 +71,13 @@ export function storedUltraworkArming(message: StoredMessage) {
 /**
  * prompt 훅이다. 최상위 세션의 사용자 프롬프트에 키워드가 있으면 그 메시지의 메타데이터에 표시를 남긴다.
  * opencode는 이 메타데이터를 메시지와 함께 저장하고 context 훅의 메시지에 다시 보여 준다. 서브에이전트의
- * 프롬프트는 부모가 쓴 텍스트이다. 그래서 자식 세션(parentID가 있는 세션)에는 표시를 남기지 않는다.
+ * 프롬프트는 부모가 쓴 텍스트이다. 그래서 자식 세션(parentID가 있는 세션)에는 표시를 남기지 않는다. 플러그인의
+ * 내부 작업 세션(예: facts 추출, 대화를 payload로 받음)도 같다.
  */
 export function createUltraworkMarker(session: Session) {
   return async (event: SessionPrompt) => {
     if (!isUltraworkInput(event.prompt.text)) return
-    if ((await session.get({ sessionID: event.sessionID })).parentID !== undefined) return
+    if (!isUserTopLevelSession(await session.get({ sessionID: event.sessionID }))) return
     const mark: Mark = carriesDirective(event.prompt.text) ? "pasted" : "trigger"
     event.metadata = { ...event.metadata, [ULTRAWORK_MARK]: mark }
   }

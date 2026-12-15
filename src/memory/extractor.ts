@@ -2,17 +2,31 @@
 // `wiring.ts`·`wiring-runtime.ts`(settle 때 큐에 넣기, bind 때 reconcile)(oh-my-openagent ceec5ecc4b)를 opencode에 연결했다.
 // 바꾼 점:
 // - senpi는 record_fact·record_agreement만 허용한 프로세스 안 자식 에이전트를 한 턴 돌린다. opencode에서는 숨은 에이전트
-//   `memory-facts`(system prompt는 facts persona 원문)로 settle된 세션의 자식 세션을 만들어 한 턴 돌리고, 끝나면 그 세션을 지운다(오너 결정 D1).
+//   `memory-facts`(system prompt는 facts persona 원문)로 내부 작업 세션을 만들어 한 턴 돌리고, 끝나면 그 세션을 지운다(오너 결정 D1).
+//   그 세션은 settle된 세션의 자식(parentID)이 아니다. 자식이면 opencode가 끝날 때마다 부모 대화에 결과 메시지를 넣고 부모를 깨운다.
+//   그러면 추출마다 사용자 대화에 메시지와 모델 turn이 늘고, 그 turn의 settle이 다시 추출을 시작한다(QA E53 실측). 그래서 parentID 없는
+//   내부 작업 세션(`../internal-session.ts`)으로 만들고, 그 세션의 turn 끝 푸시 알림도 보내지 않는다(오너 결정). 푸시 훅은 세션을 읽어
+//   내부 작업 표시로 판단한다. 표시는 세션과 함께 DB에 있으므로 서버를 다시 시작해도 남는다. 이미 지운 세션은 읽지 못한다. 그때는
+//   알림을 그대로 둔다. opencode는 지운 세션의 turn 푸시를 보내지 않는다(`packages/core/src/push/watcher.ts`: 훅 전에 지웠으면
+//   세션을 읽는 단계에서, 훅이 도는 동안 지웠으면 삭제 이벤트의 clear 표시로 멈춘다). 추출 세션은 보통 훅이 돌 때 이미 지워져 있다
+//   (QA E54 실측). 훅의 표시 판단은 아직 지우지 않은 내부 작업 세션(예: 서버를 다시 시작한 뒤 남은 세션)의 turn에 쓰인다.
+//   단, opencode가 세션을 읽은 뒤 훅 전에 세션이 지워지면 clear 표시가 붙지 않고 훅도 세션을 읽지 못한다. 그 turn 푸시는 나갈 수 있다(받아들인 경합).
 //   두 도구는 Code Mode 밖의 플러그인 도구이고, 실행 중인 추출 세션에서만 보이고 실행된다. 도구 루프, 거부 문구, 한도는 senpi와 같다.
+// - 서버가 추출 도중 죽으면 `finally`의 `session.remove`가 실행되지 않아 내부 작업 세션이 남는다. 그래서 플러그인을 등록할 때 이
+//   디렉터리의 세션 중에서 내부 작업 표시가 있고 마지막 갱신 시각(`time.updated`)이 추출 기한(`FACTS_DEADLINE_MS`)보다 오래된 세션을
+//   지운다(오너 결정 R25-Q1, omo에는 없는 opencode 전용 처리). 같은 DB를 쓰는 다른 opencode 프로세스가 지금 추출하는 세션은 기한 안에
+//   끝나고 스스로 지워지므로 남긴다. 그래서 방금 죽은 서버의 남은 세션은 기한이 지난 뒤의 다음 부팅에 지워진다. 사용자 세션은 지우지
+//   않는다(QA E54 실측). 남은 추출 기록은 `reconcilePending`이 복구한다.
 // - settle은 opencode `experimental.idle` 훅이다(정상 종료 때만 실행됨). 대화는 omo처럼 transcript journal에서 읽는다. `register.ts`가
 //   journal을 reconcile한 뒤 `settled`·`compacting`을 부른다(omo `wiring-static.ts`의 settle 순서). 압축 직전에도 큐에 넣는다.
-// - senpi는 RPC task 자식에서 추출하지 않는다. 여기서는 부모가 있는 세션(서브에이전트 세션)에서 추출하지 않는다.
+// - senpi는 RPC task 자식에서 추출하지 않는다. 여기서는 부모가 있는 세션(서브에이전트 세션)과 내부 작업 세션에서 추출하지 않는다.
 // - 모델은 omo `facts-model.ts`(`./facts-model.ts`)의 규칙이다: `memory.agents.<id>.facts.model` 또는 `memory.facts.model`, 선언된
 //   `categories.quick` 후보(`model`, `models`, `fallback_models`를 memory 모델 사다리로 고름), 세션 모델 순서이다. `exclude_models`를
 //   빼고, 지금 쓸 수 있는 모델 목록에 있어야 한다. facts 켬기와 debounce도 `memory.agents.<id>.facts`가 덮어쓴다.
 import type { Plugin } from "@opencode/plugin"
 import type { SessionContext } from "@opencode/plugin/promise/session"
 import { Error as ToolError } from "@opencode/plugin/promise/tool"
+import { internalSessionMetadata, isInternalSession, isUserTopLevelSession } from "../internal-session.ts"
 import type { CategorySettings, MemorySettings } from "../options.ts"
 import { resolveFactsModel } from "./facts-model"
 import { resolveAgentFactsSettings } from "./reflection-settings"
@@ -25,6 +39,7 @@ import { factsPrompt } from "./facts/facts-oversized-budget"
 import { FACTS_RECORD_TOOL_NAME, factsRecordContract } from "./facts/facts-record-tool"
 import { factsAgreementContract } from "./facts/facts-agreement-tool"
 import { FactsExtractorRunner } from "./facts/facts-runner"
+import { FACTS_DEADLINE_MS } from "./facts/facts-run-storage"
 import type { FactsLaunchInput, FactsLaunchOutcome, FactsModelResolution } from "./facts/facts-runner-types"
 import type { FactsRecordTool } from "./facts/facts-record-tool"
 import { createMemoryFactsWiring, type MemoryFactsWiring } from "./facts/facts-wiring"
@@ -38,8 +53,9 @@ type Context = {
   readonly tool: Pick<Plugin.Context["tool"], "transform">
   readonly permission: Pick<Plugin.Context["permission"], "hook">
   readonly model: Pick<Plugin.Context["model"], "list">
-  readonly session: Pick<Plugin.Context["session"], "hook" | "context" | "get" | "create" | "prompt" | "wait" | "interrupt" | "remove">
+  readonly session: Pick<Plugin.Context["session"], "hook" | "context" | "get" | "list" | "create" | "prompt" | "wait" | "interrupt" | "remove">
   readonly location: { readonly directory: string }
+  readonly experimental: { readonly push: Pick<Plugin.Context["experimental"]["push"], "hook"> }
 }
 
 type Run = { readonly tools: readonly FactsRecordTool[]; terminated: boolean }
@@ -53,6 +69,7 @@ export async function registerFactsExtractor(
     readonly excludeModels: readonly string[]
     readonly warn: (error: unknown) => void
     readonly log: (message: string) => void
+    readonly now: () => number
     /** 테스트만 넘긴다. 기본값은 senpi의 facts 실행 기한이다. */
     readonly deadlineMs?: number
   },
@@ -67,10 +84,16 @@ export async function registerFactsExtractor(
   const extractors = new Map<string, { readonly wiring: MemoryFactsWiring; parent: string }>()
   const logger = { warn: (message: string, fields?: Readonly<Record<string, unknown>>) => deps.log(`${message}${fields === undefined ? "" : ` ${JSON.stringify(fields)}`}`) }
 
-  const launch = async (parentID: string, input: FactsLaunchInput): Promise<FactsLaunchOutcome> => {
+  const launch = async (input: FactsLaunchInput): Promise<FactsLaunchOutcome> => {
     const separator = input.model.indexOf("/")
     const model = { providerID: input.model.slice(0, separator), id: input.model.slice(separator + 1), ...(input.thinking === undefined ? {} : { variant: input.thinking }) }
-    const child = await ctx.session.create({ parentID, agent: FACTS_AGENT, model, title: "memory facts extraction" }).catch((error: unknown) => {
+    const child = await ctx.session.create({
+      agent: FACTS_AGENT,
+      model,
+      title: "memory facts extraction",
+      location: { directory: ctx.location.directory },
+      metadata: internalSessionMetadata(FACTS_AGENT),
+    }).catch((error: unknown) => {
       deps.warn(error)
       return undefined
     })
@@ -131,7 +154,7 @@ export async function registerFactsExtractor(
       identity,
       settings: () => ({ ...deps.settings, facts: resolveAgentFactsSettings(deps.settings, session.identity) }),
       resolveModel: () => resolveModel(state.parent, session.identity),
-      launch: (input) => launch(state.parent, input),
+      launch,
       logger,
       ...(deps.deadlineMs === undefined ? {} : { deadlineMs: deps.deadlineMs }),
     })
@@ -155,7 +178,7 @@ export async function registerFactsExtractor(
 
   const conversation = async (sessionID: string) => {
     if (runs.has(sessionID)) return undefined
-    if ((await ctx.session.get({ sessionID })).parentID !== undefined) return undefined
+    if (!isUserTopLevelSession(await ctx.session.get({ sessionID }))) return undefined
     const session = await deps.sessions.get(sessionID)
     if (session === undefined || !resolveAgentFactsSettings(deps.settings, session.identity).enabled) return undefined
     return extractor(session, sessionID)
@@ -196,6 +219,11 @@ export async function registerFactsExtractor(
       })
     }
   })
+  await ctx.experimental.push.hook("send", async (event) => {
+    if (event.type !== "turn") return
+    const session = await ctx.session.get({ sessionID: event.sessionID }).catch(() => undefined)
+    if (session !== undefined && isInternalSession(session)) event.skip = true
+  })
   // opencode는 사용자 전역 권한을 에이전트 규칙 뒤에 붙이므로, 추출 에이전트의 제한과 두 도구의 범위를 이 훅으로도 지킨다.
   await ctx.permission.hook("evaluate", (event) => {
     if (event.effect === "deny") return
@@ -212,6 +240,24 @@ export async function registerFactsExtractor(
     // 다른 도구는 추출 요청에서 뺀다. 뺀 도구는 opencode가 실행하지 않는다.
     if (extraction) event.system.splice(0, event.system.length, ...event.system.filter((part) => part.type === "text" && part.text === persona))
   })
+  // 앞의 서버가 추출 도중 죽어 남은 내부 작업 세션을 지운다. 목록을 모두 읽은 뒤에 지운다(지우면서 페이지를 넘기면 항목을 건너뛸 수 있다).
+  // 마지막 갱신이 추출 기한보다 오래된 세션만 지운다. 다른 opencode 프로세스가 같은 DB에서 지금 추출하는 세션은 남긴다.
+  // 이 프로세스가 지금 추출하는 세션도 남긴다.
+  const sweep = async () => {
+    const expiry = deps.now() - (deps.deadlineMs ?? FACTS_DEADLINE_MS)
+    const leftovers: string[] = []
+    let cursor: string | undefined
+    do {
+      const page = await ctx.session.list({ directory: ctx.location.directory, ...(cursor === undefined ? {} : { cursor }) })
+      for (const session of page.data) if (isInternalSession(session) && session.time.updated < expiry) leftovers.push(session.id)
+      cursor = page.cursor.next ?? undefined
+    } while (cursor !== undefined)
+    for (const sessionID of leftovers) {
+      if (runs.has(sessionID)) continue
+      await ctx.session.remove({ sessionID }).catch(deps.warn)
+    }
+  }
+  void track(sweep().catch(deps.warn))
   return {
     isExtraction: (sessionID: string) => runs.has(sessionID),
     /** journal을 reconcile한 뒤의 정상 settle이다(omo `facts.onSettled`). */

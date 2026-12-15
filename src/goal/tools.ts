@@ -1,4 +1,5 @@
 import type { Plugin } from "@opencode/plugin"
+import { isUserTopLevelSession } from "../internal-session.ts"
 import type { TodoReader } from "../todo/reader.ts"
 import { openTodoCompletionError, openTodoTaskContents } from "./gate.ts"
 import type { GoalStore } from "./store.ts"
@@ -59,7 +60,7 @@ export function registerGoalTools(tool: Plugin.Context["tool"], { store, reader,
       async execute(input, { sessionID }) {
         // OpenCode validates the JSON Schema before execute; its Promise binding types the input as unknown.
         const { objective } = input as { readonly objective: string }
-        if ((await session.get({ sessionID })).parentID !== undefined)
+        if (!isUserTopLevelSession(await session.get({ sessionID })))
           throw new Error("goals can only be created in a top-level session")
         const current = await store.get(sessionID)
         if (current !== undefined && current.status !== "complete") {

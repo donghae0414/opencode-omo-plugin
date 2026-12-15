@@ -1,4 +1,4 @@
-// senpi senpi-task `category/openai-categories.ts`(oh-my-openagent ceec5ecc4b)를 이식했다.
+// senpi senpi-task `category/openai-categories.ts`(oh-my-openagent ceec5ecc4b)를 이식했다. omo 원본 2253abb938의 Astra gate 목록(#16625)을 반영했다.
 // 바꾼 점:
 // - 가져오는 모듈을 로컬 경로로 바꾼다.
 // - 주석을 한국어로 쓴다.
@@ -142,7 +142,7 @@ const UNSPECIFIED_HIGH_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>Use only when
 
 const DEEP_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>Route here when the goal is one autonomous change whose mechanism must be understood before it is edited; when unsure, choose unspecified-low instead. Reasoning as the deliverable is ultrabrain.</Selection_Gate>`
 
-const GPT_ASTRA_GATE_MODELS = [LATEST_MODEL_BY_FAMILY.gptAstra] as const
+const GPT_ASTRA_GATE_MODELS = [LATEST_MODEL_BY_FAMILY.gptAstra, "gpt-6.2-astra"] as const
 
 export const OPENAI_CATEGORIES = [
   {

@@ -1,4 +1,5 @@
 import type { Plugin, Rpc } from "@opencode/plugin"
+import type { PushSend } from "@opencode/plugin/promise/push"
 import type { ToolHooks } from "@opencode/plugin/promise/tool"
 import type { Plugin as TuiPlugin } from "@opencode/plugin/tui"
 import { createStore, produce } from "solid-js/store"
@@ -43,7 +44,7 @@ export type PermissionEvaluation = Parameters<Parameters<ServerContext["permissi
 
 export type FakeServerContext = {
   readonly tool: ServerContext["tool"]
-  readonly session: Pick<ServerContext["session"], "hook" | "get" | "context" | "synthetic" | "prompt" | "update" | "interrupt" | "wait" | "create" | "remove">
+  readonly session: Pick<ServerContext["session"], "hook" | "get" | "list" | "context" | "synthetic" | "prompt" | "update" | "interrupt" | "wait" | "create" | "remove">
   readonly model: Pick<ServerContext["model"], "list">
   readonly storage: ServerContext["storage"]
   readonly event: ServerContext["event"]
@@ -54,6 +55,7 @@ export type FakeServerContext = {
   readonly skill: Pick<ServerContext["skill"], "transform">
   readonly permission: Pick<ServerContext["permission"], "assert" | "hook">
   readonly location: { readonly directory: string }
+  readonly experimental: { readonly push: Pick<ServerContext["experimental"]["push"], "hook"> }
 }
 
 /** Operations a test may make fail. */
@@ -100,6 +102,8 @@ export interface FakeServerHarness {
   /** Runs every callback registered for the hook; the input object is shared so tests can read mutations. */
   fire<Name extends SessionHookName>(name: Name, input: SessionHookInput<Name>): Promise<void>
   fireTool<Name extends keyof ToolHooks>(name: Name, input: ToolHooks[Name]): Promise<void>
+  /** Runs every `experimental.push` `send` hook on `event`, as opencode does before it sends a phone notification. */
+  firePush(event: PushSend): Promise<PushSend>
   /** Runs every `permission.evaluate` hook on a copy of `event`, as opencode does after its own rules, and returns it. */
   evaluate(event: PermissionEvaluation): Promise<PermissionEvaluation>
   /** Storage content, for assertions. */
@@ -217,6 +221,7 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
   const commands: CommandDefinition[] = []
   const hooks = new Map<string, Array<(input: never) => Promise<void> | void>>()
   const toolHooks = new Map<keyof ToolHooks, Array<(input: never) => Promise<void> | void>>()
+  const pushHooks: Array<(input: PushSend) => Promise<void> | void> = []
   const rpcDefinitions: Rpc.PortableDefinition[] = []
   const rpcEmits: RecordedRpcEmit[] = []
   const rpcHandlers = new Map<string, RpcHandler>()
@@ -356,6 +361,23 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
           }
           return session
         }),
+      // opencode `Session.list`의 페이지 동작이다(`packages/core/src/session.ts:440-460`, `packages/core/src/session/store.ts:160-200`).
+      // `time.updated` 내림차순(같으면 id 내림차순)으로 `limit`(기본 50)개씩 돌려준다. 항목이 있는 페이지에는 `cursor.next`가 있고,
+      // 빈 페이지에는 없다. 다음 페이지는 마지막 항목(anchor)보다 뒤의 항목이다. 실제 서버에서 55개 세션으로 본 모양이다(QA E54):
+      // 50개 + `next`, 5개 + `next`, 0개 + `next` 없음(빈 페이지에도 `previous`·`next` 키는 있고 값이 없다). `time.updated`는
+      // ms 숫자이다. 실제 cursor는 불투명 문자열이다. 여기서는 anchor의 JSON이다.
+      // 디렉터리 필터는 보지 않는다(이 fake의 세션에는 위치가 없다).
+      list: async (input?: { readonly cursor?: string; readonly limit?: number }) => {
+        const updated = (session: SessionInfo) => (session.time as { readonly updated?: number } | undefined)?.updated ?? 0
+        const anchorOf = (session: SessionInfo) => JSON.stringify({ time: updated(session), id: session.id })
+        const anchor = input?.cursor === undefined ? undefined : JSON.parse(input.cursor) as { readonly time: number; readonly id: string }
+        const data = [...sessions.values()]
+          .sort((a, b) => updated(b) - updated(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+          .filter((session) => anchor === undefined || updated(session) < anchor.time || (updated(session) === anchor.time && session.id < anchor.id))
+          .slice(0, input?.limit ?? 50)
+        const last = data.at(-1)
+        return { data, cursor: { previous: last === undefined ? undefined : anchorOf(data[0]!), next: last === undefined ? undefined : anchorOf(last) } } as never
+      },
       context: (input: SessionContextInput) =>
         guard("session.context", () => messages.get(input.sessionID) ?? []),
       synthetic: (input: SessionSyntheticInput) =>
@@ -384,7 +406,14 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
       create: async (input?: SessionCreateInput) => {
         creates.push(input ?? {})
         const id = `ses_child${creates.length}`
-        const session = { id, ...(input?.parentID ? { parentID: input.parentID } : {}), ...(input?.agent ? { agent: input.agent } : {}) } as unknown as SessionInfo
+        const session = {
+          id,
+          ...(input?.parentID ? { parentID: input.parentID } : {}),
+          ...(input?.agent ? { agent: input.agent } : {}),
+          ...(input?.metadata ? { metadata: input.metadata } : {}),
+          // opencode는 만든 시각을 두 시각에 넣는다. 목록의 순서와 sweep의 기한 판단이 이 값을 읽는다.
+          time: { created: clock.now(), updated: clock.now() },
+        } as unknown as SessionInfo
         sessions.set(id, session)
         return session as never
       },
@@ -451,6 +480,14 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
       },
     },
     location: { directory: options.directory ?? "/test" },
+    experimental: {
+      push: {
+        hook: async (_name, callback) => {
+          pushHooks.push(callback as (input: PushSend) => Promise<void> | void)
+          return registration
+        },
+      },
+    },
   }
 
   return {
@@ -478,6 +515,10 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
     },
     async fireTool(name, input) {
       for (const callback of toolHooks.get(name) ?? []) await callback(input as never)
+    },
+    async firePush(event) {
+      for (const callback of pushHooks) await callback(event)
+      return event
     },
     async evaluate(event) {
       const input = { ...event }

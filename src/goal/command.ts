@@ -1,4 +1,5 @@
 import type { Plugin } from "@opencode/plugin"
+import { isUserTopLevelSession } from "../internal-session.ts"
 import { continuationPrompt } from "./prompt.ts"
 import type { GoalStore } from "./store.ts"
 import type { Goal } from "./types.ts"
@@ -18,7 +19,7 @@ export function registerGoalCommand(command: Pick<Plugin.Context["command"], "tr
   // Setting or resuming a goal starts work, which a child session or a pending undo must not do.
   const assertStartable = async (sessionID: SessionID) => {
     const info = await session.get({ sessionID })
-    if (info.parentID !== undefined) throw new Error("goals can only be set in a top-level session")
+    if (!isUserTopLevelSession(info)) throw new Error("goals can only be set in a top-level session")
     if (info.revert) throw new Error("Finish or clear the pending revert before setting or resuming a goal.")
     return info.model?.id
   }

@@ -26,6 +26,14 @@ export const toolProbeRpc = Rpc.define({
       input: { type: "object" },
       output: { type: "object", required: ["sessionIDs"], properties: { sessionIDs: { type: "array", items: { type: "string" } } } },
     },
+    pushes: {
+      input: { type: "object" },
+      output: { type: "object", required: ["pushes"], properties: { pushes: { type: "array", items: { type: "object" } } } },
+    },
+    list: {
+      input: { type: "object", properties: { cursor: { type: "string" } } },
+      output: { type: "object", required: ["page"], properties: { page: { type: "object" } } },
+    },
   },
   events: {},
 } as const)
@@ -94,7 +102,24 @@ export default Plugin.define({
           : { error: event.error.message }),
       })
     })
+    // 푸시 `send` 훅 입력을 남긴다. opencode는 훅을 등록한 순서로 부른다(`packages/core/src/plugin/hooks.ts`). 이 프로브는 설정이 짧아
+    // 검사 대상보다 먼저 등록될 수 있다. 그래서 훅 때의 `skip`, 나중에 같은 이벤트 객체에서 읽은 `skip`, 훅 때 그 세션을 읽은 결과를 함께 남긴다.
+    const pushes: Array<{ readonly event: { readonly type: string; readonly sessionID: string; readonly skip: boolean }; readonly skip: boolean; readonly at: number; readonly session: Promise<{ readonly exists: boolean; readonly internal: boolean }> }> = []
+    await ctx.experimental.push.hook("send", (event) => {
+      const session = ctx.session.get({ sessionID: event.sessionID }).then(
+        (info) => ({ exists: true, internal: info.metadata?.["opencode-omo-plugin.internal"] !== undefined }),
+        () => ({ exists: false, internal: false }),
+      )
+      pushes.push({ event, skip: event.skip, at: Date.now(), session })
+    })
     await ctx.rpc.register(toolProbeRpc, {
+      async pushes() {
+        return {
+          pushes: await Promise.all(pushes.map(async (push) => ({
+            type: push.event.type, sessionID: push.event.sessionID, skip: push.skip, finalSkip: push.event.skip, at: push.at, session: await push.session,
+          }))),
+        }
+      },
       async tools() {
         return { names: (await ctx.tool.list()).map((tool) => tool.id) }
       },
@@ -109,6 +134,21 @@ export default Plugin.define({
       async contexts(input) {
         const { sessionID } = input as { readonly sessionID: string }
         return { requests: requests.get(sessionID) ?? [] }
+      },
+      // 플러그인이 보는 `session.list`의 한 페이지 모양이다(이 디렉터리, 기본 limit). 세션마다 id와 `time.updated`의 형식과 값을,
+      // cursor마다 키와 값을 돌려준다. RPC 출력에는 undefined를 넣을 수 없으므로 없는 값은 null이다.
+      async list(input) {
+        const { cursor } = input as { readonly cursor?: string }
+        const page = await ctx.session.list({ directory: ctx.location.directory, ...(cursor === undefined ? {} : { cursor }) })
+        const updated = (session: (typeof page.data)[number]) => (session.time as { readonly updated: unknown }).updated
+        return {
+          page: {
+            sessions: page.data.map((session) => ({ id: session.id, updatedType: typeof updated(session), updated: updated(session) as number })),
+            cursorKeys: Object.keys(page.cursor),
+            next: page.cursor.next ?? null,
+            previous: page.cursor.previous ?? null,
+          },
+        }
       },
       // 플러그인이 만들고 지운 세션(예: memory facts 추출)도 찾을 수 있도록 요청을 본 세션 id를 모두 돌려준다.
       async sessions() {

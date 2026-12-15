@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { internalSessionMetadata } from "../../src/internal-session"
 import { buildIdentityPaths, type MemoryIdentityPaths } from "../../src/memory/core/identity/layout"
 import {
   TRANSIENT_DIRNAME,
@@ -107,8 +108,10 @@ describe("transient memory identity runs", () => {
     expect(isDurableIdentityRoot(runtimeOnly.root)).toBe(false)
   })
 
-  test("only a session with a parent session is one-shot", () => {
+  test("only a session with a parent session or an internal work session is one-shot", () => {
     expect(isOneShotSession({ parentID: "ses_parent" })).toBe(true)
+    expect(isOneShotSession({ metadata: internalSessionMetadata("memory-facts") })).toBe(true)
+    expect(isOneShotSession({ metadata: { other: "value" } })).toBe(false)
     expect(isOneShotSession({ parentID: undefined })).toBe(false)
     expect(isOneShotSession({})).toBe(false)
   })
