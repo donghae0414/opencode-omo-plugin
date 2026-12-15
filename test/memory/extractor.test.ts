@@ -9,6 +9,7 @@ import { agreementItemsOf } from "../../src/memory/core/agreements/ledger-file"
 import { FactsQueue } from "../../src/memory/core/facts/queue"
 import { FACTS_AGENT } from "../../src/memory/extractor.ts"
 import { internalSessionMetadata } from "../../src/internal-session.ts"
+import { FACTS_DEADLINE_MS } from "../../src/memory/facts/facts-run-storage"
 import { registerMemory } from "../../src/memory/register.ts"
 import { resolveAutoIdentity } from "../../src/memory/core/identity/resolve.ts"
 
@@ -165,31 +166,68 @@ describe("facts extractor", () => {
     expect((await turn("ses_before_restart")).skip).toBe(true)
     expect((await turn("s1")).skip).toBe(false)
     // 읽지 못하는(지운) 세션은 그대로 둔다. opencode가 지운 세션의 turn 푸시는 보내지 않는다(QA E54 실측).
+    // 단, opencode가 세션을 읽은 뒤 훅 전에 세션이 지워지면 그 turn 푸시는 나갈 수 있다(받아들인 경합).
     expect((await turn("ses_removed")).skip).toBe(false)
   })
 
-  it("removes internal sessions left by a killed server when it registers, and keeps user and child sessions", async () => {
-    // given: 추출 도중 죽은 서버가 남긴 내부 작업 세션 둘(하나는 지우기가 실패한다), 사용자 세션, 자식 세션
-    const host = createFakeServerContext({ directory: work })
-    for (const id of ["ses_left1", "ses_left2"]) host.setSession(id, { id, metadata: internalSessionMetadata(FACTS_AGENT) } as unknown as SessionInfo)
-    host.setSession("s_user", { id: "s_user" } as unknown as SessionInfo)
-    host.setSession("s_child", { id: "s_child", parentID: "s_user" } as unknown as SessionInfo)
-    const remove = host.context.session.remove
+  it("removes internal sessions past the extraction deadline on every page when it registers, and keeps the rest", async () => {
+    // given: 플러그인 시각 NOW. 세션은 목록에서 `time.updated` 내림차순으로 50개씩 나뉜다.
+    // 기한이 지난 내부 작업 세션 둘(뒤 페이지, 하나는 지우기가 실패한다), 기한 안의 내부 작업 세션(같은 DB를 쓰는 다른 프로세스의
+    // 실행 중인 추출), 사용자 세션 55개, 자식 세션, 추출할 사용자 세션 s1
+    const NOW = 1797320000000
+    const expired = NOW - FACTS_DEADLINE_MS - 1
+    // 이 프로세스의 추출 세션은 서버 시각 `expired`에 만들어진다. 목록의 시각만으로는 기한 밖이지만 실행 중이다.
+    const host = createFakeServerContext({ directory: work, startTime: expired })
+    const at = (updated: number) => ({ time: { created: updated, updated } })
+    const marked = (id: string, updated: number) => host.setSession(id, { id, metadata: internalSessionMetadata(FACTS_AGENT), ...at(updated) } as unknown as SessionInfo)
+    marked("ses_left1", expired - 1_000)
+    marked("ses_left2", expired - 2_000)
+    marked("ses_fresh", NOW - FACTS_DEADLINE_MS)
+    for (let i = 0; i < 55; i++) host.setSession(`s_user${i}`, { id: `s_user${i}`, ...at(NOW - i * 1_000) } as unknown as SessionInfo)
+    host.setSession("s_child", { id: "s_child", parentID: "s_user0", ...at(NOW) } as unknown as SessionInfo)
+    host.setSession("s1", { id: "s1", model: { providerID: "openai", id: "gpt-6-luna" }, ...at(NOW) } as unknown as SessionInfo)
+    host.setMessages("s1", conversation as never)
+    host.setModels([luna] as never)
+    // sweep이 첫 페이지를 읽는 동안 s1의 추출이 시작된다. 그 추출은 sweep이 마지막 세션을 지울 때까지 실행 중이다.
+    const { list, remove, create } = host.context.session
+    const listing = Promise.withResolvers<void>()
+    const created = Promise.withResolvers<string>()
+    const release = Promise.withResolvers<void>()
+    let pages = 0
     Object.assign(host.context.session, {
+      list: async (input: Parameters<typeof list>[0]) => {
+        if (pages++ === 0) await listing.promise
+        return list(input)
+      },
+      create: async (input: Parameters<typeof create>[0]) => {
+        const session = await create(input)
+        created.resolve(session.id)
+        return session
+      },
       remove: async (input: Parameters<typeof remove>[0]) => {
         await remove(input)
+        if (input.sessionID === "ses_left2") release.resolve()
         if (input.sessionID === "ses_left1") throw new Error("remove failed")
       },
     })
-    const memory = readSettings({ memory: {} }, (problem) => { throw new Error(problem) }).memory
+    host.setWait(async ({ sessionID }) => {
+      await release.promise
+      host.setSession(sessionID, { id: sessionID, metadata: internalSessionMetadata(FACTS_AGENT), outcome: "succeeded" } as unknown as SessionInfo)
+    })
+    const memory = readSettings({ memory: { facts: { debounce_settles: 1 } } }, (problem) => { throw new Error(problem) }).memory
     const warnings: unknown[] = []
 
     // when
-    const registered = await registerMemory(host.context, memory, { warn: (error) => void warnings.push(error), log: () => {}, notify: async () => {}, memoryRoot: join(root, "memory") })
+    const registered = await registerMemory(host.context, memory, { warn: (error) => void warnings.push(error), log: () => {}, notify: async () => {}, memoryRoot: join(root, "memory"), now: () => NOW })
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    const running = await created.promise
+    listing.resolve()
     await registered.facts!.settled()
 
-    // then: 실패는 warn으로만 남기고 다음 세션을 계속 지운다
-    expect(host.removes).toEqual([{ sessionID: "ses_left1" }, { sessionID: "ses_left2" }])
+    // then: 목록을 끝(빈 페이지)까지 읽고, 기한이 지난 두 세션만 지운다. 실패는 warn으로만 남기고 다음 세션을 계속 지운다.
+    // 실행 중인 추출 세션은 추출이 끝난 뒤 추출기 자신이 한 번 지운다.
+    expect(pages).toBe(3)
+    expect(host.removes).toEqual([{ sessionID: "ses_left1" }, { sessionID: "ses_left2" }, { sessionID: running }])
     expect(warnings.map((error) => (error as Error).message)).toEqual(["remove failed"])
   })
 

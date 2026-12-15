@@ -361,8 +361,23 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
           }
           return session
         }),
-      // opencode `session.list`의 응답 모양(`SessionsResponse`)이다. 저장된 세션을 한 페이지로 모두 돌려준다.
-      list: async () => ({ data: [...sessions.values()], cursor: {} }) as never,
+      // opencode `Session.list`의 페이지 동작이다(`packages/core/src/session.ts:440-460`, `packages/core/src/session/store.ts:160-200`).
+      // `time.updated` 내림차순(같으면 id 내림차순)으로 `limit`(기본 50)개씩 돌려준다. 항목이 있는 페이지에는 `cursor.next`가 있고,
+      // 빈 페이지에는 없다. 다음 페이지는 마지막 항목(anchor)보다 뒤의 항목이다. 실제 서버에서 55개 세션으로 본 모양이다(QA E54):
+      // 50개 + `next`, 5개 + `next`, 0개 + `next` 없음(빈 페이지에도 `previous`·`next` 키는 있고 값이 없다). `time.updated`는
+      // ms 숫자이다. 실제 cursor는 불투명 문자열이다. 여기서는 anchor의 JSON이다.
+      // 디렉터리 필터는 보지 않는다(이 fake의 세션에는 위치가 없다).
+      list: async (input?: { readonly cursor?: string; readonly limit?: number }) => {
+        const updated = (session: SessionInfo) => (session.time as { readonly updated?: number } | undefined)?.updated ?? 0
+        const anchorOf = (session: SessionInfo) => JSON.stringify({ time: updated(session), id: session.id })
+        const anchor = input?.cursor === undefined ? undefined : JSON.parse(input.cursor) as { readonly time: number; readonly id: string }
+        const data = [...sessions.values()]
+          .sort((a, b) => updated(b) - updated(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+          .filter((session) => anchor === undefined || updated(session) < anchor.time || (updated(session) === anchor.time && session.id < anchor.id))
+          .slice(0, input?.limit ?? 50)
+        const last = data.at(-1)
+        return { data, cursor: { previous: last === undefined ? undefined : anchorOf(data[0]!), next: last === undefined ? undefined : anchorOf(last) } } as never
+      },
       context: (input: SessionContextInput) =>
         guard("session.context", () => messages.get(input.sessionID) ?? []),
       synthetic: (input: SessionSyntheticInput) =>
@@ -396,6 +411,8 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
           ...(input?.parentID ? { parentID: input.parentID } : {}),
           ...(input?.agent ? { agent: input.agent } : {}),
           ...(input?.metadata ? { metadata: input.metadata } : {}),
+          // opencode는 만든 시각을 두 시각에 넣는다. 목록의 순서와 sweep의 기한 판단이 이 값을 읽는다.
+          time: { created: clock.now(), updated: clock.now() },
         } as unknown as SessionInfo
         sessions.set(id, session)
         return session as never

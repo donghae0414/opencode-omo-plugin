@@ -131,7 +131,7 @@ export async function registerMemory(
     warn: options.warn,
   })
   const notice = createMemoryNotice({ sessions, settings, projection, nudge, log: options.log, warn: options.warn, notify: options.notify })
-  const facts = await registerFactsExtractor(ctx, { sessions, settings, categories: options.categories ?? {}, excludeModels: options.excludeModels ?? [], warn: options.warn, log: options.log,
+  const facts = await registerFactsExtractor(ctx, { sessions, settings, categories: options.categories ?? {}, excludeModels: options.excludeModels ?? [], warn: options.warn, log: options.log, now,
     ...(options.factsDeadlineMs === undefined ? {} : { deadlineMs: options.factsDeadlineMs }),
   })
   // senpi의 facts 자식은 persona만 받는 bare 실행이다. 그래서 memory의 다른 훅은 추출 세션에서 실행하지 않는다.

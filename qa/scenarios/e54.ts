@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite"
 import { spawnSync } from "node:child_process"
 import { createDecipheriv, createECDH, hkdfSync, randomUUID } from "node:crypto"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
@@ -18,7 +19,13 @@ import { until } from "./e36.ts"
 //    추출 세션처럼 이 프로세스가 만든 적이 없는 세션이다. 그래서 표시를 단 세션을 API로 직접 만들어 turn 하나를 돌린다.
 // 2. 실행 중에 지운 세션의 turn 푸시는 opencode가 보내지 않는다(`packages/core/src/push/watcher.ts`의 `finished`가 세션을 읽는다).
 // 3. 사용자 최상위 세션에서 /goal이 동작하고 그 turn의 푸시가 온다. 이 푸시가 1·2의 "오지 않음"을 확인하는 기준점이다.
-// 4. 추출 세션이 있는 동안 서버를 SIGKILL로 죽이고 다시 켜면, 플러그인이 등록될 때 그 세션을 지운다. 사용자 세션은 남는다.
+// 4. 세션을 50개 넘게 만들고, 플러그인이 보는 `session.list`의 페이지 모양을 남긴다(fake `session.list`의 근거).
+//    추출 세션이 있는 동안 서버를 SIGKILL로 죽이고 다시 켠다. 부팅 sweep은 마지막 갱신이 추출 기한(15분)보다 오래된 표시 세션만
+//    지운다. QA가 15분을 기다릴 수는 없다. 그래서 플러그인을 로드하기 전에 서버 DB(`OPENCODE_DB`)의 `session_v2.time_updated`를
+//    고쳐 세션을 기한 밖으로 만든다. opencode는 목록을 읽을 때마다 이 열을 DB에서 읽는다(`packages/core/src/session/store.ts`의 `list`).
+//    표시를 단 세션(1b)만 기한 밖으로 만들면, 그 세션(목록의 뒤 페이지)은 지워지고 방금 죽은 서버의 추출 세션(기한 안,
+//    다른 프로세스가 지금 추출하는 세션과 같은 경우)은 남는다. 사용자 세션은 남는다.
+// 5. 남은 추출 세션을 기한 밖으로 만들고 서버를 다시 켜면 그 세션을 지운다.
 
 // 추출기가 바로 돌도록 settle 한 번마다 실행한다(E53과 같은 설정).
 export const E54_OPTIONS = { memory: { facts: { debounce_settles: 1 } } }
@@ -33,6 +40,10 @@ const INTERNAL_KEY = "opencode-omo-plugin.internal"
 // 추출 세션의 표시 값이다(`src/memory/extractor.ts`의 `FACTS_AGENT`).
 const FACTS_PURPOSE = "memory-facts"
 const EXTRACTION_DEADLINE_MS = 150_000
+// 부팅 sweep의 기한이다(`src/memory/facts/facts-run-storage.ts`의 `FACTS_DEADLINE_MS`).
+const FACTS_DEADLINE_MS = 15 * 60_000
+// opencode `Session.list`의 기본 limit(50)을 넘겨 목록이 여러 페이지가 되게 하는 사용자 세션 수이다.
+const EXTRA_SESSIONS = 55
 
 type ProbedPush = { type: string; sessionID: string; skip: boolean; finalSkip: boolean; session: { exists: boolean; internal: boolean } }
 type Push = { readonly type: string; readonly sessionID: string; readonly id: string; readonly body: string; readonly at: number }
@@ -91,9 +102,49 @@ async function api(host: QaHost, path: string, init: RequestInit = {}) {
   return text === "" ? undefined : JSON.parse(text) as unknown
 }
 
+// 목록은 50개씩 나뉜다. `cursor.next`가 없을 때까지 모두 읽는다.
 async function sessions(host: QaHost) {
-  const listed = await host.client.session.list({ directory: host.env.work }, host.options)
-  return listed.data.map((session) => ({ id: session.id, title: session.title, internal: (session.metadata as Record<string, unknown> | undefined)?.[INTERNAL_KEY] ?? null }))
+  const all: Array<{ id: string; title: string | undefined; internal: unknown }> = []
+  let cursor: string | undefined
+  do {
+    const listed = await host.client.session.list({ directory: host.env.work, ...(cursor === undefined ? {} : { cursor }) }, host.options)
+    all.push(...listed.data.map((session) => ({ id: session.id, title: session.title, internal: (session.metadata as Record<string, unknown> | undefined)?.[INTERNAL_KEY] ?? null })))
+    cursor = listed.cursor.next ?? undefined
+  } while (cursor !== undefined)
+  return all
+}
+
+type ProbedPage = { sessions: Array<{ id: string; updatedType: string; updated: number }>; cursorKeys: string[]; next: string | null; previous: string | null }
+
+// 플러그인이 `ctx.session.list`로 보는 페이지를 빈 페이지까지 모두 읽고 모양을 줄여 남긴다.
+async function pluginPages(host: QaHost) {
+  const pages: Array<{ count: number; cursorKeys: string[]; next: boolean; previous: boolean; updatedTypes: string[]; descending: boolean }> = []
+  let cursor: string | undefined
+  for (;;) {
+    const result = await host.client.rpc.call({ rpcID: "qa-tool-probe", method: "list", location: { directory: host.env.work }, input: cursor === undefined ? {} : { cursor } }, host.options)
+    check(isRecord(result.output) && isRecord(result.output.page), "invalid probed list page")
+    const page = result.output.page as ProbedPage
+    pages.push({
+      count: page.sessions.length, cursorKeys: page.cursorKeys, next: page.next !== null, previous: page.previous !== null,
+      updatedTypes: [...new Set(page.sessions.map((session) => session.updatedType))],
+      descending: page.sessions.every((session, index) => index === 0 || page.sessions[index - 1]!.updated >= session.updated),
+    })
+    if (page.next === null || pages.length > 10) return pages
+    cursor = page.next
+  }
+}
+
+// 세션의 마지막 갱신 시각을 부팅 sweep 기한보다 일분 전으로 바꾼다. 서버가 같은 DB를 쓰는 동안 쓰므로 busy_timeout을 둔다.
+function age(host: QaHost, ids: readonly string[]) {
+  const db = new Database(String(host.env.env.OPENCODE_DB))
+  try {
+    db.exec("PRAGMA busy_timeout = 5000")
+    const updated = Date.now() - FACTS_DEADLINE_MS - 60_000
+    for (const id of ids) db.query("UPDATE session_v2 SET time_updated = ? WHERE id = ?").run(updated, id)
+    return ids.map((id) => db.query("SELECT id, time_updated AS updated FROM session_v2 WHERE id = ?").get(id) as { id: string; updated: number } | null)
+  } finally {
+    db.close()
+  }
 }
 
 async function probePushes(host: QaHost) {
@@ -183,7 +234,15 @@ export async function e54(host: QaHost) {
     check(!relayed.some((push) => push.sessionID === gone.sessionID), "the removed session's turn push reached the phone")
     check(snapshot.goal?.status === "complete" && snapshot.goal.objective === GOAL, `the user session's goal ended ${String(snapshot.goal?.status)}`)
 
-    // 실행 4: 추출 세션이 생기면 바로 서버를 SIGKILL로 죽이고 다시 켠다
+    // 실행 4: 세션을 50개 넘게 만들고 플러그인이 보는 페이지 모양을 남긴다
+    for (let i = 0; i < EXTRA_SESSIONS; i++) await host.createSession()
+    host.observations.pluginPages = await pluginPages(host)
+    const probedPages = host.observations.pluginPages as Awaited<ReturnType<typeof pluginPages>>
+    check(probedPages.length >= 3 && probedPages[0]!.count === 50 && probedPages.slice(0, -1).every((page) => page.count > 0 && page.next),
+      "the plugin's session.list did not page by 50 with a next cursor on each non-empty page")
+    check(probedPages.at(-1)!.count === 0 && !probedPages.at(-1)!.next, "the plugin's session.list did not end with an empty page without a next cursor")
+
+    // 추출 세션이 생기면 바로 서버를 SIGKILL로 죽이고 다시 켠다
     await host.client.session.prompt({ sessionID: talk.sessionID, text: SECOND_TURN }, host.options)
     const listed = await poll(async () => {
       const now = await sessions(host)
@@ -195,10 +254,13 @@ export async function e54(host: QaHost) {
     const { stoppedAt } = await host.restart({ graceful: false })
     host.observations.kill = { pid: killedPid, stoppedAt, leftoverID }
     host.observations.sessionsAfterRestartBeforePlugin = await sessions(host)
+    // 표시를 단 세션만 기한 밖으로 만든다. 남은 추출 세션은 방금 갱신되었으므로 기한 안이다.
+    host.observations.agedMarked = age(host, [marked.sessionID])
     await host.plugin()
+    // sweep은 목록을 모두 읽은 뒤에 지운다. 그래서 표시 세션이 없어진 뒤의 목록이 sweep의 결과이다.
     const swept = await until(async () => {
       const listed = await sessions(host)
-      return listed.some((session) => session.internal !== null) ? undefined : listed
+      return listed.some((session) => session.id === marked.sessionID) ? undefined : listed
     }, 30_000, host.options.signal)
     host.observations.sessionsAfterSweep = swept ?? await sessions(host)
 
@@ -207,9 +269,24 @@ export async function e54(host: QaHost) {
     const afterRestart = host.observations.sessionsAfterRestartBeforePlugin as Array<{ id: string; internal: unknown }>
     check(leftoverID !== undefined && before.some((session) => session.id === leftoverID && session.internal !== null), "no extraction session was listed before the kill")
     check(afterRestart.some((session) => session.id === leftoverID), "the extraction session did not survive the kill")
-    check(swept !== undefined && !swept.some((session) => session.id === leftoverID), "the leftover extraction session was not removed at plugin registration")
-    check(!swept.some((session) => session.id === marked.sessionID), "the marked internal session was not removed at plugin registration")
-    check(swept.some((session) => session.id === talk.sessionID), "the user session was removed")
+    check(afterRestart.findIndex((session) => session.id === marked.sessionID) >= 50, "the aged marked session was not on a later page")
+    check(swept !== undefined, "the marked internal session past the deadline was not removed at plugin registration")
+    check(swept.some((session) => session.id === leftoverID), "the extraction session within the deadline was removed at plugin registration")
+    check(afterRestart.every((session) => session.id === marked.sessionID || swept.some((left) => left.id === session.id)), "a session other than the aged marked session was removed")
+
+    // 실행 5: 남은 추출 세션을 기한 밖으로 만들고 서버를 다시 켠다
+    await host.restart()
+    host.observations.agedLeftover = age(host, [leftoverID])
+    await host.plugin()
+    const sweptAgain = await until(async () => {
+      const listed = await sessions(host)
+      return listed.some((session) => session.id === leftoverID) ? undefined : listed
+    }, 30_000, host.options.signal)
+    host.observations.sessionsAfterSecondSweep = sweptAgain ?? await sessions(host)
+
+    // 확인 5
+    check(sweptAgain !== undefined, "the leftover extraction session past the deadline was not removed at plugin registration")
+    check(swept.every((session) => session.id === leftoverID || sweptAgain.some((left) => left.id === session.id)), "the second sweep removed a session other than the aged extraction session")
   } finally {
     phone.stop()
   }

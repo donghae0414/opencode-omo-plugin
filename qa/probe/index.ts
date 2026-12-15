@@ -30,6 +30,10 @@ export const toolProbeRpc = Rpc.define({
       input: { type: "object" },
       output: { type: "object", required: ["pushes"], properties: { pushes: { type: "array", items: { type: "object" } } } },
     },
+    list: {
+      input: { type: "object", properties: { cursor: { type: "string" } } },
+      output: { type: "object", required: ["page"], properties: { page: { type: "object" } } },
+    },
   },
   events: {},
 } as const)
@@ -130,6 +134,21 @@ export default Plugin.define({
       async contexts(input) {
         const { sessionID } = input as { readonly sessionID: string }
         return { requests: requests.get(sessionID) ?? [] }
+      },
+      // 플러그인이 보는 `session.list`의 한 페이지 모양이다(이 디렉터리, 기본 limit). 세션마다 id와 `time.updated`의 형식과 값을,
+      // cursor마다 키와 값을 돌려준다. RPC 출력에는 undefined를 넣을 수 없으므로 없는 값은 null이다.
+      async list(input) {
+        const { cursor } = input as { readonly cursor?: string }
+        const page = await ctx.session.list({ directory: ctx.location.directory, ...(cursor === undefined ? {} : { cursor }) })
+        const updated = (session: (typeof page.data)[number]) => (session.time as { readonly updated: unknown }).updated
+        return {
+          page: {
+            sessions: page.data.map((session) => ({ id: session.id, updatedType: typeof updated(session), updated: updated(session) as number })),
+            cursorKeys: Object.keys(page.cursor),
+            next: page.cursor.next ?? null,
+            previous: page.cursor.previous ?? null,
+          },
+        }
       },
       // 플러그인이 만들고 지운 세션(예: memory facts 추출)도 찾을 수 있도록 요청을 본 세션 id를 모두 돌려준다.
       async sessions() {

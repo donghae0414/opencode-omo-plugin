@@ -10,10 +10,13 @@
 //   알림을 그대로 둔다. opencode는 지운 세션의 turn 푸시를 보내지 않는다(`packages/core/src/push/watcher.ts`: 훅 전에 지웠으면
 //   세션을 읽는 단계에서, 훅이 도는 동안 지웠으면 삭제 이벤트의 clear 표시로 멈춘다). 추출 세션은 보통 훅이 돌 때 이미 지워져 있다
 //   (QA E54 실측). 훅의 표시 판단은 아직 지우지 않은 내부 작업 세션(예: 서버를 다시 시작한 뒤 남은 세션)의 turn에 쓰인다.
+//   단, opencode가 세션을 읽은 뒤 훅 전에 세션이 지워지면 clear 표시가 붙지 않고 훅도 세션을 읽지 못한다. 그 turn 푸시는 나갈 수 있다(받아들인 경합).
 //   두 도구는 Code Mode 밖의 플러그인 도구이고, 실행 중인 추출 세션에서만 보이고 실행된다. 도구 루프, 거부 문구, 한도는 senpi와 같다.
 // - 서버가 추출 도중 죽으면 `finally`의 `session.remove`가 실행되지 않아 내부 작업 세션이 남는다. 그래서 플러그인을 등록할 때 이
-//   디렉터리의 세션 중에서 내부 작업 표시가 있는 세션을 지운다(오너 결정 R25-Q1, omo에는 없는 opencode 전용 처리). 사용자 세션은
-//   지우지 않는다(QA E54 실측: SIGKILL 뒤 다시 켜면 남은 세션만 지워짐). 남은 추출 기록은 `reconcilePending`이 복구한다.
+//   디렉터리의 세션 중에서 내부 작업 표시가 있고 마지막 갱신 시각(`time.updated`)이 추출 기한(`FACTS_DEADLINE_MS`)보다 오래된 세션을
+//   지운다(오너 결정 R25-Q1, omo에는 없는 opencode 전용 처리). 같은 DB를 쓰는 다른 opencode 프로세스가 지금 추출하는 세션은 기한 안에
+//   끝나고 스스로 지워지므로 남긴다. 그래서 방금 죽은 서버의 남은 세션은 기한이 지난 뒤의 다음 부팅에 지워진다. 사용자 세션은 지우지
+//   않는다(QA E54 실측). 남은 추출 기록은 `reconcilePending`이 복구한다.
 // - settle은 opencode `experimental.idle` 훅이다(정상 종료 때만 실행됨). 대화는 omo처럼 transcript journal에서 읽는다. `register.ts`가
 //   journal을 reconcile한 뒤 `settled`·`compacting`을 부른다(omo `wiring-static.ts`의 settle 순서). 압축 직전에도 큐에 넣는다.
 // - senpi는 RPC task 자식에서 추출하지 않는다. 여기서는 부모가 있는 세션(서브에이전트 세션)과 내부 작업 세션에서 추출하지 않는다.
@@ -36,6 +39,7 @@ import { factsPrompt } from "./facts/facts-oversized-budget"
 import { FACTS_RECORD_TOOL_NAME, factsRecordContract } from "./facts/facts-record-tool"
 import { factsAgreementContract } from "./facts/facts-agreement-tool"
 import { FactsExtractorRunner } from "./facts/facts-runner"
+import { FACTS_DEADLINE_MS } from "./facts/facts-run-storage"
 import type { FactsLaunchInput, FactsLaunchOutcome, FactsModelResolution } from "./facts/facts-runner-types"
 import type { FactsRecordTool } from "./facts/facts-record-tool"
 import { createMemoryFactsWiring, type MemoryFactsWiring } from "./facts/facts-wiring"
@@ -65,6 +69,7 @@ export async function registerFactsExtractor(
     readonly excludeModels: readonly string[]
     readonly warn: (error: unknown) => void
     readonly log: (message: string) => void
+    readonly now: () => number
     /** 테스트만 넘긴다. 기본값은 senpi의 facts 실행 기한이다. */
     readonly deadlineMs?: number
   },
@@ -236,13 +241,15 @@ export async function registerFactsExtractor(
     if (extraction) event.system.splice(0, event.system.length, ...event.system.filter((part) => part.type === "text" && part.text === persona))
   })
   // 앞의 서버가 추출 도중 죽어 남은 내부 작업 세션을 지운다. 목록을 모두 읽은 뒤에 지운다(지우면서 페이지를 넘기면 항목을 건너뛸 수 있다).
-  // 이 프로세스가 지금 추출하는 세션은 남긴다.
+  // 마지막 갱신이 추출 기한보다 오래된 세션만 지운다. 다른 opencode 프로세스가 같은 DB에서 지금 추출하는 세션은 남긴다.
+  // 이 프로세스가 지금 추출하는 세션도 남긴다.
   const sweep = async () => {
+    const expiry = deps.now() - (deps.deadlineMs ?? FACTS_DEADLINE_MS)
     const leftovers: string[] = []
     let cursor: string | undefined
     do {
       const page = await ctx.session.list({ directory: ctx.location.directory, ...(cursor === undefined ? {} : { cursor }) })
-      for (const session of page.data) if (isInternalSession(session)) leftovers.push(session.id)
+      for (const session of page.data) if (isInternalSession(session) && session.time.updated < expiry) leftovers.push(session.id)
       cursor = page.cursor.next ?? undefined
     } while (cursor !== undefined)
     for (const sessionID of leftovers) {
