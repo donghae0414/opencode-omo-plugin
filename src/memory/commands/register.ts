@@ -4,6 +4,7 @@
 // opencode 명령에는 인자 힌트 칸이 없다. opencode 기본 명령(`/goal`, `/review`)처럼 senpi `argumentHint`를 설명 끝에 붙인다(오너 결정).
 import type { Plugin } from "@opencode/plugin"
 import { DOCTOR_DESCRIPTION, runDoctor } from "./doctor.ts"
+import { DREAM_DESCRIPTION, DREAM_HINT, runDream } from "./dream.ts"
 import { FACTS_DESCRIPTION, runFacts } from "./facts.ts"
 import { REFLECT_DESCRIPTION, REFLECT_HINT, runReflect } from "./reflect.ts"
 import { SLEEPTIME_DESCRIPTION, runSleeptime } from "./sleeptime.ts"
@@ -38,6 +39,7 @@ const COMMANDS: ReadonlyArray<{
   },
   { name: "sleeptime", description: SLEEPTIME_DESCRIPTION, hint: "", run: (deps, sessionID) => runSleeptime(deps, sessionID) },
   { name: "reflect", description: REFLECT_DESCRIPTION, hint: REFLECT_HINT, run: runReflect },
+  { name: "dream", description: DREAM_DESCRIPTION, hint: DREAM_HINT, run: runDream },
   { name: "facts", description: FACTS_DESCRIPTION, hint: "[retry [--conversation <id>]]", run: runFacts },
 ]
 

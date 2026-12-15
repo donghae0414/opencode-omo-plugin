@@ -69,6 +69,8 @@ async function wiringHarness(name: string, options?: Record<string, unknown>) {
     pluginID: "omo",
     notify: async () => {},
     logger: quiet,
+    isIdle: async () => false,
+    pressureReached: async () => false,
   })
   return { wiring, parentReads, launches, listed: listed.promise, open: () => gate.resolve() }
 }

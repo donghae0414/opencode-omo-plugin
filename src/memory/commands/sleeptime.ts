@@ -1,11 +1,12 @@
-// senpi omo-senpi `components/memory/commands/sleeptime.ts`, `metadata.ts`(oh-my-openagent ceec5ecc4b)를 이식했다.
+// senpi omo-senpi `components/memory/commands/sleeptime.ts`, `metadata.ts`(oh-my-openagent ceec5ecc4b)를 이식했다. dream 줄과 `/dream`
+// 안내는 omo 원본 4cda6c98f2(`sleeptime.ts:96-117`, `:157-163`, `:170`)이다.
 // /sleeptime -- display the resolved memory settings for the bound identity.
 //
 // Senpi has no Ink overlay equivalent, so this is a read-only view plus the
 // config-file path to edit and the manual "reflect now" and "dream" hints
 // (porting note 10).
 // 바꾼 점:
-// - 이 플러그인에 없는 설정(dream은 번들 3b, people은 이식하지 않음)의 줄과 `/dream` 안내는 없다.
+// - 이 플러그인에 없는 설정(people은 이식하지 않음)의 줄은 없다.
 // - 결과는 다른 memory 명령처럼 TUI 알림이다. 설정 파일 경로는 omo처럼 알 수 없을 때의 문구를 쓴다.
 import type { MemorySettings } from "../../options.ts"
 import { resolveAgentFactsSettings, resolveAgentNudgeSettings, resolveAgentReflectionSettings } from "../reflection-settings"
@@ -37,6 +38,14 @@ export interface ResolvedSleeptimeSettings {
     readonly enabled: ResolvedSleeptimeValue<boolean>
     readonly debounceSettles: ResolvedSleeptimeValue<number>
   }
+  readonly dream: {
+    readonly enabled: ResolvedSleeptimeValue<boolean>
+    readonly idleMinutes: ResolvedSleeptimeValue<number>
+    readonly minHoursBetween: ResolvedSleeptimeValue<number>
+    readonly shutdownLaunch: ResolvedSleeptimeValue<boolean>
+    readonly autoSelectMax: ResolvedSleeptimeValue<number>
+    readonly autoSelectMaxChars: ResolvedSleeptimeValue<number>
+  }
   readonly soul: {
     readonly editNotice: ResolvedSleeptimeValue<boolean>
   }
@@ -47,13 +56,14 @@ function resolved<T>(value: T, overridden: boolean): ResolvedSleeptimeValue<T> {
 }
 
 export function resolveSleeptimeSettings(
-  settings: Pick<MemorySettings, "reflection" | "agents" | "soul" | "nudge" | "facts">,
+  settings: Pick<MemorySettings, "reflection" | "agents" | "soul" | "nudge" | "facts" | "dream">,
   agentId: string,
 ): ResolvedSleeptimeSettings {
   const agentOverride = settings.agents[agentId]
   const reflection = agentOverride?.reflection
   const nudge = agentOverride?.nudge
   const facts = agentOverride?.facts
+  const dream = agentOverride?.dream
   const soul = agentOverride?.soul
   const effectiveReflection = resolveAgentReflectionSettings(settings, agentId)
   const effectiveNudge = resolveAgentNudgeSettings(settings, agentId)
@@ -80,6 +90,26 @@ export function resolveSleeptimeSettings(
       enabled: resolved(effectiveFacts.enabled, facts?.enabled !== undefined),
       debounceSettles: resolved(effectiveFacts.debounceSettles, facts?.debounce_settles !== undefined),
     },
+    dream: {
+      enabled: resolved(dream?.enabled ?? settings.dream.enabled, dream?.enabled !== undefined),
+      idleMinutes: resolved(dream?.idle_minutes ?? settings.dream.idle_minutes, dream?.idle_minutes !== undefined),
+      minHoursBetween: resolved(
+        dream?.min_hours_between ?? settings.dream.min_hours_between,
+        dream?.min_hours_between !== undefined,
+      ),
+      shutdownLaunch: resolved(
+        dream?.shutdown_launch ?? settings.dream.shutdown_launch,
+        dream?.shutdown_launch !== undefined,
+      ),
+      autoSelectMax: resolved(
+        dream?.auto_select_max ?? settings.dream.auto_select_max,
+        dream?.auto_select_max !== undefined,
+      ),
+      autoSelectMaxChars: resolved(
+        dream?.auto_select_max_chars ?? settings.dream.auto_select_max_chars,
+        dream?.auto_select_max_chars !== undefined,
+      ),
+    },
     soul: {
       editNotice: resolved(soul?.edit_notice ?? settings.soul.edit_notice, soul?.edit_notice !== undefined),
     },
@@ -95,7 +125,7 @@ export async function runSleeptime(deps: MemoryCommandDeps, sessionID: string): 
   const identity = await deps.sessions.get(sessionID)
   if (identity === undefined) return output.fail(NOT_BOUND)
   const agentId = identity.identity
-  const { reflection, nudge, facts, soul } = resolveSleeptimeSettings(deps.settings, agentId)
+  const { reflection, nudge, facts, dream, soul } = resolveSleeptimeSettings(deps.settings, agentId)
 
   const lines = [
     `# Sleeptime reflection: ${agentId}`,
@@ -114,10 +144,18 @@ export async function runSleeptime(deps: MemoryCommandDeps, sessionID: string): 
     `Facts: ${facts.enabled.value ? "on" : "off"}${mark(facts.enabled)}`,
     `Facts debounce: debounce ${facts.debounceSettles.value} settles${mark(facts.debounceSettles)}`,
     "",
+    `Dream: ${dream.enabled.value ? "on" : "off"}${mark(dream.enabled)}`,
+    `Dream idle: idle ${dream.idleMinutes.value} minutes${mark(dream.idleMinutes)}`,
+    `Dream spacing: min ${dream.minHoursBetween.value}h between${mark(dream.minHoursBetween)}`,
+    `Dream shutdown: shutdown launch ${dream.shutdownLaunch.value ? "on" : "off"}${mark(dream.shutdownLaunch)}`,
+    `Dream select: select max ${dream.autoSelectMax.value}${mark(dream.autoSelectMax)}`,
+    `Dream select chars: max ${dream.autoSelectMaxChars.value} chars${mark(dream.autoSelectMaxChars)}`,
+    "",
     `Soul: edit notice ${soul.editNotice.value ? "on" : "off"}${mark(soul.editNotice)}`,
     "",
     `Edit your omo config file under memory.reflection, or memory.agents.${agentId} for this identity only.`,
     "Reflect now: /reflect [--recent N | --conversation <ids>] [focus]",
+    "Dream now: /dream [--auto|--recent N|--conversation <ids>] [focus]",
   ]
   await output.respond(lines.join("\n"))
 }

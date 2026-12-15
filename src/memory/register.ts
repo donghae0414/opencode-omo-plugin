@@ -71,9 +71,12 @@ export async function registerMemory(
     // omo `isOneShotSurface`처럼 알 수 없는 세션(세션 정보를 읽지 못함)은 대화형으로 보고 durable 경로를 쓴다.
     oneShot: (sessionID) => ctx.session.get({ sessionID }).then(isOneShotSession, () => false),
   })
-  const commandDeps = (deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts" | "requestReflection">): MemoryCommandDeps => ({
+  const commandDeps = (
+    deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts" | "requestReflection" | "requestDream">,
+  ): MemoryCommandDeps => ({
     ...deps,
     settings,
+    directory,
     notify: options.notify,
     session: ctx.session,
     now,
@@ -136,6 +139,16 @@ export async function registerMemory(
     pluginID: options.pluginID ?? "",
     notify: options.notify,
     logger: createComponentLogger(options.log, options.warn),
+    facts,
+    // omo `dream-trigger.ts`의 `isIdleNow`(`isIdle` && !`hasPendingMessages`)이다. opencode 플러그인 API에는 이 probe가 없다.
+    // 세션은 실행을 시작할 때 `time.busy`를 기록하고 끝날 때 `time.idle`을 기록한다(opencode `core/src/session/projector.ts:1121-1129`,
+    // `:865-883`). 실행 중은 busy가 idle보다 늦은 때이다(opencode `core/src/session/compaction-subagents.ts:99-102`). 처리할
+    // 입력은 세션을 깨우므로 idle인 세션에는 없다. 읽지 못하면 dream 쪽이 idle이 아닌 것으로 본다.
+    isIdle: async (sessionID) => {
+      const time: { readonly busy?: number; readonly idle?: number } = (await ctx.session.get({ sessionID })).time
+      return !(time.busy !== undefined && (time.idle === undefined || time.busy > time.idle))
+    },
+    pressureReached: projection.pressureReached,
   })
 
   await registerMemoryTool(ctx.tool, {
@@ -159,6 +172,7 @@ export async function registerMemory(
       bustPromptCache: projection.refresh,
       launchFacts: facts.launch,
       requestReflection: reflection.requestReflection,
+      requestDream: reflection.requestDream,
     }),
   )
   await own.session.hook("context", safeHook(options.warn, projection.context))
@@ -167,6 +181,8 @@ export async function registerMemory(
   // (senpi는 extension 입력을 세지 않는다). opencode에는 입력을 받아들인 뒤의 세션 훅이 없다. `prompt` 훅은 첨부와 스킬을 풀기
   // 전에 실행되므로, 그 단계에서 실패한 입력도 센다(senpi는 받아들인 입력만 센다). notice보다 먼저 세서 nudge가 이번 메시지를 포함한다.
   await own.session.hook("prompt", safeHook(options.warn, async (event) => {
+    // omo `dream-trigger.ts`의 `input`·`agent_start` 초기화이다. 자동 프롬프트도 turn을 시작하므로 아래 사용자 입력 거르기보다 먼저이다.
+    reflection.input(event.sessionID)
     const source = event.metadata?.["source"]
     if (event.metadata?.["automation"] !== undefined || source === "goal" || source === MEMORY_COMMAND_SOURCE) return
     await sessions.countUserTurn(event.sessionID, event.messageID)
