@@ -40,6 +40,7 @@ describe("memory settings", () => {
         discard_unreflected_journals: false,
         max_bytes: 2147483648,
       },
+      people: { enabled: true, max_entries: 40, max_entry_chars: 200 },
       agents: {},
     })
     expect(problems).toEqual([])
@@ -75,7 +76,8 @@ describe("memory settings", () => {
         discard_unreflected_journals: true,
         max_bytes: 0,
       },
-      agents: { "backend-lead": { reflection: { trigger: { step_count: 3 }, sandbox: "off" }, soul: { edit_notice: true } } },
+      people: { enabled: false, max_entries: 12, max_entry_chars: 80 },
+      agents: { "backend-lead": { reflection: { trigger: { step_count: 3 }, sandbox: "off" }, soul: { edit_notice: true }, people: { max_entries: 5 } } },
     })
 
     // then
@@ -107,9 +109,28 @@ describe("memory settings", () => {
         discard_unreflected_journals: true,
         max_bytes: 0,
       },
-      agents: { "backend-lead": { reflection: { trigger: { step_count: 3 }, sandbox: "off" }, soul: { edit_notice: true } } },
+      people: { enabled: false, max_entries: 12, max_entry_chars: 80 },
+      agents: { "backend-lead": { people: { max_entries: 5 }, reflection: { trigger: { step_count: 3 }, sandbox: "off" }, soul: { edit_notice: true } } },
     })
     expect(problems).toEqual([])
+  })
+
+  it("keeps omo's people ranges and reads them as an agent layer", () => {
+    // given / when: OmoMemoryPeopleSchema max_entries 1..100, max_entry_chars 50..500
+    const { memory, problems } = read({
+      people: { max_entries: 101, max_entry_chars: 49, extra: true },
+      agents: { a: { people: { enabled: false, max_entry_chars: 501 } } },
+    })
+
+    // then
+    expect(memory.people).toEqual({ enabled: true, max_entries: 40, max_entry_chars: 200 })
+    expect(memory.agents).toEqual({ a: { people: { enabled: false } } })
+    expect(problems).toEqual([
+      'option "memory.people.extra" is not supported and is ignored',
+      'option "memory.people.max_entries" must be an integer from 1 to 100',
+      'option "memory.people.max_entry_chars" must be an integer from 50 to 500',
+      'option "memory.agents.a.people.max_entry_chars" must be an integer from 50 to 500',
+    ])
   })
 
   it("keeps omo's dream and runtime ranges and reads them as agent layers", () => {

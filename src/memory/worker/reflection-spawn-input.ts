@@ -57,8 +57,12 @@ export function prepareReflectionCandidateSpawn(input: ReflectionSpawnInput) {
     skillsUsageSource: join(input.identity.paths.runtime, "skills-usage.json"),
     memoryUsageSource: join(input.identity.paths.runtime, "memory-usage.json"),
     dreamStateSource: join(input.identity.paths.runtime, "dream", "state.json"),
-    // opencode-omo-plugin: people 설정(`memory.people`)은 이 플러그인에 없다. dream 자식만 읽는 값이므로 omo 기본값을 넣는다.
-    peoplePolicy: { enabled: true, max_entries: 40, max_entry_chars: 200 },
+    peoplePolicy: {
+      enabled: input.config.memory.agents[input.identity.id]?.people?.enabled ?? input.config.memory.people.enabled,
+      max_entries: input.config.memory.agents[input.identity.id]?.people?.max_entries ?? input.config.memory.people.max_entries,
+      max_entry_chars:
+        input.config.memory.agents[input.identity.id]?.people?.max_entry_chars ?? input.config.memory.people.max_entry_chars,
+    },
     systemTokenBudget,
     systemTokenTarget: Math.floor(MEMORY_PRESSURE_SOFT_RATIO * systemTokenBudget),
     opencodeCommand: input.opencodeCommand,

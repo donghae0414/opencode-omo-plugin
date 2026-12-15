@@ -118,7 +118,7 @@ describe("resolved-model facts launch", () => {
       version: 1,
       batchId: "11111111-1111-4111-8111-111111111111",
       headBeforeApply: ledger.headBeforeApply,
-      people: { enabled: false, maxEntries: 40, maxEntryChars: 200 },
+      people: { enabled: true, maxEntries: 40, maxEntryChars: 200 },
     })
     expect(ledger.applyRecovery.recordsHash).toMatch(/^[0-9a-f]{64}$/)
     expect(ledger.applyRecovery.paths.map((entry: { path: string }) => entry.path)).toEqual(

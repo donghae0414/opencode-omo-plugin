@@ -2,6 +2,7 @@
 // 바꾼 점:
 // - 플러그인의 identity 타입에서 id와 paths만 쓴다. 경고 로그는 포트로 받는다.
 // - 설정, 모델 해석, 실행과 취소를 포트로 받는다. senpi 설정, 세션, 실행기, 환경 입력은 제거한다.
+import type { MemorySettings } from "../../options.ts"
 import type { FactsPayload } from "../core/facts/extraction"
 import type { FactsApplyRecovery } from "../core/facts/mutation-plan"
 import type { FactsQueue } from "../core/facts/queue"
@@ -15,7 +16,8 @@ export interface FactsLogger {
   warn(message: string, fields?: Readonly<Record<string, unknown>>): void
 }
 
-export interface FactsSettings {
+/** `people`과 `agents`는 사람 라우팅(`resolveFactsPeopleRouting`)이 읽는다. */
+export interface FactsSettings extends Pick<MemorySettings, "people" | "agents"> {
   readonly facts: { readonly enabled: boolean; readonly debounceSettles: number; readonly model?: string }
   readonly agreements: { readonly enabled: boolean; readonly needsHumanThreshold: number; readonly maxItems: number }
 }
