@@ -118,8 +118,8 @@ This `opencode.json` sets every category and `gate-reviewer` to senpi's default 
         "categories": {
           "visual-engineering": { "model": "google/gemini-4-argon", "variant": "low" },
           "artistry": { "model": "anthropic/claude-fable-5-2", "variant": "max" },
-          "ultrabrain": { "model": "openai/gpt-6.2-astra", "variant": "max" },
-          "deep": { "model": "openai/gpt-6.2-astra", "variant": "medium" },
+          "ultrabrain": { "model": "openai/gpt-6.3-astra", "variant": "max" },
+          "deep": { "model": "openai/gpt-6.3-astra", "variant": "medium" },
           "architect": { "model": "anthropic/claude-fable-5-2", "variant": "xhigh" },
           "quick": { "model": "openai/gpt-6-luna-fast", "variant": "low" },
           "unspecified-low": { "model": "anthropic/claude-sonnet-5-5", "variant": "medium" },
@@ -130,7 +130,7 @@ This `opencode.json` sets every category and `gate-reviewer` to senpi's default 
     }
   ],
   "agents": {
-    "gate-reviewer": { "model": "openai/gpt-6.2-astra#high" }
+    "gate-reviewer": { "model": "openai/gpt-6.3-astra#high" }
   }
 }
 ```

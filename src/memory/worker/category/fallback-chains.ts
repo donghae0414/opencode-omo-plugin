@@ -1,4 +1,4 @@
-// senpi senpi-task `category/fallback-chains.ts`(oh-my-openagent ceec5ecc4b)를 이식했다.
+// senpi senpi-task `category/fallback-chains.ts`(oh-my-openagent ceec5ecc4b)를 이식했다. omo 원본 2253abb938의 GPT-6.2 Astra 단계(#16625)를 반영했다.
 // 바꾼 점:
 // - 가져오는 모듈을 로컬 경로로 바꾼다.
 // - 주석을 한국어로 쓴다.
@@ -44,13 +44,14 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
       variant: "xhigh",
     },
   ],
-  // 두 GPT 카테고리는 정해진 모델 하나만 쓴다. 더 오래된 모델이나 Fast 모델은 쓰지 않는다.
+  // 모델은 정확히 일치해야 한다. Fast 모델은 쓰지 않고, 최신 단계를 더 오래된 Astra로 바꾸지 않는다.
   ultrabrain: [
     {
       providers: ["chatgpt-subscription", "openai", "opencode"],
       model: LATEST_MODEL_BY_FAMILY.gptAstra,
       variant: "max",
     },
+    { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "max" },
   ],
   deep: [
     {
@@ -58,6 +59,7 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
       model: LATEST_MODEL_BY_FAMILY.gptAstra,
       variant: "medium",
     },
+    { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "medium" },
   ],
   artistry: [
     {

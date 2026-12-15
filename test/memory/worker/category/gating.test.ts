@@ -122,7 +122,7 @@ describe("category activation gating", () => {
     })
   })
 
-  describe("#given ultrabrain gated on gpt-6.2-astra alone", () => {
+  describe("#given ultrabrain gated on exact Astra models", () => {
     test("#when the registry offers only cross-family models #then ultrabrain is unavailable and never falls back", () => {
       // 준비
       const models = registry(MODELS_THE_PRE_GATING_CHAINS_WOULD_HAVE_ACCEPTED)
@@ -133,7 +133,7 @@ describe("category activation gating", () => {
       // 확인
       expect(result.kind).toBe("model_unavailable")
       if (result.kind !== "model_unavailable") throw new Error("Expected model_unavailable")
-      expect(result.attemptedModel).toBe("chatgpt-subscription/gpt-6.2-astra")
+      expect(result.attemptedModel).toBe("chatgpt-subscription/gpt-6.3-astra")
       expect(result.availableCategories).not.toContain("ultrabrain")
     })
 
@@ -173,7 +173,7 @@ describe("category activation gating", () => {
     })
   })
 
-  describe("#given deep, gated on its single-rung Astra model", () => {
+  describe("#given deep, gated on exact Astra models", () => {
     test("#when the registry offers only cross-family models #then deep is unavailable and never falls back", () => {
       // 준비
       const models = registry(MODELS_THE_PRE_GATING_CHAINS_WOULD_HAVE_ACCEPTED)
