@@ -8,6 +8,8 @@
 //   senpi가 custom·compaction 항목을 건너뛰는 것처럼 뺀다.
 // - 보관한 세션은 senpi `.archived` 파일처럼 hidden이다. 이 플러그인의 내부 작업 세션(facts 추출, `/people --ask`)도 대화가 아니므로 hidden이다.
 // - TranscriptProvider는 동기 인터페이스이다. 그래서 `load`가 모든 대화를 한 번 읽어 스냅숏을 만든다. 세션을 바꾸지 않는다.
+// - senpi는 파일을 하나씩 읽는다(`listConversations`). 여기서는 `session.context`를 한 번에 8개까지 같이 부른다(오너 결정).
+//   호출마다 서버 왕복을 기다리기 때문이다. 결과는 목록 순서대로 모은다. 그래서 대화 순서와 결과는 하나씩 읽을 때와 같다.
 import type { Plugin } from "@opencode/plugin"
 import { isInternalSession } from "../../../internal-session.ts"
 import type { TranscriptConversation, TranscriptProvider } from "./engine"
@@ -16,6 +18,9 @@ import type { SearchDocument } from "./query"
 export type OpencodeSessionReader = Pick<Plugin.Context["session"], "list" | "context">
 
 type Session = Awaited<ReturnType<OpencodeSessionReader["list"]>>["data"][number]
+
+/** 같이 부르는 `session.context` 호출의 최대 수이다. */
+const CONTEXT_CONCURRENCY = 8
 
 export class OpencodeSessionProvider implements TranscriptProvider {
   private constructor(private readonly conversations: readonly TranscriptConversation[]) {}
@@ -28,10 +33,19 @@ export class OpencodeSessionProvider implements TranscriptProvider {
       sessions.push(...page.data)
       cursor = page.data.length === 0 ? undefined : (page.cursor.next ?? undefined)
     } while (cursor !== undefined)
+    const contexts: (readonly unknown[] | undefined)[] = new Array(sessions.length)
+    let next = 0
+    const worker = async () => {
+      while (next < sessions.length) {
+        const index = next++
+        // senpi는 읽지 못한 파일을 건너뛴다. 목록을 읽은 뒤 지워진 세션도 같이 건너뛴다.
+        contexts[index] = await reader.context({ sessionID: sessions[index]!.id }).catch(() => undefined)
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(CONTEXT_CONCURRENCY, sessions.length) }, worker))
     const conversations: TranscriptConversation[] = []
-    for (const session of sessions) {
-      // senpi는 읽지 못한 파일을 건너뛴다. 목록을 읽은 뒤 지워진 세션도 같이 건너뛴다.
-      const messages = await reader.context({ sessionID: session.id }).catch(() => undefined)
+    for (const [index, session] of sessions.entries()) {
+      const messages = contexts[index]
       if (messages === undefined) continue
       const documents = toDocuments(messages, session.id)
       if (documents.length === 0) continue

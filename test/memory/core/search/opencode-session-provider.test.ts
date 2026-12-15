@@ -95,6 +95,35 @@ describe("opencode session provider", () => {
     expect(provider.listConversations().length).toBe(55)
   })
 
+  test("#given reads that finish out of order #when it loads #then at most eight run at once and conversations keep the list order", async () => {
+    // given: 뒤 세션의 읽기가 먼저 끝난다(마이크로태스크 수로 순서를 정한다)
+    const host = createFakeServerContext()
+    for (let index = 0; index < 20; index += 1) {
+      host.setSession(`ses_${index}`, session(`ses_${index}`, 1000 + index))
+      host.setMessages(`ses_${index}`, [{ id: `msg_${index}`, type: "user", text: `note ${index}`, time: { created: 1000 + index } }] as never)
+    }
+    let inFlight = 0
+    let maxInFlight = 0
+    const reader = {
+      list: host.context.session.list,
+      context: async (input: { readonly sessionID: string }) => {
+        inFlight += 1
+        maxInFlight = Math.max(maxInFlight, inFlight)
+        for (let tick = 0; tick < 1000 - Number(input.sessionID.slice(4)) * 40; tick += 1) await Promise.resolve()
+        inFlight -= 1
+        return host.context.session.context(input)
+      },
+    }
+    const listed = (await host.context.session.list({})).data.map((item) => item.id)
+
+    // when
+    const provider = await OpencodeSessionProvider.load(reader)
+
+    // then
+    expect(maxInFlight).toBe(8)
+    expect(provider.listConversations().map((conversation) => conversation.id)).toEqual(listed)
+  })
+
   test("#given archived and internal sessions #when a search runs #then they are hidden unless asked for", async () => {
     // given
     const host = createFakeServerContext()
