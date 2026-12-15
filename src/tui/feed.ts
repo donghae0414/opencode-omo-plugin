@@ -5,15 +5,19 @@ import type { Warn } from "../hooks.ts"
 import { todoRpc } from "../rpc.ts"
 import type { GoalSnapshot, TodoSnapshot } from "../rpc.ts"
 import type { TodoPhase } from "../todo/state.ts"
+import { showSearchDialog } from "./search-dialog.tsx"
+import type { SearchDialogContext } from "./search-dialog.tsx"
 
 type Context = Plugin.Context
 
 /** The parts of the TUI host the feed uses. */
-export type FeedContext = {
+export type FeedContext = Pick<SearchDialogContext, "keymap" | "theme"> & {
   readonly client: Pick<Context["client"], "rpc">
-  readonly data: Pick<Context["data"], "on"> & { readonly session: Pick<Context["data"]["session"], "get"> }
+  readonly data: Pick<Context["data"], "on"> & { readonly session: Pick<Context["data"]["session"], "get" | "root"> }
   readonly storage: Pick<Context["storage"], "memory">
-  readonly ui: Pick<Context["ui"], "toast">
+  readonly ui: Pick<Context["ui"], "toast"> & SearchDialogContext["ui"] & {
+    readonly router: Pick<Context["ui"]["router"], "current">
+  }
 }
 
 // The host checks every result and event against the schema in ../rpc.ts before a client sees it, while its Promise
@@ -36,7 +40,8 @@ const REVERT_EVENTS = ["session.revert.staged", "session.revert.cleared", "sessi
 
 /**
  * The TUI's live feed from the plugin's server part: the todo list and goal of every followed session, the server's notices
- * as toasts, and one warning per TUI launch while opencode's builtin goal is still enabled.
+ * as toasts, a `/search` result list as a scrollable panel, and one warning per TUI launch while opencode's builtin goal is
+ * still enabled.
  */
 export function createTodoFeed(context: FeedContext, warn: Warn) {
   const rpc = context.client.rpc(todoRpc)
@@ -50,6 +55,13 @@ export function createTodoFeed(context: FeedContext, warn: Warn) {
       draft.shown = true
     })
     context.ui.toast.show({ message: BUILTIN_GOAL_WARNING, variant: "warning" })
+  }
+
+  // 패널은 키보드 입력을 가져간다. 그래서 그 세션이나 그 가족의 세션을 보이는 TUI만 패널을 연다. 알림은 연결된 모든 TUI에
+  // 가므로, 다른 세션을 보이는 TUI는 전처럼 토스트를 보인다.
+  const onScreen = (sessionID: string) => {
+    const route = context.ui.router.current()
+    return route.type === "session" && context.data.session.root(route.sessionID) === context.data.session.root(sessionID)
   }
 
   const load = (follower: Follower) => {
@@ -84,7 +96,8 @@ export function createTodoFeed(context: FeedContext, warn: Warn) {
         }
       })),
       rpc.events.on("notice", safeHook(warn, (event) => {
-        const { title, message, variant, sessionID } = event.data as OfSession<Notice>
+        const { title, message, variant, sessionID, kind } = event.data as OfSession<Notice>
+        if (kind === "search" && onScreen(sessionID)) return showSearchDialog(context, { title, message })
         context.ui.toast.show({ title, message, variant, sessionID })
       })),
     ]

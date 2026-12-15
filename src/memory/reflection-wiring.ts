@@ -81,6 +81,8 @@ export function createMemoryReflectionWiring(
     readonly isIdle: (sessionID: string) => Promise<boolean>
     /** 커밋된 system/ 추정이 pressure 목표(0.8 x compile_warn_tokens)에 닿았는지이다. */
     readonly pressureReached: (sessionID: string) => Promise<boolean>
+    /** 살아 있는 Kibitzer 자식의 sidecar 디렉터리 이름이다. retention이 지우지 않는다(omo `wiring.ts:255`). */
+    readonly ownedSidecars?: () => ReadonlySet<string>
     readonly now?: () => number
     /** 테스트만 넘긴다. dream idle 타이머의 스케줄러이다. */
     readonly dreamScheduler?: DreamTriggerScheduler
@@ -96,13 +98,14 @@ export function createMemoryReflectionWiring(
   /** 이 프로세스에서 memory가 다룬 세션이다. 플러그인을 끌 때 세션마다 drain한다(omo는 세션마다 `session_shutdown`). */
   const known = new Set<string>()
   const work = new InFlightReads()
-  // omo `wiring.ts:249-263`. Kibitzer sidecar가 없으므로 `ownedSidecars`는 없다. host sweep은 CI에서 끄고, 다른 identity는
+  // omo `wiring.ts:249-263`. `ownedSidecars`는 살아 있는 Kibitzer 자식의 디렉터리이다. host sweep은 CI에서 끄고, 다른 identity는
   // 플러그인 전역 memory 설정으로 정리한다(omo는 사용자 층 설정, 이 플러그인의 설정은 하나뿐이다).
   const maintenance = createMemoryMaintenance({
     isLiveSession: (sessionID) => known.has(sessionID),
     memorySettings: () => deps.settings.memory,
     reflectionEnabled: (context) => resolveAgentReflectionSettings(deps.settings.memory, context.identity).enabled,
     hostSweep: () => (process.env.CI !== undefined ? undefined : { settings: deps.settings.memory }),
+    ...(deps.ownedSidecars === undefined ? {} : { ownedSidecars: deps.ownedSidecars }),
     logger: deps.logger,
     now,
   })

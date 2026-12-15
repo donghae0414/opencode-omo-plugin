@@ -128,7 +128,10 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
   const memory = isMemoryReflectionChild(process.env) ? undefined : await registerMemory(host, settings.memory, {
     warn: options.warn, log: options.log ?? log, notify: todo.notify, categories: settings.categories, excludeModels: settings.excludeModels, pluginID: todoRpc.id,
   })
-  if (memory?.facts !== undefined) extraction = memory.facts.isExtraction
+    if (memory?.facts !== undefined) {
+      const facts = memory.facts
+      extraction = (id) => facts.isExtraction(id) || memory.isKibitzer(id)
+    }
   const planGate = await registerPlanGate(ctx, options.warn)
   const lspNames = lspTools.map((tool) => tool.name)
   const astGrepTools = enabledAstGrepTools(settings)

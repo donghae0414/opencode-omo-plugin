@@ -287,3 +287,64 @@ test("keeps handling events after one handler fails", async () => {
   // then
   expect({ warnings, shown: host.toasts.map((shown) => shown.message) }).toEqual({ warnings: [failure], shown: ["second"] })
 })
+
+const searchToast = { sessionID: "s", variant: "info", title: "/search", message: '# Search: "linter" - 1 result' } as const
+const searchNotice = { ...searchToast, kind: "search" } as const
+
+/** A feed on a host whose screen shows `route`. */
+function feedOn(route: Parameters<Host["navigate"]>[0]) {
+  const host = createFakeTuiRpc()
+  host.navigate(route)
+  createTodoFeed(host.context, () => {})
+  return host
+}
+
+test("opens a search result as the widest dialog, and as no toast, on the screen of its session", async () => {
+  // given
+  const host = feedOn({ type: "session", sessionID: "s" })
+
+  // when
+  await host.publishRpc(todoRpc, "notice", searchNotice)
+
+  // then
+  expect({ dialogs: host.dialogs.map((dialog) => dialog.options), toasts: host.toasts }).toEqual({
+    dialogs: [{ size: "xlarge", centered: true }], toasts: [],
+  })
+})
+
+test("opens a search result on the screen of a child of its session", async () => {
+  // given
+  const host = feedOn({ type: "session", sessionID: "child" })
+  host.setSession("child", { ...session("child", "/projects/a"), parentID: "s" })
+
+  // when
+  await host.publishRpc(todoRpc, "notice", searchNotice)
+
+  // then
+  expect({ dialogs: host.dialogs.length, toasts: host.toasts }).toEqual({ dialogs: 1, toasts: [] })
+})
+
+test.each([
+  ["another session", { type: "session", sessionID: "other" }],
+  ["no session", { type: "home" }],
+] as const)("shows a search result as a toast while the screen shows %s", async (_name, route) => {
+  // given
+  const host = feedOn(route)
+
+  // when
+  await host.publishRpc(todoRpc, "notice", searchNotice)
+
+  // then
+  expect({ dialogs: host.dialogs, toasts: host.toasts }).toEqual({ dialogs: [], toasts: [searchToast] })
+})
+
+test("shows a notice of no kind as a toast on the screen of its session", async () => {
+  // given
+  const host = feedOn({ type: "session", sessionID: "s" })
+
+  // when
+  await host.publishRpc(todoRpc, "notice", searchToast)
+
+  // then
+  expect({ dialogs: host.dialogs, toasts: host.toasts }).toEqual({ dialogs: [], toasts: [searchToast] })
+})

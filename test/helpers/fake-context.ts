@@ -559,15 +559,23 @@ type TuiSessionInfo = ReturnType<TuiContext["data"]["session"]["get"]>
 type TuiSlotClaim = Parameters<TuiContext["ui"]["slot"]>[0]
 type ToastOptions = Parameters<TuiContext["ui"]["toast"]["show"]>[0]
 type RpcCall = TuiContext["client"]["rpc"]["call"]
+type TuiDialog = TuiContext["ui"]["dialog"]
+type TuiRoute = ReturnType<TuiContext["ui"]["router"]["current"]>
 
 export type FakeTuiContext = {
   readonly client: { readonly rpc: Pick<TuiContext["client"]["rpc"], "call"> }
-  readonly ui: Pick<TuiContext["ui"], "slot"> & { readonly toast: TuiContext["ui"]["toast"] }
+  readonly ui: Pick<TuiContext["ui"], "slot"> & {
+    readonly toast: TuiContext["ui"]["toast"]
+    readonly dialog: Pick<TuiDialog, "show" | "set" | "clear">
+    readonly router: Pick<TuiContext["ui"]["router"], "current">
+  }
   readonly data: {
     readonly on: TuiContext["data"]["on"]
-    readonly session: Pick<TuiContext["data"]["session"], "get">
+    readonly session: Pick<TuiContext["data"]["session"], "get" | "root">
   }
   readonly storage: Pick<TuiContext["storage"], "memory">
+  readonly keymap: Pick<TuiContext["keymap"], "layer">
+  readonly theme: TuiContext["theme"]
 }
 
 export interface FakeTuiHarness {
@@ -575,10 +583,17 @@ export interface FakeTuiHarness {
   readonly slots: TuiSlotClaim[]
   readonly disposedSlots: TuiSlotClaim[]
   readonly toasts: ToastOptions[]
+  /**
+   * 열려 있는 dialog이다. host처럼 새 dialog가 앞의 dialog를 대신하므로 항목은 하나까지이다. `options`는 연 뒤의
+   * `ui.dialog.set` 값이다. fake는 dialog를 그리지 않는다.
+   */
+  readonly dialogs: Array<{ readonly render: Parameters<TuiDialog["show"]>[0]; options: Parameters<TuiDialog["set"]>[0] }>
   readonly rpcCalls: Array<Parameters<RpcCall>[0]>
   /** Result returned by `client.rpc.call`; defaults to rejecting. */
   setRpcCall(handler: (input: Parameters<RpcCall>[0]) => ReturnType<RpcCall>): void
   setSession(sessionID: string, session: NonNullable<TuiSessionInfo>): void
+  /** `ui.router.current()`가 돌려주는 화면을 바꾼다. 처음 화면은 home이다. */
+  navigate(route: TuiRoute): void
   /** Dispatches a host event to `data.on` subscribers of that type. */
   emit<Type extends TuiEventType>(type: Type, event: Parameters<Parameters<TuiContext["data"]["on"]>[1]>[0]): void
   listeners(type: TuiEventType): number
@@ -588,6 +603,8 @@ export function createFakeTuiContext(): FakeTuiHarness {
   const slots: TuiSlotClaim[] = []
   const disposedSlots: TuiSlotClaim[] = []
   const toasts: ToastOptions[] = []
+  const dialogs: FakeTuiHarness["dialogs"] = []
+  let route: TuiRoute = { type: "home" }
   const rpcCalls: Array<Parameters<RpcCall>[0]> = []
   const sessions = new Map<string, NonNullable<TuiSessionInfo>>()
   const listeners = new Map<string, Set<TuiEventHandler>>()
@@ -610,6 +627,15 @@ export function createFakeTuiContext(): FakeTuiHarness {
         return () => void disposedSlots.push(claim)
       },
       toast: { show: (options) => void toasts.push(options) },
+      dialog: {
+        show: (render) => void dialogs.splice(0, dialogs.length, { render, options: {} }),
+        set: (options) => {
+          const open = dialogs.at(-1)
+          if (open) open.options = options
+        },
+        clear: () => void dialogs.splice(0),
+      },
+      router: { current: () => route },
     },
     data: {
       on: (type, handler) => {
@@ -618,7 +644,19 @@ export function createFakeTuiContext(): FakeTuiHarness {
         listeners.set(type, set)
         return () => void set.delete(handler as TuiEventHandler)
       },
-      session: { get: (sessionID) => sessions.get(sessionID) },
+      session: {
+        get: (sessionID) => sessions.get(sessionID),
+        // host의 `resolveRoot`(opencode `packages/client/src/solid/data.ts`)처럼 `parentID`를 따라 올라간다. 모르는 세션은 자신이 root이다.
+        root: (sessionID) => {
+          const seen = new Set([sessionID])
+          let current = sessionID
+          for (let parentID = sessions.get(current)?.parentID; parentID && !seen.has(parentID); parentID = sessions.get(current)?.parentID) {
+            seen.add(parentID)
+            current = parentID
+          }
+          return current
+        },
+      },
     },
     storage: {
       memory: (key, memoryOptions) => {
@@ -629,6 +667,9 @@ export function createFakeTuiContext(): FakeTuiHarness {
         return [shared, (mutation) => setShared(produce(mutation))]
       },
     },
+    // fake는 dialog를 그리지 않는다. 그래서 dialog의 키와 색을 읽는 코드는 실행되지 않는다.
+    keymap: { layer: () => {} },
+    theme: {} as TuiContext["theme"],
   }
 
   return {
@@ -636,9 +677,11 @@ export function createFakeTuiContext(): FakeTuiHarness {
     slots,
     disposedSlots,
     toasts,
+    dialogs,
     rpcCalls,
     setRpcCall: (handler) => void (rpcHandler = handler),
     setSession: (sessionID, session) => void sessions.set(sessionID, session),
+    navigate: (next) => void (route = next),
     emit: (type, event) => {
       for (const handler of listeners.get(type) ?? []) handler(event as never)
     },

@@ -1,6 +1,19 @@
 // memory 기능의 훅과 도구를 연결한다. senpi omo-senpi `components/memory/index.ts`, `wiring.ts`(oh-my-openagent ceec5ecc4b)에서
 // memory core(도구, projection, 읽은 버전 기록, 자기 repo 읽기 권한), transcript journal, usage ledger, reflection을 연결한다.
 // 연결 코드는 이 패키지의 MIT 코드이다.
+import { isUserTopLevelSession } from "../internal-session.ts"
+import { identityContext } from "./context"
+import { createCompactedMessageCount } from "./recall-compacted"
+import { createMemoryRecallWiring, createSharedRecallCorpusCache, resolveAgentRecallSettings } from "./recall-wiring"
+import { memoryConfig } from "./worker/config"
+import { createModelRegistry } from "./worker/model-registry"
+import { noticeToast } from "./worker/notice-box"
+import { createKibitzerComposition, type KibitzerComposition } from "./kibitzer"
+import { bindKibitzerInputs, createKibitzerEvents } from "./kibitzer/hooks"
+import { registerKibitzerRuntime } from "./kibitzer/task-runtime"
+import { encodeKibitzerSessionId } from "./kibitzer/observe-paths"
+import { GATE_ENTRY_TYPE, NUDGED_ENTRY_TYPE, UNAVAILABLE_ENTRY_TYPE, renderKibitzerGateEntry, renderKibitzerNudgedEntry, renderKibitzerUnavailableEntry } from "./kibitzer/notice"
+import { SESSION_SHUTDOWN_DRAIN_BUDGET_MS } from "./shutdown-drain"
 import type { Plugin } from "@opencode/plugin"
 import type { Warn } from "../hooks.ts"
 import { safeHook, skipSessionHooks } from "../hooks.ts"
@@ -79,7 +92,7 @@ export async function registerMemory(
     oneShot: (sessionID) => ctx.session.get({ sessionID }).then(isOneShotSession, () => false),
   })
   const commandDeps = (
-    deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts" | "requestReflection" | "requestDream" | "reflectionLockFix" | "people">,
+    deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts" | "requestReflection" | "requestDream" | "reflectionLockFix" | "people" | "transcripts">,
   ): MemoryCommandDeps => ({
     ...deps,
     settings,
@@ -132,8 +145,10 @@ export async function registerMemory(
     sessionStartedAtMs: async (sessionID) => (await ctx.session.get({ sessionID })).time.created,
     warn: options.warn,
   })
+  const runtime = await registerKibitzerRuntime(ctx, directory, (error) => void options.warn(error), now)
+  const compacted = createCompactedMessageCount(ctx)
   const notice = createMemoryNotice({ sessions, settings, projection, nudge, log: options.log, warn: options.warn, notify: options.notify })
-  const facts = await registerFactsExtractor(ctx, { sessions, settings, categories: options.categories ?? {}, excludeModels: options.excludeModels ?? [], warn: options.warn, log: options.log, now,
+  const facts = await registerFactsExtractor(ctx, { sweepKibitzer: runtime.sweep, sessions, settings, categories: options.categories ?? {}, excludeModels: options.excludeModels ?? [], warn: options.warn, log: options.log, now,
     ...(options.factsDeadlineMs === undefined ? {} : { deadlineMs: options.factsDeadlineMs }),
   })
   const peopleAsk = await registerPeopleAsk(ctx, {
@@ -142,8 +157,42 @@ export async function registerMemory(
   })
   // senpi의 facts 자식과 `/people --ask` 자식은 persona만 받는 bare 실행이다(`--no-extensions`). 그래서 memory의 다른 훅은
   // 그 세션에서 실행하지 않는다. 요청을 persona와 허용한 도구로 줄이는 것은 각 자식의 훅이다.
-  const own = skipSessionHooks(ctx, (sessionID) => facts.isExtraction(sessionID) || peopleAsk.isAsking(sessionID))
+  const own = skipSessionHooks(ctx, (sessionID) => runtime.isKibitzer(sessionID) || facts.isExtraction(sessionID) || peopleAsk.isAsking(sessionID))
   // omo `dream-trigger.ts`의 `hasPendingMessages`와 `agent_start`·`session_abort` 초기화이다(`session-input-watch.ts`).
+  const logger = createComponentLogger(options.log, options.warn)
+  const corpusCache = createSharedRecallCorpusCache(logger)
+  const resolveContext = (id: string) => {
+    const session = sessions.peek(id)
+    return session && identityContext(session)
+  }
+  let stopping = false
+  const allow = async (id: string) => {
+    if (stopping || runtime.isKibitzer(id) || facts.isExtraction(id) || peopleAsk.isAsking(id)) return false
+    // 구독은 다른 디렉터리의 inbox 이벤트도 받는다. 그 세션의 플러그인만 wake를 시작한다.
+    const info = await ctx.session.get({ sessionID: id })
+    if (info.location.directory !== directory || !isUserTopLevelSession(info)) return false
+    const session = await sessions.get(id)
+    return !stopping && session !== undefined && resolveAgentRecallSettings(settings, session.identity).enabled
+  }
+  const appendEntry = (id: string, type: string, data?: unknown) => {
+    const render = type === NUDGED_ENTRY_TYPE ? renderKibitzerNudgedEntry
+      : type === GATE_ENTRY_TYPE ? renderKibitzerGateEntry : type === UNAVAILABLE_ENTRY_TYPE ? renderKibitzerUnavailableEntry : undefined
+    const spec = render?.({ data: data as Parameters<typeof renderKibitzerGateEntry>[0]["data"] })
+    if (spec) void options.notify(id, noticeToast(spec)).catch(options.warn)
+  }
+  const recall = createMemoryRecallWiring({
+    env: process.env, resolveContext, resolveSettings: () => settings, session: ctx.session, corpusCache, logger,
+    drainQueued: (id, context) => kibitzer.delivery.drainForPrompt(id, context),
+    trace: (id, record) => appendEntry(id, NUDGED_ENTRY_TYPE, { ...record, via: kibitzer.delivery.via(id) }),
+  })
+  const kibitzer: KibitzerComposition = createKibitzerComposition({
+    env: process.env, cwd: () => directory, resolveContext, recall, corpusCache, appendEntry, logger,
+    loadConfig: () => memoryConfig({ memory: settings, categories: options.categories ?? {}, excludeModels: options.excludeModels ?? [] }),
+    modelRegistry: async () => createModelRegistry((await ctx.model.list({ location: { directory } })).data),
+    childStarter: { createSession: runtime.createSession },
+  })
+  const capture = createKibitzerEvents()
+  kibitzer.registerHooks(capture)
   const inputs = createSessionInputWatch(ctx.event, {
     runChanged: (sessionID) => reflection.input(sessionID),
     warn: (error) => void options.warn(error),
@@ -159,6 +208,7 @@ export async function registerMemory(
     // omo `dream-trigger.ts`의 `isIdleNow`(`isIdle` && !`hasPendingMessages`)이다(`session-input-watch.ts` `idleProbe`).
     isIdle: idleProbe(ctx.session, inputs),
     pressureReached: projection.pressureReached,
+    ownedSidecars: () => new Set(kibitzer.activeSessions().map(encodeKibitzerSessionId)),
     ...(options.dreamScheduler === undefined ? {} : { dreamScheduler: options.dreamScheduler }),
   })
 
@@ -185,11 +235,23 @@ export async function registerMemory(
       requestReflection: reflection.requestReflection,
       requestDream: reflection.requestDream,
       reflectionLockFix: reflection.reflectionLockFix,
-      people: { ask: peopleAsk.runner, transcripts: () => OpencodeSessionProvider.load(ctx.session), warn: (error) => void options.warn(error) },
+      people: { ask: peopleAsk.runner },
+      transcripts: { load: () => OpencodeSessionProvider.load(ctx.session), warn: (error) => void options.warn(error) },
     }),
   )
   await own.session.hook("context", safeHook(options.warn, projection.context))
-  await own.session.hook("context", safeHook(options.warn, notice.context))
+  await own.session.hook("context", safeHook(options.warn, async (event) => {
+    let recallForRequest: Awaited<ReturnType<KibitzerComposition["delivery"]["context"]>> | undefined
+    let count: number | undefined
+    try {
+      if (await allow(event.sessionID)) {
+        count = await compacted.count(event.sessionID).catch(error => { options.warn(error); return undefined })
+        recallForRequest = await kibitzer.delivery.context(event, recall.drain, ctx.storage)
+      }
+    } finally {
+      notice.context(event, recallForRequest, count)
+    }
+  }))
   // Omo-Turn 트레일러와 nudge의 user turn 수이다. automation, goal, memory 명령이 보낸 프롬프트는 사용자 입력이 아니다
   // (senpi는 extension 입력을 세지 않는다). opencode에는 입력을 받아들인 뒤의 세션 훅이 없다. `prompt` 훅은 첨부와 스킬을 풀기
   // 전에 실행되므로, 그 단계에서 실패한 입력도 센다(senpi는 받아들인 입력만 센다). notice보다 먼저 세서 nudge가 이번 메시지를 포함한다.
@@ -211,6 +273,7 @@ export async function registerMemory(
   }))
   // omo `dream-trigger.ts:195-199`처럼 압축에서 dream 타이머를 바로 지운다. 아래 await가 실패해도 지운 상태이다.
   await own.session.hook("compaction", safeHook(options.warn, async (event) => {
+    await compacted.compacting(event.sessionID).catch(options.warn)
     reflection.compacted(event.sessionID)
     await reflection.journal(event.sessionID)
     await facts.compacting(event.sessionID)
@@ -237,9 +300,19 @@ export async function registerMemory(
     await reads.after(event)
   }))
   await ctx.permission.hook("evaluate", safeHook(options.warn, permission.evaluate))
-  const events = ctx.event.subscribe({ types: ["session.deleted"] })
+  await own.session.hook("prompt", safeHook(options.warn, async (event) => {
+    if (await allow(event.sessionID)) await kibitzer.delivery.prompt(event, recall.drain)
+  }))
+  const watcher = await bindKibitzerInputs(own, capture, { allow, warn: options.warn, hasPendingInput: inputs.hasPendingInput })
+  const events = ctx.event.subscribe({ types: ["session.deleted", "session.compaction.ended"] })
   const forget = safeHook(options.warn, async (sessionID: string) => {
     const run = sessions.peek(sessionID)?.run
+    watcher.forget(sessionID)
+    await kibitzer.onSessionShutdown(sessionID)
+    await kibitzer.delivery.forgetSteers(sessionID, ctx.storage).catch(options.warn)
+    const context = resolveContext(sessionID)
+    if (context) await kibitzer.onCompactionAccepted(sessionID, context)
+    await compacted.forget(sessionID)
     permission.forget(sessionID)
     inputs.forget(sessionID)
     guard.forget(sessionID)
@@ -250,12 +323,30 @@ export async function registerMemory(
     // 세션을 지울 때와 플러그인을 끌 때(`stop`) 한다. 나머지는 sweep이 omo 규칙으로 정리한다.
     if (run !== undefined) await finalizeIdentityRun({ run, warn: transientWarn })
   })
-  void safeHook(options.warn, async () => { for await (const event of events) await forget(event.data.sessionID) })()
+  const compact = safeHook(options.warn, async (id: string) => {
+    if (!await allow(id)) return
+    await Promise.all([kibitzer.onCompactionAccepted(id, resolveContext(id)), compacted.compacted(id)])
+  })
+  void safeHook(options.warn, async () => {
+    for await (const event of events) {
+      if (event.type === "session.compaction.ended") await compact(event.data.sessionID)
+      else await forget(event.data.sessionID)
+    }
+  })()
   // 서버가 플러그인을 끌 때이다. facts drain 뒤에 부른다(omo는 drain 뒤에 실행을 정리함).
   const stop = async () => {
     transientSweep?.cancel()
-    await reflection.stop()
+    stopping = true
+    // reflection과 같은 시각에 시작한다. 별도 종료 예산을 더하지 않는다.
+    const settleRecall = async () => {
+      await Promise.all(kibitzer.activeSessions().map((id) => kibitzer.onSessionShutdown(id)))
+      await Promise.all([runtime.settled(), kibitzer.whenIdle()])
+      await corpusCache.settled()
+    }
+    let timeout: ReturnType<typeof setTimeout>
+    const budget = new Promise<void>((resolve) => { timeout = setTimeout(resolve, SESSION_SHUTDOWN_DRAIN_BUDGET_MS) })
+    await Promise.all([reflection.stop(), Promise.race([settleRecall().catch(options.warn), budget]).finally(() => clearTimeout(timeout))])
     await Promise.all(sessions.list().map((session) => finalizeIdentityRun({ run: session.run, warn: transientWarn })))
   }
-  return { sessions, facts, reflection, stop }
+  return { sessions, facts, reflection, kibitzer, isKibitzer: runtime.isKibitzer, stop }
 }

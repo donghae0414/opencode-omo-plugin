@@ -45,6 +45,18 @@ test("shows a pushed notice as a toast for its session", async () => {
   expect(host.toasts).toEqual([notice])
 })
 
+test("shows a pushed search result as a dialog on the screen of its session", async () => {
+  // given
+  const { host } = await launch()
+  host.navigate({ type: "session", sessionID: "s" })
+
+  // when
+  await host.publishRpc(todoRpc, "notice", { ...notice, variant: "info", title: "/search", kind: "search" })
+
+  // then
+  expect({ dialogs: host.dialogs.length, toasts: host.toasts }).toEqual({ dialogs: 1, toasts: [] })
+})
+
 test("stops showing notices once the plugin is cleaned up", async () => {
   // given
   const { host, cleanup } = await launch()
