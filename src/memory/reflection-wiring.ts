@@ -240,14 +240,13 @@ export function createMemoryReflectionWiring(
   })
   shutdownDrain.registerEvaluator(dream.shutdownEvaluator())
 
-  // The identity-wide recovery pass walks every run directory the identity kept, so it can outlast the settle
-  // budget. Awaited on the turn end it cost every turn that budget and was cancelled before it could record
-  // success, so the next turn started it again (#12355). It runs beside the turn instead: once per session,
-  // cancelled only when the session is rebound or shut down, and the shutdown drain awaits the retired pass so a
-  // durable transition it already admitted finishes. It is incremental: it returns at once while no run directory
-  // or reservation file changed since a pass that left nothing to reconcile.
-  // Off the turn's budget it waits for the reflection-scheduler lock rather than deferring: the settle's own status
-  // reads hold that lock as it starts, and a deferred pass would still count as the session's one reconcile.
+  // identity 전체의 복구 pass는 그 identity가 둔 모든 run 디렉터리를 걷는다. 그래서 settle 예산보다 오래 걸릴 수 있다.
+  // turn 끝에서 기다리면 모든 turn이 그 예산을 쓰고, pass는 성공을 기록하기 전에 취소되어 다음 turn이 다시 시작한다(#12355).
+  // 그래서 turn 옆에서 실행한다. 세션마다 한 번 실행하고, 세션을 다시 bind하거나 정지할 때만 취소한다. 정지 drain은 물린 pass를
+  // 기다린다. 그래서 pass가 이미 시작한 durable 전환은 끝난다. pass는 증분이다. 할 일이 없었던 pass 뒤로 run 디렉터리나
+  // reservation 파일이 바뀌지 않았으면 바로 돌아온다.
+  // turn 예산 밖이므로 미루지 않고 reflection-scheduler lock을 기다린다. settle의 상태 읽기가 시작할 때 그 lock을
+  // 잡고, 미룬 pass도 그 세션의 한 번뚫 reconcile로 세기 때문이다.
   const sessionReconciles = new Map<string, { readonly controller: AbortController; readonly done: Promise<void> }>()
   const startSessionReconcile = (sessionID: string, identity: MemoryIdentityContext): void => {
     if (sessionReconciles.has(sessionID)) return
@@ -268,7 +267,7 @@ export function createMemoryReflectionWiring(
         }
       })
       .catch((error: unknown) => {
-        // A retired session's pass is not a failure: the next bind or turn retries from durable state.
+        // 물린 세션의 pass는 실패가 아니다. 다음 bind나 turn이 durable 상태에서 다시 한다.
         if (signal.aborted) return
         deps.logger.warn("omo-senpi memory reflection reconciliation failed after a turn", {
           error: error instanceof Error ? error.message : String(error),
@@ -278,7 +277,7 @@ export function createMemoryReflectionWiring(
         if (sessionReconciles.get(sessionID)?.controller === controller) sessionReconciles.delete(sessionID)
       })
     sessionReconciles.set(sessionID, { controller, done })
-    // Off the hook's promise, so the hook tracker no longer sees it; the drain's final work settle still must (#11135).
+    // 훅의 promise 밖이므로 훅 tracker는 이 pass를 보지 않는다. drain의 마지막 work settle은 계속 봐야 한다(#11135).
     void work.track(() => done)
   }
   const retireSessionReconcile = (sessionID: string): Promise<void> | undefined => {

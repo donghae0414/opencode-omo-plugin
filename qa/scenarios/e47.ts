@@ -8,8 +8,9 @@ import { dreamRuns, largeTurn, memoryPaths, waitForDream } from "./dream-support
 // 1. 미반영 양이 8192 바이트를 넘는 turn이 끝나면 타이머가 걸린다. 1분 안에 새 입력이 오면 타이머는 지워진다. 첫 turn 끝에서 1분이
 //    지나도 dream이 없다.
 // 2. 새 turn은 background shell(`sleep 45`)을 시작하고 끝난다. 타이머가 다시 걸린다. shell이 끝나면 opencode가 그 알림으로 세션을
-//    깨운다(사용자 입력이 아님). 깨운 turn은 foreground `sleep 40`으로 바쁘다. 그 사이에 타이머가 fire하지만 세션이 바쁘므로 dream이 없다.
-//    바쁜 동안 `session.get`의 `time.busy`가 `time.idle`보다 늦은 것을 기록한다(플러그인 probe의 근거).
+//    깨운다(사용자 입력이 아님). 깨운 turn은 foreground `sleep 40`으로 바쁘다. 깨운 실행의 시작 이벤트 `session.execution.started`가
+//    타이머를 지우므로 타이머가 fire하지 않고 dream이 없다. 바쁜 동안 `session.get`의 `time.busy`가 `time.idle`보다 늦은 것을 기록한다.
+//    fire 때의 busy probe는 이 시나리오에서 실행되지 않는다. 그 probe는 단위 테스트 `test/memory/session-input-watch.test.ts`가 확인한다.
 // 3. 깨운 turn이 끝나고 1분 동안 입력이 없으면 dream run이 예약된다. run ledger의 origin은 idle이다.
 export const E47_OPTIONS = {
   memory: { reflection: { trigger: { step_count: 0 } }, dream: { idle_minutes: 1 } },
@@ -71,7 +72,7 @@ export async function e47(host: QaHost) {
   host.observations.busyTime = woke
   host.observations.events = (await host.events()).events.slice(after).map((event) => event.type).filter((type) => type.startsWith("session."))
 
-  // then 2: 타이머가 fire할 때(WAKE turn 끝에서 1분) 세션은 바쁘고 dream이 없다
+  // then 2: WAKE turn 끝에서 1분이 지난 때 세션은 바쁘고 dream이 없다(실행 시작 이벤트가 타이머를 지웠다)
   await Bun.sleep(Math.max(0, wakeSettle + IDLE_MS + 5_000 - Date.now()))
   const atFire = await sessionTime(host, a.sessionID)
   host.observations.atTimerFire = { time: atFire, busy: busy(atFire), dreams: dreamRuns(paths) }

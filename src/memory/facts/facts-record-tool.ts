@@ -162,7 +162,7 @@ function errorResult(reason: string): FactsRecordToolResult {
   }
 }
 
-/** A call's arguments with every object's keys sorted, so a resend that only reorders keys is the same call (#10929). */
+/** 모든 객체의 키를 정렬한 호출 인자이다. 그래서 키 순서만 다른 재전송은 같은 호출이다(#10929). */
 function canonicalCall(value: unknown): string {
   return JSON.stringify(value, (_key, entry: unknown) =>
     entry !== null && typeof entry === "object" && !Array.isArray(entry)
