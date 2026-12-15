@@ -169,6 +169,26 @@ describe("people-ask runner", () => {
     })
   })
 
+  test("#given text parts past the 32K limit #when the runner reads the answer #then it appends whole parts while under the limit and never cuts one", async () => {
+    // given: omo `runChild`처럼 길이가 한도 미만인 동안 조각을 통째로 붙인다
+    const { host, ask } = await harness()
+    const first = "a".repeat(32 * 1024 - 1)
+    const second = "답".repeat(100)
+    host.setWait(async ({ sessionID }) => {
+      host.setSession(sessionID, { ...(await host.context.session.get({ sessionID })), outcome: "succeeded" } as SessionInfo)
+      host.setMessages(sessionID, [
+        { id: "msg_a", type: "assistant", agent: PEOPLE_ASK_AGENT, model: { id: "gpt-6-luna", providerID: "openai" }, time: { created: 2 },
+          content: [{ type: "text", text: first }, { type: "text", text: second }, { type: "text", text: "dropped" }] },
+      ] as never)
+    })
+
+    // when
+    const answer = await ask.runner(request)
+
+    // then
+    expect(answer).toBe(first + second)
+  })
+
   test("#given another session #when its context hook runs #then the people-ask hook leaves it alone", async () => {
     // given
     const { host } = await harness()

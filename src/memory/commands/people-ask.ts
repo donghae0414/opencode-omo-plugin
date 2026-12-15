@@ -8,7 +8,8 @@
 //   리마인더, QA E55 실측)는 여기서 뺀다. memory의 다른 훅은 그 세션에서 돌지 않는다(`register.ts`의 `skipSessionHooks`).
 // - 모델은 같은 `resolveReflectionModel("quick", ...)`이고 thinking은 opencode variant이다. 모델이 없으면 omo처럼 ABSTENTION_LINE이다.
 // - 기한(120초)이 지나면 세션을 멈추고 ABSTENTION_LINE이다(omo: 자식을 SIGKILL). 턴이 성공하지 않거나 답이 비면 ABSTENTION_LINE이다
-//   (omo: 종료 코드가 0이 아니거나 출력이 빔). 답은 마지막 assistant 메시지의 text이고 32KB까지이다(omo: stdout 32KB).
+//   (omo: 종료 코드가 0이 아니거나 출력이 빔). 답은 마지막 assistant 메시지의 text이다. 32K 한도는 omo와 같은 규칙이다
+//   (`answerOf` 참고).
 // Dialectic-lite: a quick child that answers one question about one person from
 // the evidence the command already gathered (card, observations, /search hits).
 //
@@ -157,12 +158,19 @@ export async function registerPeopleAsk(
   return { runner, isAsking: (sessionID) => asking.has(sessionID) }
 }
 
-/** 마지막 assistant 메시지의 text 조각이다(omo: 자식의 stdout). */
+/**
+ * 마지막 assistant 메시지의 text 조각이다(omo: 자식의 stdout). omo `runChild`는 모은 문자열의 길이(UTF-16 코드 단위)가
+ * `MAX_OUTPUT_BYTES` 미만인 동안 stdout chunk를 통째로 붙이고, 자르지 않는다. 여기는 답이 한 번에 오므로 text 조각을
+ * chunk로 보고 같은 규칙을 쓴다.
+ */
 function answerOf(messages: readonly unknown[]): string {
   const last = messages.findLast((message) => isRecord(message) && message.type === "assistant")
   const content = isRecord(last) && Array.isArray(last.content) ? last.content : []
-  const text = content.flatMap((part) => (isRecord(part) && part.type === "text" && typeof part.text === "string" ? [part.text] : [])).join("")
-  return text.slice(0, MAX_OUTPUT_BYTES).trim()
+  let text = ""
+  for (const part of content) {
+    if (isRecord(part) && part.type === "text" && typeof part.text === "string" && text.length < MAX_OUTPUT_BYTES) text += part.text
+  }
+  return text.trim()
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
