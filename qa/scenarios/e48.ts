@@ -27,9 +27,9 @@ export async function e48(host: QaHost) {
   check(dreamRuns(paths).length === 0, "a dream started before the server stopped")
 
   // when: 서버를 끈다(QaHost.restart는 SIGTERM으로 끄고 새 서버를 시작한다)
+  // `stoppedAt`은 옛 서버 프로세스가 끝난 시각이다(새 서버 시작 전). 자식의 결과 기록은 그 뒤여야 한다.
   const pid = host.env.serverPid
-  await host.restart()
-  const stoppedAt = Date.now()
+  const { stoppedAt } = await host.restart()
   host.observations.stoppedServer = { pid, stoppedAt }
 
   // then 1: drain이 shutdown dream을 예약하고 자식을 시작했다

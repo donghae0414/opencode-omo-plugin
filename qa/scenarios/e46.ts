@@ -19,6 +19,8 @@ import { git, memoryPaths, readJson, runLedger, waitForCompletion } from "./drea
 //    receipts는 방금 merge된 dream을 보인다.
 // 4. 죽은 launcher의 예약(ghost reservation)을 심으면 /doctor가 경고하고, `--fix --dry-run`은 고칠 것을 보이기만 하고 파일을 두고,
 //    `--fix`는 예약을 치운다.
+// 플랫폼 조건: Linux에서만 실행한다. 자식 sandbox가 `bwrap`인지 확인하고(2), 죽은 launcher는 이 시나리오가 시작해서 끝난 프로세스의
+// pid로 만든다(4). 그 pid는 시나리오 동안 다시 쓰이지 않는다고 본다.
 export const E46_OPTIONS = {
   memory: { reflection: { trigger: { step_count: 0 } } },
   categories: { quick: { model: "openai/gpt-6-luna" } },
@@ -30,11 +32,11 @@ export const DREAM_FOCUS =
   `Across these conversations the user asked, more than once, that I explain each change before I make it. ` +
   `Consolidate that: append the sentence "${LINE}" as a new last line of system/persona.md, and commit that change.`
 
-// 3a `core/reflection/reservation.ts`의 예약 기록 모양이다. launcher는 이 호스트에서 이미 끝난 pid이다(리눅스 pid 최댓값 근처).
-const ghost = (runId: string) => ({
+// 3a `core/reflection/reservation.ts`의 예약 기록 모양이다. launcher는 이 호스트에서 방금 끝난 프로세스의 pid이다.
+const ghost = (runId: string, launcherPid: number) => ({
   runId,
   reservedAt: "2026-08-18T07:01:33.240Z",
-  launcherPid: 4_194_000,
+  launcherPid,
   launcherHostname: hostname(),
   launcherProcessStart: "ps-lstart:old",
   request: { trigger: "dream", origin: "shutdown", conversationIds: [], snapshots: [] },
@@ -94,10 +96,12 @@ export async function e46(host: QaHost) {
   for (const prefix of ["[ok] worktrees:", "[ok] abandoned-runs:", "[ok] quarantined-runs:", "[ok] receipts: dream merged", "[ok] reservation:", "] reflection-health:", "[ok] runtime-size:"])
     check(doctor.message?.includes(prefix), `/doctor lacks "${prefix}"`)
 
-  // when / then 4: ghost reservation
+  // when / then 4: 죽은 launcher의 예약
   const active = join(paths.reflection, "active.lock")
   check(!existsSync(active), "a reservation is still active after the dream finished")
-  writeFileSync(active, JSON.stringify(ghost("reflection-run-990")))
+  const exited = Bun.spawnSync([process.execPath, "-e", ""])
+  check(exited.exitCode === 0, "the short-lived launcher process did not run")
+  writeFileSync(active, JSON.stringify(ghost("reflection-run-990", exited.pid)))
   const warned = await memoryCommand(host, a, "doctor", "", "doctorGhost")
   check(warned.message?.includes("[warn] reservation:") && warned.message.includes("reflection-run-990"), `/doctor did not warn about the ghost: ${warned.message ?? warned.error}`)
   const dry = await memoryCommand(host, a, "doctor", "--fix --dry-run", "doctorFixDryRun")

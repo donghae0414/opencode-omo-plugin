@@ -135,11 +135,13 @@ export class QaHost {
     return { sessionID: result.data.id, directory }
   }
 
-  async restart() {
+  /** 옛 서버 프로세스가 끝난 시각을 돌려준다. */
+  async restart(): Promise<{ readonly stoppedAt: number }> {
     await this.close()
     this.#stream = undefined
-    await this.env.restart({ graceful: true })
+    const stopped = await this.env.restart({ graceful: true })
     this.client = this.#connect()
+    return stopped
   }
 
   async todo({ sessionID, directory }: Session, label: string) {
