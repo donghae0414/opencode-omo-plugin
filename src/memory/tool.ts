@@ -8,7 +8,7 @@
 import type { Plugin } from "@opencode/plugin"
 import { Error as ToolError } from "@opencode/plugin/promise/tool"
 import { USER_QUOTE_RULE, resolveClaimReceipt } from "./core/provenance/claim"
-import { runMemoryTool, type MemoryToolProvenance } from "./core/tools/memory"
+import { runMemoryTool, type MemoryToolCommit, type MemoryToolProvenance } from "./core/tools/memory"
 import { MemoryStaleReadError, MemoryToolError } from "./core/tools/tool-errors"
 import { pendingConsentExchange } from "./consent.ts"
 import { prepareMemoryEngineSession } from "./engine.ts"
@@ -83,6 +83,8 @@ export function registerMemoryTool(
     readonly session: Pick<Plugin.Context["session"], "context">
     readonly warn: (error: unknown) => void
     readonly callTimeoutMs?: number
+    /** 커밋한 쓰기마다 부른다(omo `MemoryToolsOptions.onCommit`). soul 파일 알림이 쓴다. */
+    readonly onCommit?: (sessionID: string, identity: string, commit: MemoryToolCommit) => void
   },
 ) {
   /** 동의 교환은 `source: "user"`일 때만 읽는다. 대화를 읽지 못하면 교환이 없는 것으로 보고 claim을 `agent`로 낮춘다. */
@@ -134,6 +136,7 @@ export function registerMemoryTool(
                 },
               })
               stage = "report"
+              if (result.commit !== undefined) deps.onCommit?.(sessionID, session.identity, result.commit)
               return result.message
             },
             { command: params.command, stage: () => stage, timeoutMs: deps.callTimeoutMs ?? MEMORY_CALL_TIMEOUT_MS, signal },

@@ -21,7 +21,7 @@ import {
   seedNonTerminalRun,
   seedTerminalRun,
 } from "./facts-run-prune.test-support"
-import { writeRunJsonAtomic } from "../../../src/memory/facts/worker/run-artifacts"
+import { writeRunJsonAtomic } from "../../../src/memory/worker/run-artifacts"
 import { useTestTimeout } from "./test-deadline.test-support"
 
 describe("terminal facts run pruning", () => {

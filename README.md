@@ -90,7 +90,7 @@ Three more settings are recommended:
 | `keyword_detector` | `{}` | The same keys as omo's `keyword_detector`. `{ "disabled_keywords": ["ultrawork"] }`, or an `enabled_expansions` list without `"ultrawork"`, turns off the ultrawork keyword. |
 | `todo_fanout_reminder` | `true` | `false` turns off only the fan-out reminder on the first todo list of an ultrawork session (omo's `omo-senpi-todo-fanout-reminder-disabled`). |
 | `categories` | `{}` | Settings for each category agent, with a subset of the keys of omo's `categories.<name>`. See [Category agents](#category-agents). |
-| `memory` | `{}` | omo's `memory` keys `enabled` (`true`), `agent` (`"auto"`), `auto_identity` (`"path"`), `projection.max_entries_per_directory` (`0`), `projection.max_bytes` (`40960`), `compile_warn_tokens` (`30000`), `facts.enabled` (`true`), `facts.debounce_settles` (`4`), `facts.model`, `agreements.enabled` (`true`), `agreements.needs_human_threshold` (`3`), `agreements.max_items` (`64`), `nudge.enabled` (`true`) and `nudge.every_user_turns` (`10`). `enabled: false` removes the projection. The `memory` tool stays, as in senpi, and every call returns senpi's "no memory identity bound" error. See [Memory](#memory). |
+| `memory` | `{}` | omo's `memory` keys `enabled` (`true`), `agent` (`"auto"`), `auto_identity` (`"path"`), `projection.max_entries_per_directory` (`0`), `projection.max_bytes` (`40960`), `compile_warn_tokens` (`30000`), `facts.enabled` (`true`), `facts.debounce_settles` (`4`), `facts.model`, `agreements.enabled` (`true`), `agreements.needs_human_threshold` (`3`), `agreements.max_items` (`64`), `nudge.enabled` (`true`), `nudge.every_user_turns` (`10`), `reflection.*` (`enabled`, `trigger.step_count`, `trigger.on_compaction`, `merge`, `category`, `timeout_minutes`, `max_concurrent_runs`, `sandbox`), `soul.edit_notice` (`true`) and `agents.<identity>` (per-identity `reflection`, `soul`, `nudge` and `facts` overrides). `enabled: false` removes the projection. The `memory` tool stays, as in senpi, and every call returns senpi's "no memory identity bound" error. See [Memory](#memory). |
 
 The explore prompt only names the LSP tools that are registered, so with `lsp.enabled: false` or an `lsp_*` name in `disabled_tools` it never tells the model to call a missing tool. A malformed option is reported in the server log and its default is used.
 
@@ -378,7 +378,7 @@ The plugin gives the agent senpi's persistent memory core: a git repository of m
 | `/facts [retry [--conversation <id>]]` | Show the facts extractor's queue and failures; retry parked batches |
 | `/doctor [--json]` | Run the memory health checks and repair missing `name:` in skill files |
 
-senpi's recall, reflection, dream, desktop sync, people records and their commands are not in the plugin yet. [docs/harness-status.md](docs/harness-status.md) lists them.
+senpi's recall, dream, desktop sync, people records and their commands are not in the plugin yet. [docs/harness-status.md](docs/harness-status.md) lists them.
 
 ## Limitations
 

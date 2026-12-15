@@ -207,7 +207,7 @@ it("limits change and expiry lines to 20 paths each", () => {
   const expired = paths("expired", 22)
 
   // when: 하나의 notice에 변경과 만료를 렌더링한다
-  const notice = renderMemoryNotice({ nudgeTurns: undefined, flaggedAgreements: [], turn: {
+  const notice = renderMemoryNotice({ nudgeTurns: undefined, soulNotice: undefined, flaggedAgreements: [], turn: {
     revision: null, changes: { added, updated, removed: [] }, expired: expired.map((path) => ({ path, expiresAtMs: 2_000 })),
   } })
 

@@ -8,8 +8,8 @@ import { buildIdentityPaths, type MemoryIdentityPaths } from "../../../src/memor
 import { readMemoryReceipts } from "../../../src/memory/core/receipts/receipts"
 
 import { FactsTerminalWrites } from "../../../src/memory/facts/facts-terminal-writes"
-import type { MemoryReceiptsPort } from "../../../src/memory/facts/receipts-port"
-import { writeRunJsonAtomic } from "../../../src/memory/facts/worker/run-artifacts"
+import type { MemoryReceiptsPort } from "../../../src/memory/receipts-port"
+import { writeRunJsonAtomic } from "../../../src/memory/worker/run-artifacts"
 
 export const NOW = new Date("2026-08-11T10:00:00.000Z")
 export const target = { conversationId: "conversation-a", endMessageId: "m-9", endSnapshotLine: 9 }

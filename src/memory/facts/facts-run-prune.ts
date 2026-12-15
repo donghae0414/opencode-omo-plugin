@@ -34,7 +34,7 @@ import { removeTree } from "../core/fs/remove-tree"
 
 import { PRUNE_TOMBSTONE_PREFIX } from "./facts-run-cleanup"
 import { describe } from "./facts-run-storage"
-import { readRunJson } from "./worker/run-artifacts"
+import { readRunJson } from "../worker/run-artifacts"
 import type { FactsRunLedger } from "./facts-runner-types"
 
 export const FACTS_RUN_KEEP_LAST = 20

@@ -18,7 +18,7 @@ import { prepareFactsBatch } from "./facts-batch-selection"
 import { drainFactsLaunches } from "./facts-drain"
 import { FactsTerminalWrites } from "./facts-terminal-writes"
 import { launchFactsRun } from "./facts-launch"
-import { readRunJson } from "./worker/run-artifacts"
+import { readRunJson } from "../worker/run-artifacts"
 
 export type { FactsExtractorRunnerOptions, FactsLaunchInput, FactsLaunchOutcome, FactsLaunchResult, FactsModelResolution, FactsSettings } from "./facts-runner-types"
 import type {
@@ -195,6 +195,7 @@ export class FactsExtractorRunner {
         runDir,
         payload,
         model: resolution.model,
+        ...(resolution.thinking === undefined ? {} : { thinking: resolution.thinking }),
         deadlineMs,
         signal,
         launch: this.options.launch,

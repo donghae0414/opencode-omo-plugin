@@ -21,7 +21,7 @@ export interface FactsSettings {
 }
 
 export type FactsModelResolution =
-  | { readonly kind: "resolved"; readonly model: string; readonly contextWindow?: number; readonly maxTokens?: number }
+  | { readonly kind: "resolved"; readonly model: string; readonly thinking?: string; readonly contextWindow?: number; readonly maxTokens?: number }
   | { readonly kind: "unavailable"; readonly cause: string }
 
 export interface FactsLaunchInput {
@@ -33,6 +33,8 @@ export interface FactsLaunchInput {
   readonly agreementsPath?: string
   readonly tools: readonly FactsRecordTool[]
   readonly model: string
+  /** 고른 모델의 thinking 수준이다. opencode 세션 모델의 `variant`로 넘긴다. */
+  readonly thinking?: string
   readonly deadlineMs: number
   readonly oversized: boolean
   readonly onCancel: (register: () => void) => void

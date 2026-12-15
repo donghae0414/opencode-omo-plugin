@@ -1,15 +1,16 @@
 // senpi omo-senpi `components/memory/facts-wiring.ts`(oh-my-openagent ceec5ecc4b)를 이식했다.
 // 바꾼 점:
-// - 저널을 열지 않고 호출자가 넘긴 transcript 항목을 큐에 넣는다.
-// - 모델 선택과 저널 생성 포트를 제거하고 플러그인의 타입과 로그 포트를 쓴다.
+// - 모델 선택 포트(`selection`)를 제거하고 플러그인의 타입과 로그 포트를 쓴다. 모델은 추출기가 실행할 때 고른다.
 // Facts queue wiring: publishes a durable queue entry on successful settle and
 // reconciles old artifacts at session_start without launching leftover work.
 // Journal wiring is NOT extended here: it keeps its existing AppendResult contract.
 
+import { join } from "node:path"
+
 import { FactsQueue, type FactsEnqueueResult } from "../core/facts/queue"
 import type { FactsQueueEntry } from "../core/facts/schema"
 import type { MemoryIdentityPaths } from "../core/identity/layout"
-import type { TranscriptEntry } from "../core/journal/entries"
+import { TranscriptJournal } from "../core/journal/store"
 
 import type { FactsLogger } from "./facts-runner-types"
 
@@ -28,15 +29,16 @@ export interface MemoryFactsWiringOptions {
   readonly factsEnabled: () => boolean
   readonly debounceSettles?: () => number
   readonly extractor?: FactsExtractorPort
+  readonly createJournal?: (journalDir: string) => TranscriptJournal
   readonly now?: () => Date
   readonly logger?: FactsLogger
 }
 
 export interface MemoryFactsWiring {
   /** Enqueue the un-enqueued delta for a settled conversation. Never throws. */
-  enqueueSettled(conversationId: string, entries: readonly TranscriptEntry[], signal?: AbortSignal): Promise<FactsEnqueueResult>
+  enqueueSettled(conversationId: string, signal?: AbortSignal): Promise<FactsEnqueueResult>
   /** Enqueue the settled conversation delta. */
-  onSettled(conversationId: string, entries: readonly TranscriptEntry[], signal?: AbortSignal): Promise<FactsEnqueueResult>
+  onSettled(conversationId: string, signal?: AbortSignal): Promise<FactsEnqueueResult>
   /** Leftover queue entries a crashed run left behind, ready for relaunch. */
   reconcilePending(): Promise<FactsQueueEntry[]>
   /** Recover old artifacts and reset first-turn admission for a bound session, without a child. */
@@ -49,6 +51,7 @@ export interface MemoryFactsWiring {
 }
 
 export function createMemoryFactsWiring(options: MemoryFactsWiringOptions): MemoryFactsWiring {
+  const createJournal = options.createJournal ?? ((journalDir: string) => new TranscriptJournal({ journalDir }))
   const queue = new FactsQueue({
     identityPaths: options.identityPaths,
     ...(options.now === undefined ? {} : { now: options.now }),
@@ -67,9 +70,11 @@ export function createMemoryFactsWiring(options: MemoryFactsWiringOptions): Memo
   }
 
   const wiring: MemoryFactsWiring = {
-    async enqueueSettled(conversationId: string, entries: readonly TranscriptEntry[], signal?: AbortSignal): Promise<FactsEnqueueResult> {
+    async enqueueSettled(conversationId: string, signal?: AbortSignal): Promise<FactsEnqueueResult> {
       if (isAborted(signal) || !options.factsEnabled()) return DISABLED
       try {
+        const journal = createJournal(join(options.identityPaths.transcripts, conversationId))
+        const entries = await journal.readEntries()
         if (isAborted(signal) || entries.length === 0) return DISABLED
         return await queue.enqueue({
           identity: options.identity,
@@ -86,13 +91,12 @@ export function createMemoryFactsWiring(options: MemoryFactsWiringOptions): Memo
 
     async onSettled(
       conversationId: string,
-      entries: readonly TranscriptEntry[],
       signal?: AbortSignal,
     ): Promise<FactsEnqueueResult> {
       signal?.throwIfAborted()
       const pending = settledSessions.has(conversationId) ? [] : await wiring.reconcilePending()
       signal?.throwIfAborted()
-      const result = await wiring.enqueueSettled(conversationId, entries, signal)
+      const result = await wiring.enqueueSettled(conversationId, signal)
       signal?.throwIfAborted()
       if (!options.factsEnabled()) return result
       settledSessions.add(conversationId)

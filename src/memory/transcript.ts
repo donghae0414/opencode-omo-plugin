@@ -5,15 +5,11 @@
 // - `assistant.error`는 senpi `errorMessage`처럼 error 줄이다.
 // - `synthetic`, `system`, `skill`은 플러그인이나 하네스가 넣은 메시지이다. senpi가 custom 메시지를 대화로 보지 않는 것처럼 뺀다.
 //   압축, idle, 모델·에이전트 바꿈 같은 다른 항목도 senpi가 메시지가 아닌 항목을 건너뛰는 것처럼 건너뛴다.
-import { projectTranscriptEntries, type ProjectedReasoning, type ProjectedToolCall, type TranscriptEntry, type TranscriptProjection } from "./core/journal/entries"
+import type { ProjectedReasoning, ProjectedToolCall, TranscriptProjection } from "./core/journal/entries"
 
-/** 대화 메시지를 facts 큐가 읽는 기록 줄로 바꾼다. 줄의 시각은 메시지를 만든 시각이다. */
-export function transcriptEntries(messages: readonly unknown[]): TranscriptEntry[] {
-  return messages.flatMap((message) => {
-    if (!isRecord(message) || typeof message.id !== "string") return []
-    const capturedAt = createdAt(message)
-    return projections(message.id, message).flatMap((projection) => projectTranscriptEntries(projection, capturedAt))
-  })
+/** 대화 메시지를 transcript journal이 받는 projection으로 바꾼다(omo `projectSessionEntries`). */
+export function transcriptProjections(messages: readonly unknown[]): TranscriptProjection[] {
+  return messages.flatMap((message) => (isRecord(message) && typeof message.id === "string" ? projections(message.id, message) : []))
 }
 
 function projections(messageId: string, message: Readonly<Record<string, unknown>>): TranscriptProjection[] {
@@ -52,11 +48,6 @@ function errorText(error: unknown): string | undefined {
   if (typeof error === "string") return error
   if (!isRecord(error)) return undefined
   return typeof error.message === "string" && error.message.length > 0 ? error.message : stringify(error)
-}
-
-function createdAt(message: Readonly<Record<string, unknown>>): string {
-  const created = isRecord(message.time) ? message.time.created : undefined
-  return typeof created === "number" && Number.isFinite(created) ? new Date(created).toISOString() : ""
 }
 
 function stringify(value: unknown): string | undefined {

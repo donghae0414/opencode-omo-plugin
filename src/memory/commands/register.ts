@@ -5,6 +5,8 @@
 import type { Plugin } from "@opencode/plugin"
 import { DOCTOR_DESCRIPTION, runDoctor } from "./doctor.ts"
 import { FACTS_DESCRIPTION, runFacts } from "./facts.ts"
+import { REFLECT_DESCRIPTION, REFLECT_HINT, runReflect } from "./reflect.ts"
+import { SLEEPTIME_DESCRIPTION, runSleeptime } from "./sleeptime.ts"
 import { MEMFS_DESCRIPTION, runMemfs } from "./memfs.ts"
 import { MEMORY_DESCRIPTION, runMemory } from "./memory.ts"
 import { MEMORY_REPOSITORY_DESCRIPTION, MEMORY_REPOSITORY_SUBCOMMANDS, runMemoryRepository } from "./repository.ts"
@@ -34,6 +36,8 @@ const COMMANDS: ReadonlyArray<{
     hint: `<${MEMORY_REPOSITORY_SUBCOMMANDS.join("|")}> [url]`,
     run: runMemoryRepository,
   },
+  { name: "sleeptime", description: SLEEPTIME_DESCRIPTION, hint: "", run: (deps, sessionID) => runSleeptime(deps, sessionID) },
+  { name: "reflect", description: REFLECT_DESCRIPTION, hint: REFLECT_HINT, run: runReflect },
   { name: "facts", description: FACTS_DESCRIPTION, hint: "[retry [--conversation <id>]]", run: runFacts },
 ]
 

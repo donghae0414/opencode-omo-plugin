@@ -18,6 +18,7 @@ import { registerLibrarianAgent } from "./librarian/agent.ts"
 import type { Log, Warn } from "./hooks.ts"
 import { registerLoopGuard } from "./loop-guard/hook.ts"
 import { registerMemory } from "./memory/register.ts"
+import { isMemoryReflectionChild, reflectionPersonaPath, registerReflectionChild } from "./memory/reflection-child.ts"
 import { enabledLspTools, postEditDiagnosticsEnabled, registerLspTools, removeDisabledTools } from "./lsp/register.ts"
 import { readSettings } from "./options.ts"
 import { registerPlanGate } from "./plan-gate/register.ts"
@@ -122,8 +123,11 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
   await ctx.tool.hook("execute.after", safeHook(options.warn, commentChecker.after))
   await ctx.session.hook("experimental.idle", safeHook(options.warn, ({ sessionID }) => commentChecker.reset(sessionID)))
   await registerLoopGuard(ctx, options.warn)
-  const memory = await registerMemory(host, settings.memory, { warn: options.warn, log: options.log ?? log, notify: todo.notify, categories: settings.categories })
-  if (memory.facts !== undefined) extraction = memory.facts.isExtraction
+  // omo `index.ts:286-302`처럼 reflection 자식(sentinel)에서는 memory를 등록하지 않는다. 자식의 settle이 다시 memory 작업을 시작하지 않는다.
+  const memory = isMemoryReflectionChild(process.env) ? undefined : await registerMemory(host, settings.memory, {
+    warn: options.warn, log: options.log ?? log, notify: todo.notify, categories: settings.categories, excludeModels: settings.excludeModels, pluginID: todoRpc.id,
+  })
+  if (memory?.facts !== undefined) extraction = memory.facts.isExtraction
   const planGate = await registerPlanGate(ctx, options.warn)
   const lspNames = lspTools.map((tool) => tool.name)
   const astGrepTools = enabledAstGrepTools(settings)
@@ -150,8 +154,8 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
   await removeDisabledTools(ctx.tool, settings.disabledTools)
   // 종료 때 senpi 종료 drain처럼 실행 중인 facts 추출을 멈추고 기다린 뒤 LSP를 끄다.
   const stop = async () => {
-    await memory.facts?.stop()
-    await memory.stop()
+    await memory?.facts?.stop()
+    await memory?.stop()
     await stopLsp?.()
   }
   return { ...todo, store, stopLsp, stop, planGate }
@@ -160,6 +164,10 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
 export default Plugin.define({
   id: todoRpc.id,
   async setup(ctx) {
+    // memory reflection의 quick 자식(`opencode run --agent memory-reflection`)이다. senpi quick 자식은 `--no-extensions`라 omo 기능이
+    // 없다. 이 플러그인도 그 에이전트와 요청 줄이기만 등록한다.
+    const persona = reflectionPersonaPath(process.env)
+    if (persona !== undefined) return registerReflectionChild(ctx, persona)
     return (await setupPlugin(ctx)).stop
   },
 })

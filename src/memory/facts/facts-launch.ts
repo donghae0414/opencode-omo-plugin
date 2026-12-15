@@ -11,9 +11,9 @@ import { createFactsAgreementTool } from "./facts-agreement-tool"
 import { FACTS_AGREEMENTS_FILENAME } from "./facts-agreements"
 import { createFactsRecordTool, payloadExchanges } from "./facts-record-tool"
 import type { FactsExtractorRunnerOptions, FactsLaunchInput, FactsLaunchOutcome } from "./facts-runner-types"
-import { updateRunLedger, writeRunJsonAtomic, type RunOutcome } from "./worker/run-artifacts"
+import { updateRunLedger, writeRunJsonAtomic, type RunOutcome } from "../worker/run-artifacts"
 
-type RunInput = Pick<FactsLaunchInput, "runId" | "runDir" | "payload" | "model" | "deadlineMs"> & {
+type RunInput = Pick<FactsLaunchInput, "runId" | "runDir" | "payload" | "model" | "thinking" | "deadlineMs"> & {
   readonly signal: AbortSignal
   readonly launch: FactsExtractorRunnerOptions["launch"]
 }
@@ -65,6 +65,7 @@ export async function launchFactsRun(input: RunInput): Promise<boolean> {
     if (signal.aborted) return true
     result = await input.launch({
       runId, runDir, payload, payloadText, extractionPath, tools, model, deadlineMs, oversized: false, onCancel,
+      ...(input.thinking === undefined ? {} : { thinking: input.thinking }),
       ...(agreementsPath === undefined ? {} : { agreementsPath }),
     })
     if (signal.aborted || (result.status === "failed" && result.cause === "cancelled")) return true

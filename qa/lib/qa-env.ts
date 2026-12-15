@@ -315,8 +315,10 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
         const wait = Math.max(0, life - SERVICE_REFRESH_WINDOW_MS + 30_000)
         console.log(`WORKING: waiting ${Math.ceil(wait / 60_000)} min for the user service to refresh its OAuth token`)
         await Bun.sleep(wait)
+        // 사용자 서비스는 임시 작업 디렉터리를 location으로 찾지 못한다(실측: "Location not found: <임시 경로>", exit 1). 그래서
+        // 서비스가 아는 이 저장소 디렉터리에서 부른다.
         const run = track(Bun.spawn(["opencode", "run", "--server", source.url, "--model", model, "--archived", "Reply with the single word OK."], {
-          cwd: work, env: sourceEnv, stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: 120_000,
+          cwd: resolve(import.meta.dir, "..", ".."), env: sourceEnv, stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: 120_000,
         }))
         if (await run.exited !== 0) throw new QaError("the user service did not answer the refresh request")
         credentials = await exportCredentials()

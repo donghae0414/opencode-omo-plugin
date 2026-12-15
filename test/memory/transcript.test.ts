@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test"
-import { transcriptEntries } from "../../src/memory/transcript.ts"
+import { transcriptProjections } from "../../src/memory/transcript.ts"
 
 // 메시지 모양은 실제 opencode serve의 session.context 응답(QA E11 영수증, 2026-12-14)과 schema session-message.ts를 따른다.
 const user = { id: "msg_u1", type: "user", text: "Never push to main.", time: { created: 1797210346664 } }
@@ -23,23 +23,23 @@ const assistant = {
   ],
 }
 
-describe("transcriptEntries", () => {
-  it("maps user and assistant messages the way senpi journals its branch", () => {
+describe("transcriptProjections", () => {
+  it("maps user and assistant messages the way senpi projects its branch for the journal", () => {
     // when
-    const entries = transcriptEntries([user, assistant])
+    const projections = transcriptProjections([user, assistant])
 
     // then
-    expect(entries).toEqual([
-      { kind: "user", text: "Never push to main.", captured_at: "2026-12-14T01:05:46.664Z", source_line_id: "msg_u1:user", source_message_id: "msg_u1" },
-      { kind: "assistant", text: "Understood, I will use a branch.", captured_at: "2026-12-14T01:05:46.681Z", source_line_id: "msg_a1:assistant", source_message_id: "msg_a1" },
-      { kind: "reasoning", text: "Check the branch.", captured_at: "2026-12-14T01:05:46.681Z", source_line_id: "msg_a1:reasoning:0", source_message_id: "msg_a1" },
+    expect(projections).toEqual([
+      { kind: "user", messageId: "msg_u1", text: "Never push to main." },
       {
-        kind: "tool_call", name: "bash", argsText: '{"command":"git status"}', resultText: "On branch dev", resultOk: true,
-        captured_at: "2026-12-14T01:05:46.681Z", source_line_id: "msg_a1:tool:call_1", source_message_id: "msg_a1",
-      },
-      {
-        kind: "tool_call", name: "read", argsText: '{"path":"x"}', resultText: "not found", resultOk: false,
-        captured_at: "2026-12-14T01:05:46.681Z", source_line_id: "msg_a1:tool:call_2", source_message_id: "msg_a1",
+        kind: "assistant",
+        messageId: "msg_a1",
+        textBlocks: ["Understood, I will use a branch."],
+        reasoningBlocks: ["Check the branch."],
+        toolCalls: [
+          { callId: "call_1", name: "bash", argsText: '{"command":"git status"}', resultText: "On branch dev", resultOk: true },
+          { callId: "call_2", name: "read", argsText: '{"path":"x"}', resultText: "not found", resultOk: false },
+        ],
       },
     ])
   })
@@ -55,9 +55,12 @@ describe("transcriptEntries", () => {
     ]
 
     // when
-    const entries = transcriptEntries(messages)
+    const projections = transcriptProjections(messages)
 
     // then
-    expect(entries.map((entry) => [entry.kind, entry.source_line_id])).toEqual([["error", "msg_a2:error"]])
+    expect(projections).toEqual([
+      { kind: "assistant", messageId: "msg_a2", textBlocks: [], reasoningBlocks: [], toolCalls: [] },
+      { kind: "error", messageId: "msg_a2", text: "rate limited" },
+    ])
   })
 })

@@ -1,0 +1,123 @@
+// senpi omo-senpi `components/memory/commands/sleeptime.ts`, `metadata.ts`(oh-my-openagent ceec5ecc4b)를 이식했다.
+// /sleeptime -- display the resolved memory settings for the bound identity.
+//
+// Senpi has no Ink overlay equivalent, so this is a read-only view plus the
+// config-file path to edit and the manual "reflect now" and "dream" hints
+// (porting note 10).
+// 바꾼 점:
+// - 이 플러그인에 없는 설정(dream은 번들 3b, people은 이식하지 않음)의 줄과 `/dream` 안내는 없다.
+// - 결과는 다른 memory 명령처럼 TUI 알림이다. 설정 파일 경로는 omo처럼 알 수 없을 때의 문구를 쓴다.
+import type { MemorySettings } from "../../options.ts"
+import { resolveAgentFactsSettings, resolveAgentNudgeSettings, resolveAgentReflectionSettings } from "../reflection-settings"
+import { CommandOutput, NOT_BOUND, type MemoryCommandDeps } from "./shared.ts"
+
+export const SLEEPTIME_DESCRIPTION = "Show the resolved sleeptime memory settings for this identity."
+export const SLEEPTIME_OVERRIDE_MARK = " [agent override]"
+
+export interface ResolvedSleeptimeValue<T> {
+  readonly value: T
+  readonly overridden: boolean
+}
+
+export interface ResolvedSleeptimeSettings {
+  readonly reflection: {
+    readonly enabled: ResolvedSleeptimeValue<boolean>
+    readonly stepCount: ResolvedSleeptimeValue<number>
+    readonly onCompaction: ResolvedSleeptimeValue<boolean>
+    readonly merge: ResolvedSleeptimeValue<string>
+    readonly category: ResolvedSleeptimeValue<string>
+    readonly timeoutMinutes: ResolvedSleeptimeValue<number>
+    readonly sandbox: ResolvedSleeptimeValue<string>
+  }
+  readonly nudge: {
+    readonly enabled: ResolvedSleeptimeValue<boolean>
+    readonly everyUserTurns: ResolvedSleeptimeValue<number>
+  }
+  readonly facts: {
+    readonly enabled: ResolvedSleeptimeValue<boolean>
+    readonly debounceSettles: ResolvedSleeptimeValue<number>
+  }
+  readonly soul: {
+    readonly editNotice: ResolvedSleeptimeValue<boolean>
+  }
+}
+
+function resolved<T>(value: T, overridden: boolean): ResolvedSleeptimeValue<T> {
+  return { value, overridden }
+}
+
+export function resolveSleeptimeSettings(
+  settings: Pick<MemorySettings, "reflection" | "agents" | "soul" | "nudge" | "facts">,
+  agentId: string,
+): ResolvedSleeptimeSettings {
+  const agentOverride = settings.agents[agentId]
+  const reflection = agentOverride?.reflection
+  const nudge = agentOverride?.nudge
+  const facts = agentOverride?.facts
+  const soul = agentOverride?.soul
+  const effectiveReflection = resolveAgentReflectionSettings(settings, agentId)
+  const effectiveNudge = resolveAgentNudgeSettings(settings, agentId)
+  const effectiveFacts = resolveAgentFactsSettings(settings, agentId)
+
+  return {
+    reflection: {
+      enabled: resolved(effectiveReflection.enabled, reflection?.enabled !== undefined),
+      stepCount: resolved(effectiveReflection.trigger.step_count, reflection?.trigger?.step_count !== undefined),
+      onCompaction: resolved(
+        effectiveReflection.trigger.on_compaction,
+        reflection?.trigger?.on_compaction !== undefined,
+      ),
+      merge: resolved(effectiveReflection.merge, reflection?.merge !== undefined),
+      category: resolved(effectiveReflection.category, reflection?.category !== undefined),
+      timeoutMinutes: resolved(effectiveReflection.timeout_minutes, reflection?.timeout_minutes !== undefined),
+      sandbox: resolved(effectiveReflection.sandbox, reflection?.sandbox !== undefined),
+    },
+    nudge: {
+      enabled: resolved(effectiveNudge.enabled, nudge?.enabled !== undefined),
+      everyUserTurns: resolved(effectiveNudge.everyUserTurns, nudge?.every_user_turns !== undefined),
+    },
+    facts: {
+      enabled: resolved(effectiveFacts.enabled, facts?.enabled !== undefined),
+      debounceSettles: resolved(effectiveFacts.debounceSettles, facts?.debounce_settles !== undefined),
+    },
+    soul: {
+      editNotice: resolved(soul?.edit_notice ?? settings.soul.edit_notice, soul?.edit_notice !== undefined),
+    },
+  }
+}
+
+function mark(setting: ResolvedSleeptimeValue<unknown>): string {
+  return setting.overridden ? SLEEPTIME_OVERRIDE_MARK : ""
+}
+
+export async function runSleeptime(deps: MemoryCommandDeps, sessionID: string): Promise<void> {
+  const output = new CommandOutput(deps, sessionID, "/sleeptime")
+  const identity = await deps.sessions.get(sessionID)
+  if (identity === undefined) return output.fail(NOT_BOUND)
+  const agentId = identity.identity
+  const { reflection, nudge, facts, soul } = resolveSleeptimeSettings(deps.settings, agentId)
+
+  const lines = [
+    `# Sleeptime reflection: ${agentId}`,
+    "",
+    `Reflection: ${reflection.enabled.value ? "on" : "off"}${mark(reflection.enabled)}`,
+    `Step trigger: ${reflection.stepCount.value > 0 ? `every ${reflection.stepCount.value} steps` : "off"}${mark(reflection.stepCount)}`,
+    `On compaction: ${reflection.onCompaction.value ? "on" : "off"}${mark(reflection.onCompaction)}`,
+    `Merge policy: ${reflection.merge.value}${mark(reflection.merge)}`,
+    `Category: ${reflection.category.value}${mark(reflection.category)}`,
+    `Timeout: ${reflection.timeoutMinutes.value} minutes${mark(reflection.timeoutMinutes)}`,
+    `Sandbox: ${reflection.sandbox.value}${mark(reflection.sandbox)}`,
+    "",
+    `Nudge: ${nudge.enabled.value ? "on" : "off"}${mark(nudge.enabled)}`,
+    `Nudge every: every ${nudge.everyUserTurns.value} turns${mark(nudge.everyUserTurns)}`,
+    "",
+    `Facts: ${facts.enabled.value ? "on" : "off"}${mark(facts.enabled)}`,
+    `Facts debounce: debounce ${facts.debounceSettles.value} settles${mark(facts.debounceSettles)}`,
+    "",
+    `Soul: edit notice ${soul.editNotice.value ? "on" : "off"}${mark(soul.editNotice)}`,
+    "",
+    `Edit your omo config file under memory.reflection, or memory.agents.${agentId} for this identity only.`,
+    "Reflect now: /reflect [--recent N | --conversation <ids>] [focus]",
+  ]
+  await output.respond(lines.join("\n"))
+}

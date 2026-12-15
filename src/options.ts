@@ -1,9 +1,15 @@
 import type { PluginOptions } from "@opencode/plugin"
 import { CATEGORIES } from "./category/definitions.ts"
 
+/** omo.json `categories.<이름>.models`와 `fallback_models`의 항목이다. `"<provider>/<model>"` 또는 그 모델과 reasoning 값이다. */
+export type CategoryModelEntry =
+  | string
+  | { readonly model: string; readonly variant?: string; readonly reasoning?: string; readonly reasoningEffort?: string }
+
 /**
- * omo.json `categories.<이름>`의 키 중 이 플러그인이 읽는 키이다. opencode 에이전트 설정에 바로 대응하는 키만 읽는다.
- * `temperature`, `reasoningEffort`, `fallback_models` 같은 키는 opencode 에이전트에 대응하는 필드가 없다.
+ * omo.json `categories.<이름>`의 키 중 이 플러그인이 읽는 키이다. opencode 에이전트 설정에 바로 대응하는 키는 category 에이전트가 읽는다.
+ * `temperature`, `reasoningEffort` 같은 키는 opencode 에이전트에 대응하는 필드가 없다. `models`와 `fallback_models`는 opencode 에이전트에는 대응하는
+ * 필드가 없고, memory 모델 사다리(reflection, facts)만 읽는다(omo `worker/resolve-model.ts`).
  */
 export type CategorySettings = {
   readonly model?: { readonly providerID: string; readonly id: string; readonly variant?: string }
@@ -12,6 +18,8 @@ export type CategorySettings = {
   readonly description?: string
   /** 도구(권한 동작) 이름별 허용(true) 또는 거부(false)이다. */
   readonly tools?: Readonly<Record<string, boolean>>
+  readonly models?: readonly CategoryModelEntry[]
+  readonly fallbackModels?: readonly CategoryModelEntry[]
 }
 
 export type Settings = {
@@ -23,7 +31,35 @@ export type Settings = {
   readonly todoFanoutReminder: boolean
   /** category 이름별 설정이다. 설정이 없는 category는 키가 없다. */
   readonly categories: Readonly<Record<string, CategorySettings>>
+  /** omo.json `exclude_models`이다. memory 모델 사다리의 모든 단에서 뺀다. */
+  readonly excludeModels: readonly string[]
   readonly memory: MemorySettings
+}
+
+/** omo `OmoMemoryReflectionSchema`(`schema/memory.ts`)와 같은 키와 같은 기본값이다. 이식한 reflection 코드가 이 모양을 그대로 읽는다. */
+export type MemoryReflectionSettings = {
+  readonly enabled: boolean
+  readonly trigger: { readonly step_count: number; readonly on_compaction: boolean }
+  readonly merge: "auto" | "integration"
+  readonly category: string
+  readonly timeout_minutes: number
+  readonly max_concurrent_runs: number
+  readonly sandbox: "auto" | "required" | "off"
+}
+
+/** omo `OmoMemoryAgentOverridesSchema` 중 이 플러그인이 읽는 키이다. 값이 있는 키만 기본 설정을 덮어쓴다. */
+export type MemoryAgentOverrides = {
+  readonly reflection?: {
+    readonly enabled?: boolean
+    readonly trigger?: { readonly step_count?: number; readonly on_compaction?: boolean }
+    readonly merge?: "auto" | "integration"
+    readonly category?: string
+    readonly timeout_minutes?: number
+    readonly sandbox?: "auto" | "required" | "off"
+  }
+  readonly soul?: { readonly edit_notice?: boolean }
+  readonly nudge?: { readonly enabled?: boolean; readonly every_user_turns?: number }
+  readonly facts?: { readonly enabled?: boolean; readonly debounce_settles?: number; readonly model?: string }
 }
 
 /** omo.json `memory`의 키 중 이 플러그인이 읽는 키이다. 기본값은 senpi 설정 스키마(`omo-config-core` `schema/memory.ts`)와 같다. */
@@ -39,6 +75,11 @@ export type MemorySettings = {
   readonly agreements: { readonly enabled: boolean; readonly needsHumanThreshold: number; readonly maxItems: number }
   /** user turn 수가 `everyUserTurns` 이상 쌓이고 그동안 memory 쓰기가 없으면 `<memory_notice>`에 nudge 줄을 넣는다. */
   readonly nudge: { readonly enabled: boolean; readonly everyUserTurns: number }
+  readonly reflection: MemoryReflectionSettings
+  /** omo `OmoMemorySoulSchema`이다. */
+  readonly soul: { readonly edit_notice: boolean }
+  /** identity별 덮어쓰기이다(omo `memory.agents`). */
+  readonly agents: Readonly<Record<string, MemoryAgentOverrides>>
 }
 
 const MEMORY_DEFAULTS: MemorySettings = {
@@ -50,8 +91,28 @@ const MEMORY_DEFAULTS: MemorySettings = {
   facts: { enabled: true, debounceSettles: 4 },
   agreements: { enabled: true, needsHumanThreshold: 3, maxItems: 64 },
   nudge: { enabled: true, everyUserTurns: 10 },
+  reflection: {
+    enabled: true,
+    trigger: { step_count: 25, on_compaction: true },
+    merge: "auto",
+    category: "quick",
+    timeout_minutes: 15,
+    max_concurrent_runs: 1,
+    sandbox: "auto",
+  },
+  soul: { edit_notice: true },
+  agents: {},
 }
-const MEMORY_KEYS = new Set(["enabled", "agent", "auto_identity", "projection", "compile_warn_tokens", "facts", "agreements", "nudge"])
+const MEMORY_KEYS = new Set([
+  "enabled", "agent", "auto_identity", "projection", "compile_warn_tokens", "facts", "agreements", "nudge", "reflection", "soul", "agents",
+])
+const REFLECTION_KEYS = new Set(["enabled", "trigger", "merge", "category", "timeout_minutes", "max_concurrent_runs", "sandbox"])
+const TRIGGER_KEYS = new Set(["step_count", "on_compaction"])
+const SOUL_KEYS = new Set(["edit_notice"])
+const AGENT_KEYS = new Set(["reflection", "soul", "nudge", "facts"])
+const isMerge = (item: unknown): item is "auto" | "integration" => item === "auto" || item === "integration"
+const isSandbox = (item: unknown): item is "auto" | "required" | "off" => item === "auto" || item === "required" || item === "off"
+const isName = (item: unknown): item is string => typeof item === "string" && item.length > 0
 const PROJECTION_KEYS = new Set(["max_entries_per_directory", "max_bytes"])
 const FACTS_KEYS = new Set(["enabled", "debounce_settles", "model"])
 const AGREEMENTS_KEYS = new Set(["enabled", "needs_human_threshold", "max_items"])
@@ -61,7 +122,7 @@ const isBoolean = (item: unknown): item is boolean => typeof item === "boolean"
 const isCount = (value: unknown, min: number): value is number => Number.isSafeInteger(value) && (value as number) >= min
 
 /**
- * omo.json의 `memory`와 같은 모양이다. 잘못된 값은 보고하고 그 키에는 기본값을 쓴다. 이 플러그인에 없는 기능의 키(recall, reflection, sync 등)는
+ * omo.json의 `memory`와 같은 모양이다. 잘못된 값은 보고하고 그 키에는 기본값을 쓴다. 이 플러그인에 없는 기능의 키(recall, dream, sync 등)는
  * 보고하고 무시한다.
  */
 function readMemory(value: unknown, report: (problem: string) => void): MemorySettings {
@@ -70,6 +131,7 @@ function readMemory(value: unknown, report: (problem: string) => void): MemorySe
     report('option "memory" must be an object like { "enabled": true, "agent": "auto" }')
     return MEMORY_DEFAULTS
   }
+  const memory = value
   for (const key of Object.keys(value).filter((key) => !MEMORY_KEYS.has(key)))
     report(`option "memory.${key}" is not supported and is ignored`)
   const pick = <T>(key: string, valid: (item: unknown) => item is T, fallback: T, shape: string): T => {
@@ -118,21 +180,110 @@ function readMemory(value: unknown, report: (problem: string) => void): MemorySe
       enabled: nudge.pick("enabled", isBoolean, MEMORY_DEFAULTS.nudge.enabled, "true or false"),
       everyUserTurns: nudge.pick("every_user_turns", (item): item is number => isCount(item, 1), MEMORY_DEFAULTS.nudge.everyUserTurns, "a positive integer"),
     },
+    reflection: readReflection("memory.reflection", value.reflection, MEMORY_DEFAULTS.reflection, report),
+    soul: { edit_notice: readSection("memory.soul", value.soul, SOUL_KEYS, report).pick("edit_notice", isBoolean, MEMORY_DEFAULTS.soul.edit_notice, "true or false") },
+    agents: readAgents(value.agents, report),
   }
 
   function section(name: string, keys: ReadonlySet<string>) {
-    const object = pick(name, isRecord, {}, `an object with the keys ${[...keys].join(", ")}`)
-    for (const key of Object.keys(object).filter((key) => !keys.has(key)))
-      report(`option "memory.${name}.${key}" is not supported and is ignored`)
-    return {
-      pick<T, F extends T | undefined>(key: string, valid: (item: unknown) => item is T, fallback: F, shape: string): T | F {
-        const item = object[key]
-        if (item === undefined) return fallback
-        if (valid(item)) return item
-        report(`option "memory.${name}.${key}" must be ${shape}`)
-        return fallback
-      },
+    return readSection(`memory.${name}`, memory[name], keys, report)
+  }
+}
+
+/** omo `OmoMemoryReflectionSchema`와 같은 범위이다. `fallback`이 없는 키는 값이 있을 때만 넣는다(agent 덮어쓰기의 layer). */
+function readReflection(name: string, value: unknown, fallback: MemoryReflectionSettings, report: (problem: string) => void): MemoryReflectionSettings {
+  const section = readSection(name, value, REFLECTION_KEYS, report)
+  const trigger = readSection(`${name}.trigger`, isRecord(value) ? value.trigger : undefined, TRIGGER_KEYS, report)
+  return {
+    enabled: section.pick("enabled", isBoolean, fallback.enabled, "true or false"),
+    trigger: {
+      step_count: trigger.pick("step_count", (item): item is number => isCount(item, 0), fallback.trigger.step_count, "an integer of 0 or more"),
+      on_compaction: trigger.pick("on_compaction", isBoolean, fallback.trigger.on_compaction, "true or false"),
+    },
+    merge: section.pick("merge", isMerge, fallback.merge, '"auto" or "integration"'),
+    category: section.pick("category", isName, fallback.category, "a non-empty category name"),
+    timeout_minutes: section.pick("timeout_minutes", (item): item is number => isCount(item, 1), fallback.timeout_minutes, "a positive integer"),
+    max_concurrent_runs: section.pick("max_concurrent_runs", (item): item is number => isCount(item, 1), fallback.max_concurrent_runs, "a positive integer"),
+    sandbox: section.pick("sandbox", isSandbox, fallback.sandbox, '"auto", "required" or "off"'),
+  }
+}
+
+/** omo `memory.agents.<id>`이다. 값이 있는 키만 남긴다. 이 플러그인이 읽지 않는 덮어쓰기 키는 보고하고 무시한다. */
+function readAgents(value: unknown, report: (problem: string) => void): Record<string, MemoryAgentOverrides> {
+  if (value === undefined) return {}
+  if (!isRecord(value)) {
+    report('option "memory.agents" must be an object like { "my-agent": { "reflection": { "enabled": false } } }')
+    return {}
+  }
+  const result: Record<string, MemoryAgentOverrides> = {}
+  for (const [id, entry] of Object.entries(value)) {
+    const name = `memory.agents.${id}`
+    readSection(name, entry, AGENT_KEYS, report)
+    if (!isRecord(entry)) continue
+    const reflection = readReflectionLayer(`${name}.reflection`, entry.reflection, report)
+    const soul = readSection(`${name}.soul`, entry.soul, SOUL_KEYS, report).pick("edit_notice", isBoolean, undefined, "true or false")
+    // omo `OmoMemoryNudgeLayerSchema`, `OmoMemoryFactsLayerSchema`(`schema/memory.ts:231-244`)와 같은 범위이다.
+    const nudgeSection = readSection(`${name}.nudge`, entry.nudge, NUDGE_KEYS, report)
+    const nudge = definedFields({
+      enabled: nudgeSection.pick("enabled", isBoolean, undefined, "true or false"),
+      every_user_turns: nudgeSection.pick("every_user_turns", (item): item is number => isCount(item, 1), undefined, "a positive integer"),
+    })
+    const factsSection = readSection(`${name}.facts`, entry.facts, FACTS_KEYS, report)
+    const facts = definedFields({
+      enabled: factsSection.pick("enabled", isBoolean, undefined, "true or false"),
+      debounce_settles: factsSection.pick("debounce_settles", (item): item is number => isCount(item, 1), undefined, "a positive integer"),
+      model: factsSection.pick("model", isName, undefined, 'a non-empty "provider/model" string'),
+    })
+    result[id] = {
+      ...(reflection === undefined ? {} : { reflection }),
+      ...(soul === undefined ? {} : { soul: { edit_notice: soul } }),
+      ...(entry.nudge === undefined ? {} : { nudge }),
+      ...(entry.facts === undefined ? {} : { facts }),
     }
+  }
+  return result
+}
+
+/** omo `OmoMemoryReflectionLayerSchema.omit({ max_concurrent_runs })`이다. */
+function readReflectionLayer(name: string, value: unknown, report: (problem: string) => void): MemoryAgentOverrides["reflection"] {
+  if (value === undefined) return undefined
+  const keys = new Set([...REFLECTION_KEYS].filter((key) => key !== "max_concurrent_runs"))
+  const section = readSection(name, value, keys, report)
+  const trigger = readSection(`${name}.trigger`, isRecord(value) ? value.trigger : undefined, TRIGGER_KEYS, report)
+  const fields = {
+    enabled: section.pick("enabled", isBoolean, undefined, "true or false"),
+    merge: section.pick("merge", isMerge, undefined, '"auto" or "integration"'),
+    category: section.pick("category", isName, undefined, "a non-empty category name"),
+    timeout_minutes: section.pick("timeout_minutes", (item): item is number => isCount(item, 1), undefined, "a positive integer"),
+    sandbox: section.pick("sandbox", isSandbox, undefined, '"auto", "required" or "off"'),
+  }
+  const triggerFields = {
+    step_count: trigger.pick("step_count", (item): item is number => isCount(item, 0), undefined, "an integer of 0 or more"),
+    on_compaction: trigger.pick("on_compaction", isBoolean, undefined, "true or false"),
+  }
+  const triggerLayer = definedFields(triggerFields)
+  return { ...definedFields(fields), ...(Object.keys(triggerLayer).length === 0 ? {} : { trigger: triggerLayer }) }
+}
+
+/** 값이 있는 키만 남긴다(agent 덮어쓰기의 layer). */
+const definedFields = <T extends object>(object: T) => Object.fromEntries(Object.entries(object).filter(([, item]) => item !== undefined)) as T
+
+function readSection(name: string, value: unknown, keys: ReadonlySet<string>, report: (problem: string) => void) {
+  let object: Readonly<Record<string, unknown>> = {}
+  if (value !== undefined) {
+    if (isRecord(value)) object = value
+    else report(`option "${name}" must be an object with the keys ${[...keys].join(", ")}`)
+  }
+  for (const key of Object.keys(object).filter((key) => !keys.has(key)))
+    report(`option "${name}.${key}" is not supported and is ignored`)
+  return {
+    pick<T, F extends T | undefined>(key: string, valid: (item: unknown) => item is T, fallback: F, shape: string): T | F {
+      const item = object[key]
+      if (item === undefined) return fallback
+      if (valid(item)) return item
+      report(`option "${name}.${key}" must be ${shape}`)
+      return fallback
+    },
   }
 }
 
@@ -159,7 +310,17 @@ function readUltrawork(detector: unknown, report: (problem: string) => void): bo
 }
 
 const CATEGORY_NAMES = new Set(CATEGORIES.map((category) => category.name))
-const CATEGORY_KEYS = new Set(["model", "variant", "prompt_append", "disable", "description", "tools"])
+const CATEGORY_KEYS = new Set(["model", "variant", "prompt_append", "disable", "description", "tools", "models", "fallback_models"])
+const MODEL_ENTRY_KEYS = ["variant", "reasoning", "reasoningEffort"] as const
+const isModelEntry = (item: unknown): item is CategoryModelEntry =>
+  typeof item === "string" ? MODEL.test(item)
+    : isRecord(item) && typeof item.model === "string" && MODEL.test(item.model)
+      && Object.keys(item).every((key) => key === "model" || (MODEL_ENTRY_KEYS as readonly string[]).includes(key))
+      && MODEL_ENTRY_KEYS.every((key) => item[key] === undefined || typeof item[key] === "string")
+/** omo `OmoFallbackModelsSchema`처럼 문자열 하나 또는 목록이다. 목록으로 맞춘다. */
+const modelList = (value: unknown, single: boolean): CategoryModelEntry[] | undefined =>
+  single && typeof value === "string" && MODEL.test(value) ? [value]
+    : Array.isArray(value) && value.every(isModelEntry) ? value : undefined
 const MODEL = /^([^/]+)\/(.+)$/
 const isToolMap = (value: unknown): value is Record<string, boolean> =>
   isRecord(value) && Object.values(value).every((item) => typeof item === "boolean")
@@ -187,6 +348,8 @@ function readCategories(value: unknown, report: (problem: string) => void): Reco
       && optional("variant", "string") && (fields.variant === undefined || model !== null)
       && optional("prompt_append", "string") && optional("description", "string") && optional("disable", "boolean")
       && (fields.tools === undefined || isToolMap(fields.tools))
+      && (fields.models === undefined || modelList(fields.models, false) !== undefined)
+      && (fields.fallback_models === undefined || modelList(fields.fallback_models, true) !== undefined)
     if (!valid) {
       report(`option "categories.${name}" must be an object like { "model": "<provider>/<model>", "variant": "high", "prompt_append": "...", "disable": false, "description": "...", "tools": { "shell": false } }`)
       continue
@@ -203,13 +366,23 @@ function readCategories(value: unknown, report: (problem: string) => void): Reco
       ...(disable !== undefined ? { disable } : {}),
       ...(description !== undefined ? { description } : {}),
       ...(tools !== undefined ? { tools } : {}),
+      ...(fields.models === undefined ? {} : { models: modelList(fields.models, false) }),
+      ...(fields.fallback_models === undefined ? {} : { fallbackModels: modelList(fields.fallback_models, true) }),
     }
   }
   return result
 }
 
+/** omo.json `exclude_models`이다. 모델 이름 목록이다. */
+function readExcludeModels(value: unknown, report: (problem: string) => void): string[] {
+  if (value === undefined) return []
+  if (isStringList(value)) return value
+  report('option "exclude_models" must be an array of model names like ["openai/gpt-6-luna"]')
+  return []
+}
+
 /**
- * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`, `todo_fanout_reminder`, `categories`, `memory`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
+ * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`, `todo_fanout_reminder`, `categories`, `exclude_models`, `memory`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
  */
 export function readSettings(options: PluginOptions | undefined, report: (problem: string) => void): Settings {
   const lsp = options?.lsp
@@ -237,6 +410,7 @@ export function readSettings(options: PluginOptions | undefined, report: (proble
     ultrawork: readUltrawork(options?.keyword_detector, report),
     todoFanoutReminder: fanout !== false,
     categories: readCategories(options?.categories, report),
+    excludeModels: readExcludeModels(options?.exclude_models, report),
     memory: readMemory(options?.memory, report),
   }
 }

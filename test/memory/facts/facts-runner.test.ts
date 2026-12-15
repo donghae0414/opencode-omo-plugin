@@ -9,7 +9,7 @@ import { buildDefaultSeedFiles } from "../../../src/memory/core/seeds/seeds"
 import { factsQueuePaths } from "../../../src/memory/core/facts/schema"
 import { FactsExtractorRunner, type FactsExtractorRunnerOptions } from "../../../src/memory/facts/facts-runner"
 import { enqueue, findTool, fixture, onlyRunDir, runnerOptions } from "./facts-runner.test-support"
-import { writeRunJsonAtomic } from "../../../src/memory/facts/worker/run-artifacts"
+import { writeRunJsonAtomic } from "../../../src/memory/worker/run-artifacts"
 describe("facts launch ownership", () => {
   test("#given two independent runners #when they launch the same pending entry concurrently #then only one child claims it", async () => {
     // given

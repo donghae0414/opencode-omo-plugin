@@ -20,7 +20,7 @@ import type { FactsPeopleRouting } from "../core/facts/person-routing"
 
 import type { FactsIdentity, FactsLogger } from "./facts-runner-types"
 import type { FactsRunLedger } from "./facts-runner-types"
-import { updateRunLedger } from "./worker/run-artifacts"
+import { updateRunLedger } from "../worker/run-artifacts"
 
 const WRITER_ATTEMPTS = 3
 

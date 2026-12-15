@@ -11,8 +11,8 @@ import { type MemoryReceiptInput } from "../../../src/memory/core/receipts/recei
 import { reconcileFactsRuns } from "../../../src/memory/facts/facts-run-reconcile"
 import { reserveFactsRunDir } from "../../../src/memory/facts/facts-run-storage"
 import { FactsTerminalWrites } from "../../../src/memory/facts/facts-terminal-writes"
-import type { MemoryReceiptsPort } from "../../../src/memory/facts/receipts-port"
-import { writeRunJsonAtomic } from "../../../src/memory/facts/worker/run-artifacts"
+import type { MemoryReceiptsPort } from "../../../src/memory/receipts-port"
+import { writeRunJsonAtomic } from "../../../src/memory/worker/run-artifacts"
 
 
 import { factsRun, NOW, read, target, writes } from "./facts-receipts.test-support"

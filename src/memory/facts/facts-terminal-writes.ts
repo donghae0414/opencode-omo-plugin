@@ -22,11 +22,11 @@ import type { FactsFailureTarget } from "../core/facts/failures-backoff"
 import type { FactsQueueEntry } from "../core/facts/schema"
 
 import { ledgerTargets, type FactsFailurePort } from "./facts-failure-recording"
-import { emitMemoryReceipt, factsReceipt, type MemoryReceiptsPort } from "./receipts-port"
+import { emitMemoryReceipt, factsReceipt, type MemoryReceiptsPort } from "../receipts-port"
 import { cleanupTerminalFactsRun, type RemoveRunArtifact } from "./facts-run-cleanup"
 import { writeFactsFinal } from "./facts-run-storage"
 import type { FactsRunLedger } from "./facts-runner-types"
-import { readRunJson, writeRunJsonAtomic } from "./worker/run-artifacts"
+import { readRunJson, writeRunJsonAtomic } from "../worker/run-artifacts"
 import { join } from "node:path"
 
 export type FactsTerminalOutcome = "committed" | "no_facts" | "failed" | "parent_dirty"

@@ -1,9 +1,14 @@
 // memory 기능의 훅과 도구를 연결한다. senpi omo-senpi `components/memory/index.ts`, `wiring.ts`(oh-my-openagent ceec5ecc4b)에서
-// memory core(도구, projection, 읽은 버전 기록, 자기 repo 읽기 권한)만 옮겼다. 연결 코드는 이 패키지의 MIT 코드이다.
+// memory core(도구, projection, 읽은 버전 기록, 자기 repo 읽기 권한), transcript journal, usage ledger, reflection을 연결한다.
+// 연결 코드는 이 패키지의 MIT 코드이다.
 import type { Plugin } from "@opencode/plugin"
 import type { Warn } from "../hooks.ts"
 import { safeHook, skipSessionHooks } from "../hooks.ts"
 import type { CategorySettings, MemorySettings } from "../options.ts"
+import { createComponentLogger } from "./component-logger"
+import { touchesSoulPath } from "./core/soul/paths"
+import { createMemoryReflectionWiring } from "./reflection-wiring"
+import { renderSoulUpdatedEntry, SOUL_UPDATED_ENTRY_TYPE, type SoulUpdatedRecord } from "./soul-notice"
 import { useMemoryHookMigration } from "./core/git/hook-migration"
 import { defaultMemoryRoot } from "./core/identity/layout"
 import { migrateMemoryHooks } from "./core/memfs/hooks"
@@ -21,6 +26,7 @@ import { registerAgreementsCommand } from "./agreements-command.ts"
 import { registerMemoryCommands } from "./commands/register.ts"
 import { MEMORY_COMMAND_SOURCE, type MemoryCommandDeps } from "./commands/shared.ts"
 import { createMemoryNudge } from "./nudge.ts"
+import { resolveAgentNudgeSettings } from "./reflection-settings"
 import { registerFactsExtractor } from "./extractor.ts"
 import { createMemoryNotice } from "./notice.ts"
 import { createMemorySessions, type MemorySessions } from "./sessions.ts"
@@ -30,6 +36,7 @@ type Context = Pick<Plugin.Context, "tool" | "event" | "storage"> & {
   readonly command: Pick<Plugin.Context["command"], "transform">
   readonly agent: Pick<Plugin.Context["agent"], "transform">
   readonly model: Pick<Plugin.Context["model"], "list">
+  readonly plugin: Pick<Plugin.Context["plugin"], "list">
   readonly session: Pick<Plugin.Context["session"], "hook" | "context" | "get" | "create" | "prompt" | "wait" | "interrupt" | "remove">
   readonly permission: Pick<Plugin.Context["permission"], "hook">
   readonly location: { readonly directory: string }
@@ -42,8 +49,12 @@ export async function registerMemory(
     readonly warn: Warn
     readonly log: (message: string) => void
     readonly notify: (sessionID: string, notice: Notice) => Promise<void>
-    /** facts 추출기가 `categories.quick` 모델을 고를 때 읽는다. */
+    /** facts 추출기와 reflection 모델 사다리가 읽는다. */
     readonly categories?: Readonly<Record<string, CategorySettings>>
+    /** memory 모델 사다리가 빼는 모델이다(omo `exclude_models`). */
+    readonly excludeModels?: readonly string[]
+    /** 이 플러그인의 id이다. reflection 자식에서 나머지 플러그인을 끌 때 빼고 남긴다. */
+    readonly pluginID?: string
     readonly now?: () => number
     /** 테스트만 넘긴다. 기본값은 `~/.opencode-omo/memory`이다. */
     readonly memoryRoot?: string
@@ -60,7 +71,7 @@ export async function registerMemory(
     // omo `isOneShotSurface`처럼 알 수 없는 세션(세션 정보를 읽지 못함)은 대화형으로 보고 durable 경로를 쓴다.
     oneShot: (sessionID) => ctx.session.get({ sessionID }).then(isOneShotSession, () => false),
   })
-  const commandDeps = (deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts">): MemoryCommandDeps => ({
+  const commandDeps = (deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts" | "requestReflection">): MemoryCommandDeps => ({
     ...deps,
     settings,
     notify: options.notify,
@@ -106,20 +117,40 @@ export async function registerMemory(
     },
   })
   const nudge = createMemoryNudge({
-    settings: () => settings.nudge,
+    settings: (identity) => resolveAgentNudgeSettings(settings, identity),
     userTurns: sessions.userTurns,
     sessionStartedAtMs: async (sessionID) => (await ctx.session.get({ sessionID })).time.created,
     warn: options.warn,
   })
   const notice = createMemoryNotice({ sessions, settings, projection, nudge, log: options.log, warn: options.warn, notify: options.notify })
-  const facts = await registerFactsExtractor(ctx, { sessions, settings, categories: options.categories ?? {}, warn: options.warn, log: options.log,
+  const facts = await registerFactsExtractor(ctx, { sessions, settings, categories: options.categories ?? {}, excludeModels: options.excludeModels ?? [], warn: options.warn, log: options.log,
     ...(options.factsDeadlineMs === undefined ? {} : { deadlineMs: options.factsDeadlineMs }),
   })
   // senpi의 facts 자식은 persona만 받는 bare 실행이다. 그래서 memory의 다른 훅은 추출 세션에서 실행하지 않는다.
   // 추출 요청을 persona와 두 record 도구로 줄이는 것은 추출기 자신의 훅이다.
   const own = skipSessionHooks(ctx, facts.isExtraction)
+  const reflection = createMemoryReflectionWiring(ctx, {
+    sessions,
+    settings: { categories: options.categories ?? {}, excludeModels: options.excludeModels ?? [], memory: settings },
+    directory,
+    pluginID: options.pluginID ?? "",
+    notify: options.notify,
+    logger: createComponentLogger(options.log, options.warn),
+  })
 
-  await registerMemoryTool(ctx.tool, { sessions, ...tool })
+  await registerMemoryTool(ctx.tool, {
+    sessions,
+    ...tool,
+    // senpi `memory-notice-wiring.ts` `onCommit`: soul 파일을 바꾼 memory 도구 커밋은 사람에게 보이는 알림 하나를 남긴다
+    // (`soul.edit_notice`, identity 덮어쓰기 우선). 오너 결정 B3-Q6에 따라 TUI toast이다.
+    onCommit: (sessionID, identity, commit) => {
+      const editNotice = settings.agents[identity]?.soul?.edit_notice ?? settings.soul.edit_notice
+      if (!touchesSoulPath(commit.affectedPaths) || !editNotice) return
+      const api = reflection.completionApi(sessionID)
+      api.registerEntryRenderer(SOUL_UPDATED_ENTRY_TYPE, renderSoulUpdatedEntry)
+      api.appendEntry(SOUL_UPDATED_ENTRY_TYPE, { sha: commit.sha, subject: commit.subject, affectedPaths: commit.affectedPaths } satisfies SoulUpdatedRecord)
+    },
+  })
   await registerAgreementsCommand(ctx.command, { sessions, notify: options.notify, now })
   await registerMemoryCommands(
     ctx.command,
@@ -127,6 +158,7 @@ export async function registerMemory(
       sessions,
       bustPromptCache: projection.refresh,
       launchFacts: facts.launch,
+      requestReflection: reflection.requestReflection,
     }),
   )
   await own.session.hook("context", safeHook(options.warn, projection.context))
@@ -138,6 +170,20 @@ export async function registerMemory(
     const source = event.metadata?.["source"]
     if (event.metadata?.["automation"] !== undefined || source === "goal" || source === MEMORY_COMMAND_SOURCE) return
     await sessions.countUserTurn(event.sessionID, event.messageID)
+    // omo `afterBind`와 `userActivity`: 이 프로세스에서 세션의 첫 사용자 입력이면 journal을 reconcile하고 live 세션으로 bind한다.
+    await reflection.prompted(event.sessionID)
+  }))
+  // omo `wiring-static.ts:178-216`의 settle 순서: journal reconcile → facts → reflection. opencode `experimental.idle`은 turn이
+  // 정상으로 끝날 때만 실행된다. 압축 직전(`compaction`)에는 journal과 facts 큐만 채우고 다음 settle이 압축을 평가하게 한다.
+  await own.session.hook("experimental.idle", safeHook(options.warn, async (event) => {
+    await reflection.journal(event.sessionID)
+    await facts.onSettled(event.sessionID)
+    await reflection.settled(event.sessionID)
+  }))
+  await own.session.hook("compaction", safeHook(options.warn, async (event) => {
+    await reflection.journal(event.sessionID)
+    await facts.compacting(event.sessionID)
+    reflection.compacted(event.sessionID)
   }))
   // senpi `prompt.ts`처럼 notice 입력의 실패는 경고만 남기고 notice 없이 보낸다.
   await own.session.hook("prompt", safeHook(options.warn, notice.prompt))
@@ -153,6 +199,7 @@ export async function registerMemory(
   await own.tool.hook("execute.before", safeHook(options.warn, async (event) => {
     permission.before(event)
     await reads.before(event)
+    reflection.toolCall(event.sessionID, event.tool, event.input)
   }))
   await own.tool.hook("execute.after", safeHook(options.warn, async (event) => {
     permission.after(event)
@@ -166,7 +213,8 @@ export async function registerMemory(
     permission.forget(sessionID)
     guard.forget(sessionID)
     nudge.forget(sessionID)
-    await Promise.all([sessions.forget(sessionID), projection.forget(sessionID), facts.forget(sessionID)])
+    reflection.forget(sessionID)
+    await Promise.all([sessions.forget(sessionID), projection.forget(sessionID)])
     // omo `session_shutdown`처럼 세션을 놓은 뒤 transient 실행 루트를 정리한다. opencode 서브에이전트 세션에는 끝 이벤트가 없어서
     // 세션을 지울 때와 플러그인을 끌 때(`stop`) 한다. 나머지는 sweep이 omo 규칙으로 정리한다.
     if (run !== undefined) await finalizeIdentityRun({ run, warn: transientWarn })
@@ -175,7 +223,8 @@ export async function registerMemory(
   // 서버가 플러그인을 끌 때이다. facts drain 뒤에 부른다(omo는 drain 뒤에 실행을 정리함).
   const stop = async () => {
     transientSweep?.cancel()
+    await reflection.stop()
     await Promise.all(sessions.list().map((session) => finalizeIdentityRun({ run: session.run, warn: transientWarn })))
   }
-  return { sessions, facts, stop }
+  return { sessions, facts, reflection, stop }
 }
