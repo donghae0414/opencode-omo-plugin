@@ -47,11 +47,11 @@
 
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
-| 도구 | `create_goal` | `builtin/goal/tool-registration.ts` | 완료 | #1 | `src/goal/tools.ts`, `src/goal/validation.ts` | 최상위 세션에서만 |
+| 도구 | `create_goal` | `builtin/goal/tool-registration.ts` | 완료 | #1, #25 | `src/goal/tools.ts`, `src/goal/validation.ts` | 사용자 최상위 세션에서만(자식 세션과 플러그인의 내부 작업 세션은 거부, `src/internal-session.ts`) |
 | 도구 | `update_goal` | `builtin/goal/tool-registration.ts`, `builtin/goal/transitions.ts` | 완료 | #1 | `src/goal/tools.ts`, `src/goal/transitions.ts` | `complete`/`blocked` |
 | 도구 | `get_goal` | `builtin/goal/tool-registration.ts` | 완료 | #1 | `src/goal/tools.ts` | |
-| 명령 | `/goal` (목표 설정, pause, resume, clear) | `builtin/goal/command-registration.ts` | 완료 | #1 | `src/goal/command.ts` | opencode 내장 `/goal` 문법을 따름 |
-| 훅 | `session.experimental.idle`: goal 계속 진행 | `builtin/goal/continuation.ts` | 완료 | #1 | `src/goal/continuation.ts`, `src/goal/prompt.ts` | 변화 없음 8회 또는 진전 없음 60회에서 blocked |
+| 명령 | `/goal` (목표 설정, pause, resume, clear) | `builtin/goal/command-registration.ts` | 완료 | #1, #25 | `src/goal/command.ts` | opencode 내장 `/goal` 문법을 따름. 설정·재개는 사용자 최상위 세션에서만(#25: 내부 작업 세션도 거부) |
+| 훅 | `session.experimental.idle`: goal 계속 진행 | `builtin/goal/continuation.ts` | 완료 | #1, #25 | `src/goal/continuation.ts`, `src/goal/prompt.ts` | 변화 없음 8회 또는 진전 없음 60회에서 blocked. 자식 세션과 플러그인의 내부 작업 세션에서는 이어가지 않음(backstop도 같음, #25) |
 | 훅 | `session.experimental.idle`: goal 없을 때 미완 todo 리마인더(backstop) | `builtin/goal/todo-owed-backstop.ts` | 완료 | #1 | `src/goal/backstop.ts` | 연속 2회까지 |
 | 훅 | `session.prompt`: 사용자 메시지로 재개·backstop 초기화 | `builtin/goal/direct-input-lifecycle.ts` | 완료 | #1 | `src/goal/continuation.ts` | |
 | 훅 | `tool.execute.after`: Code Mode 셸 결과 기록 | `builtin/goal/continuation.ts` | 완료 | #1 | `src/goal/continuation.ts` | 라운드의 도구 진전 판정용 |

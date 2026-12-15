@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { continuationPrompt } from "../../src/goal/prompt.ts"
+import { internalSessionMetadata } from "../../src/internal-session.ts"
 import { setupPlugin } from "../../src/server.ts"
 import { formatSummary } from "../../src/todo/rendering.ts"
 import type { TodoPhase } from "../../src/todo/state.ts"
@@ -90,6 +91,7 @@ test("create_goal creates, refuses an unfinished goal, replaces a complete one a
   // given
   const host = await fixture()
   host.setSession("child", session("child", { parentID: "s" }))
+  host.setSession("internal", session("internal", { metadata: internalSessionMetadata("memory-facts") }))
   await host.turn()
 
   // when
@@ -104,7 +106,9 @@ test("create_goal creates, refuses an unfinished goal, replaces a complete one a
   await expect(second).rejects.toThrow("cannot create a new goal because this thread already has an unfinished goal")
   expect(replaced.goal).toMatchObject({ objective: "Next", status: "active" })
   await expect(child).rejects.toThrow("goals can only be created in a top-level session")
+  await expect(host.call("create_goal", { objective: "Internal" }, "a-2", "internal")).rejects.toThrow("goals can only be created in a top-level session")
   expect(host.store.has("goal:child")).toBe(false)
+  expect(host.store.has("goal:internal")).toBe(false)
   expect(await host.parsed(host.call("get_goal", {}))).toEqual(replaced)
 })
 
@@ -286,6 +290,7 @@ test("/goal refuses child sessions and a staged revert without storing or sendin
   // given
   const host = await fixture()
   host.setSession("child", session("child", { parentID: "s" }))
+  host.setSession("internal", session("internal", { metadata: internalSessionMetadata("memory-facts") }))
   await host.goal("Ship")
   await host.goal("pause")
   host.setSession("s", session("s", { revert: { messageID: "p-1" } }))
@@ -293,6 +298,8 @@ test("/goal refuses child sessions and a staged revert without storing or sendin
 
   // when / then
   await expect(host.goal("Child", "child")).rejects.toThrow("goals can only be set in a top-level session")
+  await expect(host.goal("Internal", "internal")).rejects.toThrow("goals can only be set in a top-level session")
+  expect(host.store.has("goal:internal")).toBe(false)
   await expect(host.goal("Other")).rejects.toThrow("Finish or clear the pending revert before setting or resuming a goal.")
   await expect(host.goal("resume")).rejects.toThrow("Finish or clear the pending revert before setting or resuming a goal.")
   expect(host.store.has("goal:child")).toBe(false)

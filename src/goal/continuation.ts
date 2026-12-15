@@ -1,5 +1,6 @@
 import type { Plugin } from "@opencode/plugin"
 import { safeHook, type Warn } from "../hooks.ts"
+import { isUserTopLevelSession } from "../internal-session.ts"
 import type { TodoReader } from "../todo/reader.ts"
 import { isIncompleteTodo } from "../todo/rendering.ts"
 import { createBackstop, lastAssistantText, type Messages } from "./backstop.ts"
@@ -118,7 +119,7 @@ export async function registerContinuation(ctx: Context, { store, reader, warn, 
       expected = await store.get(sessionID, unchanged => { expected = unchanged })
       if (expected?.status !== "active" && (ctx.options?.backstop === false || (expected && expected.status !== "complete"))) return
       const info = await ctx.session.get({ sessionID })
-      if (info.parentID !== undefined) return
+      if (!isUserTopLevelSession(info)) return
       if (expected?.status === "active" && expected.boot !== currentBoot()) return await stop(sessionID, expected, { status: "paused", reason: RESTART })
       if (background.some(b => b.sessionID === sessionID && b.kind !== "shell")) return
       const messages = await ctx.session.context({ sessionID })

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { currentBoot } from "../../src/goal/store.ts"
+import { internalSessionMetadata } from "../../src/internal-session.ts"
 import { setupPlugin } from "../../src/server.ts"
 import { createFakeServerContext } from "../helpers/fake-context.ts"
 import type { SessionHookInput, SessionMessages } from "../helpers/fake-context.ts"
@@ -87,17 +88,18 @@ test("a new instance after two reminders warns once and sends no third reminder"
 })
 
 for (const suppression of ["backstop:false", "no open tasks", "paused", "blocked", "question tool", "question text",
-  "subagent", "image", "video", "codemode", "child without goal", "child with active goal"]) {
+  "subagent", "image", "video", "codemode", "child without goal", "child with active goal", "internal session with active goal"]) {
   test(`no automatic input: ${suppression}`, async () => {
     // given
     const h = await fixture(suppression !== "backstop:false")
     if (suppression === "no open tasks") await h.apply({ op: "done", task: "A" })
-    if (["paused", "blocked", "child with active goal"].includes(suppression)) {
+    if (["paused", "blocked", "child with active goal", "internal session with active goal"].includes(suppression)) {
       await h.plugin.store.create(sessionID, "finish")
       if (suppression === "paused") await h.plugin.store.update(sessionID, { status: "paused", source: "user" })
       if (suppression === "blocked") await h.plugin.store.update(sessionID, { status: "blocked", source: "model", reason: "waiting" })
     }
     if (suppression.startsWith("child")) h.setSession(sessionID, { ...await h.context.session.get({ sessionID }), parentID: "p" })
+    if (suppression.startsWith("internal")) h.setSession(sessionID, { ...await h.context.session.get({ sessionID }), metadata: internalSessionMetadata("memory-facts") })
     if (suppression === "question tool") h.setMessages(sessionID, [user, assistant(question), assistant({ type: "text", text: "waiting" })])
     if (suppression === "question text") h.setMessages(sessionID, [user, assistant({ type: "text", text: "Intro.\n\n**Ready？** Let me know." })])
     const backgrounds: SessionHookInput<"experimental.idle">["background"] = [
