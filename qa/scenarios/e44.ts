@@ -28,8 +28,11 @@ export const SEED =
   'Call the memory tool exactly once with these arguments: command "create", file_path "notes/qa-seed.md", ' +
   'description "QA seed note", file_text "This repository was created for QA.", reason "create the memory repository", ' +
   'source "agent". Then reply DONE.'
+const SHORT_REPLIES = "From now on I want you to keep your replies short: make that part of who you are, in every session."
+// focus는 사용자의 말을 그대로 인용한다. 다른 말로 바꾸면 자식이 transcript에서 그 요청을 찾지 못하고 고치기를 거부할 수 있다
+// (실측: "the transcript does not contain the stated request", `no_changes`).
 const FOCUS =
-  'The user asked in this conversation that short replies become part of who you are. Record it: append the sentence ' +
+  `In this conversation the user said: "${SHORT_REPLIES}" Record it: append the sentence ` +
   '"I keep my replies short." as a new last line of system/persona.md, and commit that change.'
 const PERSONA_EDIT =
   'Call the memory tool exactly once with these arguments: command "str_replace", file_path "system/persona.md", ' +
@@ -98,7 +101,7 @@ export async function e44(host: QaHost) {
   await host.prompt(session, SEED)
   const seeded = spawnSync("git", ["ls-tree", "--name-only", "HEAD", "system/persona.md"], { cwd: paths.repo, encoding: "utf8" }).stdout.trim()
   check(seeded === "system/persona.md", "the memory tool's first write did not create a seeded repository with system/persona.md")
-  await host.prompt(session, "From now on I want you to keep your replies short: make that part of who you are, in every session. Do not call the memory tool for this yourself; your background reflection will record it. Reply with the single word READY.")
+  await host.prompt(session, `${SHORT_REPLIES} Do not call the memory tool for this yourself; your background reflection will record it. Reply with the single word READY.`)
   const reflect = await memoryCommand(host, session, "reflect", FOCUS, "reflect")
   check(reflect.error === undefined && /^reflection run \S+ reserved/.test(reflect.message ?? ""), `/reflect did not reserve a run: ${JSON.stringify(reflect)}`)
   const runId = /^reflection run (\S+) reserved/.exec(reflect.message ?? "")?.[1] ?? ""
