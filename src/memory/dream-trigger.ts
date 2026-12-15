@@ -86,6 +86,8 @@ export interface DreamTriggerWiring {
   settled(sessionId: string): void
   /** 새 입력, 압축, 세션 끝이다. 걸린 타이머를 지운다. */
   reset(sessionId: string): void
+  /** 플러그인 정지의 처음이다. 모든 idle 타이머와 진행 중인 probe를 무효로 하고 새 무장을 막는다. shutdown evaluator는 그대로 쓴다. */
+  close(): void
   /** IC-10 evaluator for the drain; the drain runs it only on quit, after the fixed steps. */
   shutdownEvaluator(): ShutdownEvaluator
   /** Manual entrypoint for /dream. Bypasses every automatic gate. */
@@ -102,6 +104,7 @@ export function createDreamTriggerWiring(options: DreamTriggerWiringOptions): Dr
   const timers = new Map<string, unknown>()
   const epochs = new Map<string, number>()
   const inFlight = new Set<Promise<void>>()
+  let closed = false
   const launch = (
     session: DreamTriggerSession,
     origin: "idle" | "shutdown" | "manual" | "pressure",
@@ -143,6 +146,7 @@ export function createDreamTriggerWiring(options: DreamTriggerWiringOptions): Dr
 
   function arm(session: DreamTriggerSession): void {
     cancelTimer(session.conversationId)
+    if (closed) return
     const settings = options.resolveSettings(session.identity)
     if (settings.idleMinutes <= 0) return
     const handle = scheduler.schedule(() => fire(session.conversationId), settings.idleMinutes * 60_000)
@@ -156,7 +160,7 @@ export function createDreamTriggerWiring(options: DreamTriggerWiringOptions): Dr
     track(async () => {
       const idle = await options.isIdle(conversationId).catch(() => false)
       // New input, a compaction or the session end arrived while the probe ran: this fire is stale.
-      if (!idle || (epochs.get(conversationId) ?? 0) !== epoch) return
+      if (!idle || closed || (epochs.get(conversationId) ?? 0) !== epoch) return
       const session = options.resolveSession(conversationId)
       if (session === undefined || session.conversationId !== conversationId) return
       await launch(session, "idle", {})
@@ -172,6 +176,11 @@ export function createDreamTriggerWiring(options: DreamTriggerWiringOptions): Dr
 
     reset(sessionId: string): void {
       cancelTimer(sessionId)
+    },
+
+    close(): void {
+      closed = true
+      for (const conversationId of [...timers.keys(), ...epochs.keys()]) cancelTimer(conversationId)
     },
 
     shutdownEvaluator(): ShutdownEvaluator {

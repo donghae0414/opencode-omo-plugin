@@ -1,5 +1,6 @@
 // omo 원본 omo-senpi `components/memory/shutdown-drain.test.ts`(oh-my-openagent 4cda6c98f2)를 이식했다.
-// 바꾼 점: detached 단계 사례를 분리한다. 후속 작업과 로그는 기한을 두고 기다린다.
+// 바꾼 점: detached 단계 사례를 분리한다. 후속 작업과 로그는 기한을 두고 기다린다. 기한 초과는 실제 50 ms를 기다리지 않는다.
+// 시계를 기한에 둔다(남은 시간 0). 안에서 끝나는 작업은 microtask에서 끝나므로 0 ms 타이머보다 항상 먼저 끝난다.
 import { describe, expect, test } from "bun:test"
 import type { ComponentLogger } from "../../src/memory/component-logger"
 import { createShutdownDrain } from "../../src/memory/shutdown-drain"
@@ -11,7 +12,7 @@ describe("session shutdown detached work", () => {
 
     const order: string[] = []
     const { logger, warningCalls } = recordingLogger()
-    const input = { reason: "quit", sessionId: SESSION, deadlineAt: 50, now: () => 0 } as const
+    const input = { reason: "quit", sessionId: SESSION, deadlineAt: 50, now: () => 50 } as const
     const drain = createShutdownDrain({ logger, steps: recordingSteps(order) })
     drain.registerEvaluator(() => {
       order.push("d1")
@@ -22,7 +23,8 @@ describe("session shutdown detached work", () => {
       entered = true
       return new Promise<void>(() => {})
     })
-    await drain.run(input, { journalFlushed: true })
+    // 경주한 단계와 달리 drain 단계에는 아직 기한이 남아 있다.
+    await drain.run({ ...input, now: () => 0 }, { journalFlushed: true })
 
 
     expect(entered).toBe(true)
@@ -34,7 +36,7 @@ describe("session shutdown detached work", () => {
           step: "kibitzer-shutdown",
           reason: "quit",
           sessionId: SESSION,
-          remainingMs: 50,
+          remainingMs: 0,
           completedSteps: [],
         },
       },
@@ -51,7 +53,7 @@ describe("session shutdown detached work", () => {
     const released = Promise.withResolvers<string>()
 
     const raced = await drain.raceDetached(
-      { reason: "quit", sessionId: SESSION, deadlineAt: 50, now: () => 0 },
+      { reason: "quit", sessionId: SESSION, deadlineAt: 50, now: () => 50 },
       "kibitzer-shutdown",
       async () => {
         await release.promise
@@ -82,7 +84,7 @@ describe("session shutdown detached work", () => {
     const release = Promise.withResolvers<void>()
 
     await drain.raceDetached(
-      { reason: "reload", sessionId: SESSION, deadlineAt: 50, now: () => 0 },
+      { reason: "reload", sessionId: SESSION, deadlineAt: 50, now: () => 50 },
       "facts-cancel",
       async () => {
         await release.promise
@@ -102,7 +104,7 @@ describe("session shutdown detached work", () => {
 
     const order: string[] = []
     const { logger, warningCalls } = recordingLogger()
-    const input = { reason: "quit", sessionId: SESSION, deadlineAt: 50, now: () => 0 } as const
+    const input = { reason: "quit", sessionId: SESSION, deadlineAt: 50, now: () => 50 } as const
     const drain = createShutdownDrain({ logger, steps: recordingSteps(order) })
 
     const first = await drain.raceDetached(input, "kibitzer-shutdown", async () => {
@@ -120,7 +122,7 @@ describe("session shutdown detached work", () => {
           step: "facts-cancel",
           reason: "quit",
           sessionId: SESSION,
-          remainingMs: 50,
+          remainingMs: 0,
           completedSteps: ["kibitzer-shutdown"],
         },
       },

@@ -11,6 +11,8 @@
 // - dream(오너 결정 B3b-Q2, Q3): idle 타이머는 settle에서 걸고 입력·압축·세션 끝에서 지운다(omo `dream-trigger.ts`). pressure는 bind와 입력 뒤의
 //   settle마다 본다(omo `wiring.ts:296-305`, `:386-395`, `:427`). shutdown dream은 플러그인을 끌 때의 drain 끝에서만 실행한다
 //   (omo `wiring.ts:275-308`, `wiring-shutdown.ts`).
+import { join } from "node:path"
+
 import type { Plugin } from "@opencode/plugin"
 
 import type { Notice } from "../goal/notice.ts"
@@ -20,7 +22,7 @@ import type { ComponentLogger } from "./component-logger"
 import { identityContext, type MemoryIdentityContext, type MemoryPendingLedger } from "./context"
 import { InFlightReads } from "./core/compile/in-flight-reads"
 import { TranscriptJournal } from "./core/journal/store"
-import { createDreamTriggerWiring, resolveDreamTriggerSettings, type DreamFireOutcome, type DreamTriggerSession, type ManualDreamRequest } from "./dream-trigger"
+import { createDreamTriggerWiring, resolveDreamTriggerSettings, type DreamFireOutcome, type DreamTriggerScheduler, type DreamTriggerSession, type ManualDreamRequest } from "./dream-trigger"
 import { runDoctorReflectionLockFix } from "./commands/doctor-lock-fix"
 import { createMemoryMaintenance } from "./memory-maintenance"
 import { runMemorySessionShutdown } from "./memory-shutdown"
@@ -80,6 +82,8 @@ export function createMemoryReflectionWiring(
     /** 커밋된 system/ 추정이 pressure 목표(0.8 x compile_warn_tokens)에 닿았는지이다. */
     readonly pressureReached: (sessionID: string) => Promise<boolean>
     readonly now?: () => number
+    /** 테스트만 넘긴다. dream idle 타이머의 스케줄러이다. */
+    readonly dreamScheduler?: DreamTriggerScheduler
   },
 ) {
   const now = deps.now ?? Date.now
@@ -188,7 +192,7 @@ export function createMemoryReflectionWiring(
       conversationId: sessionID,
       identity: identity.identity,
       identityPaths: identity.identityPaths,
-      getJournal: async (conversationId) => new TranscriptJournal({ journalDir: `${identity.identityPaths.transcripts}/${conversationId}` }),
+      getJournal: async (conversationId) => new TranscriptJournal({ journalDir: join(identity.identityPaths.transcripts, conversationId) }),
       store: runtime.store,
       launch: (run) => void runtime.launch(run, sessionID),
     }
@@ -201,6 +205,7 @@ export function createMemoryReflectionWiring(
     isIdle: deps.isIdle,
     now,
     work,
+    ...(deps.dreamScheduler === undefined ? {} : { scheduler: deps.dreamScheduler }),
     logger: deps.logger,
   })
   const pressure = createPressureDreamAdmission({
@@ -234,6 +239,55 @@ export function createMemoryReflectionWiring(
     },
   })
   shutdownDrain.registerEvaluator(dream.shutdownEvaluator())
+
+  // The identity-wide recovery pass walks every run directory the identity kept, so it can outlast the settle
+  // budget. Awaited on the turn end it cost every turn that budget and was cancelled before it could record
+  // success, so the next turn started it again (#12355). It runs beside the turn instead: once per session,
+  // cancelled only when the session is rebound or shut down, and the shutdown drain awaits the retired pass so a
+  // durable transition it already admitted finishes. It is incremental: it returns at once while no run directory
+  // or reservation file changed since a pass that left nothing to reconcile.
+  // Off the turn's budget it waits for the reflection-scheduler lock rather than deferring: the settle's own status
+  // reads hold that lock as it starts, and a deferred pass would still count as the session's one reconcile.
+  const sessionReconciles = new Map<string, { readonly controller: AbortController; readonly done: Promise<void> }>()
+  const startSessionReconcile = (sessionID: string, identity: MemoryIdentityContext): void => {
+    if (sessionReconciles.has(sessionID)) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const done = userActivity
+      .reconcileOnce(sessionID, async () => {
+        try {
+          await reconcileThroughStaleLockReaper({
+            runtimeDir: identity.identityPaths.runtime,
+            reconcile: () =>
+              runtimeFor(identity).reconcile(signal, { skipUnchanged: true, onContention: "wait", callerSessionId: sessionID }),
+          })
+          signal.throwIfAborted()
+        } catch (error) {
+          signal.throwIfAborted()
+          logBindReconcileFailure(deps.logger, error)
+        }
+      })
+      .catch((error: unknown) => {
+        // A retired session's pass is not a failure: the next bind or turn retries from durable state.
+        if (signal.aborted) return
+        deps.logger.warn("omo-senpi memory reflection reconciliation failed after a turn", {
+          error: error instanceof Error ? error.message : String(error),
+        })
+      })
+      .finally(() => {
+        if (sessionReconciles.get(sessionID)?.controller === controller) sessionReconciles.delete(sessionID)
+      })
+    sessionReconciles.set(sessionID, { controller, done })
+    // Off the hook's promise, so the hook tracker no longer sees it; the drain's final work settle still must (#11135).
+    void work.track(() => done)
+  }
+  const retireSessionReconcile = (sessionID: string): Promise<void> | undefined => {
+    const flight = sessionReconciles.get(sessionID)
+    if (flight === undefined) return undefined
+    sessionReconciles.delete(sessionID)
+    flight.controller.abort(new DOMException("Memory session retired", "AbortError"))
+    return flight.done
+  }
 
   // Session-start reconciliation runs once per session, so a holder that died after it would keep
   // the reflection lock for good (#10377). Each later turn settles a provably dead holder, and shows
@@ -301,27 +355,16 @@ export function createMemoryReflectionWiring(
       const identity = contextOf(sessionID)
       if (identity === undefined || !userActivity.has(sessionID)) return
       const signal = settleBudget()
-      const reflectionSettle = async (): Promise<void> => {
-        await recoverStaleHolderAfterTurn(sessionID, identity, signal)
-        await userActivity.reconcileOnce(sessionID, async () => {
-          try {
-            await reconcileThroughStaleLockReaper({
-              runtimeDir: identity.identityPaths.runtime,
-              reconcile: () => runtimeFor(identity).reconcile(signal, { callerSessionId: sessionID }),
-            })
-            signal.throwIfAborted()
-          } catch (error) {
-            signal.throwIfAborted()
-            logBindReconcileFailure(deps.logger, error)
-          }
-        })
-      }
+      // omo `wiring.ts:382-398`: settle은 stale holder 확인만 기다린다. 복구 pass는 여기서 시작하고 기다리지 않는다(#12355).
       try {
-        await untilAborted(reflectionSettle(), signal, deps.logger)
+        await untilAborted(recoverStaleHolderAfterTurn(sessionID, identity, signal), signal, deps.logger)
       } finally {
-        // omo `wiring.ts:386-395`: pressure 확인은 stale holder 확인의 결과와 상관없이 실행한다(#15915).
+        // pressure 확인은 stale holder 확인의 결과와 상관없이 실행한다(#15915).
         // `identityContext`는 부를 때마다 새 객체를 만든다. 같은 identity인지는 id로 비교한다(omo는 같은 객체를 다시 줌).
-        if (contextOf(sessionID)?.identity === identity.identity && userActivity.has(sessionID)) pressure.checkAfterSettle(sessionID)
+        if (contextOf(sessionID)?.identity === identity.identity && userActivity.has(sessionID)) {
+          pressure.checkAfterSettle(sessionID)
+          startSessionReconcile(sessionID, identity)
+        }
       }
       // omo에서 trigger wiring은 자기 settle observer(따로 2초 예산)이다.
       await trigger.settled(sessionID, settleBudget())
@@ -389,6 +432,7 @@ export function createMemoryReflectionWiring(
       const identity = contextOf(sessionID)
       if (identity !== undefined) journals.get(identity.identity)?.release(sessionID)
       live.retire(sessionID)
+      void retireSessionReconcile(sessionID)
       ledgers.delete(sessionID)
       userActivity.reset(sessionID)
       dream.reset(sessionID)
@@ -400,6 +444,8 @@ export function createMemoryReflectionWiring(
      * 서버가 끝난 뒤에도 산다.
      */
     async stop(): Promise<void> {
+      // 리뷰 m2: drain이 journal flush나 facts 취소를 기다리는 동안 idle dream이 먼저 예약되지 않게 처음에 모두 막는다.
+      dream.close()
       let factsStop: Promise<void> | undefined
       const cancelFacts = () => (factsStop ??= deps.facts?.stop() ?? Promise.resolve())
       const sessionIDs = [...known]
@@ -413,7 +459,16 @@ export function createMemoryReflectionWiring(
       const launches = { settled: () => Promise.all([...runtimes.values()].map((runtime) => runtime.settled())).then(() => undefined) }
       await Promise.all(sessionIDs.map((sessionID) =>
         runMemorySessionShutdown(
-          { shutdownDrain, maintenance, launches, work, cancelFacts, resetSession: (id) => { userActivity.reset(id); dream.reset(id) } },
+          {
+            shutdownDrain,
+            maintenance,
+            launches,
+            work,
+            cancelFacts,
+            resetSession: (id) => { userActivity.reset(id); dream.reset(id) },
+            // omo `wiring.ts` `onSessionShutdown`: 분리된 복구 pass를 먼저 취소한다. drain이 그 pass가 시작한 전이를 끝내게 한다.
+            reconciling: retireSessionReconcile(sessionID),
+          },
           { reason: "quit", sessionId: sessionID, deadlineAt, now },
         )))
     },

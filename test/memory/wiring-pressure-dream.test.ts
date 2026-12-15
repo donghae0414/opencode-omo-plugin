@@ -1,5 +1,5 @@
 // omo 원본 omo-senpi `components/memory/wiring-pressure-dream.test.ts`(oh-my-openagent 4cda6c98f2)를 이식했다.
-// 바꾼 점: 세션을 미리 바인딩하고 reflection 메서드를 직접 부른다. 압력 안내는 projection에서 확인한다.
+// 바꾼 점: 세션을 미리 바인딩하고 reflection 메서드를 직접 부른다. 멈춘 reconcile은 omo의 가짜 runtime 대신 `reconcileThroughStaleLockReaper`를 멈춘다. 압력 안내는 projection에서 확인한다.
 import { describe, expect, spyOn, test } from "bun:test"
 import { Session } from "@opencode/schema/session"
 import { writeFile } from "node:fs/promises"
@@ -9,6 +9,7 @@ import type { ReservedRun } from "../../src/memory/core/reflection/machine"
 import { ReflectionReservationStore } from "../../src/memory/core/reflection/reservation"
 import { createMemoryProjection, MEMORY_PRESSURE_METADATA_TOKEN } from "../../src/memory/projection"
 import { createMemoryReflectionWiring } from "../../src/memory/reflection-wiring"
+import * as staleActive from "../../src/memory/reflection-stale-active"
 import { createMemorySessions } from "../../src/memory/sessions"
 import { readSettings } from "../../src/options"
 import { createFakeServerContext } from "../helpers/fake-context"
@@ -121,33 +122,28 @@ describe("memory pressure dream wiring", () => {
   test("#given system memory above pressure #when the reflection reconcile stalls #then the settle ends without it and the pressure dream is still requested (#15915, #12355)", async () => {
     const f = await fixture("below")
     const entered = Promise.withResolvers<void>()
+    // omo 테스트처럼 reconcile이 스스로 끝나지 않고 abort도 무시한다.
     const parked = Promise.withResolvers<void>()
     let reconcileFinished = false
-    const read = ReflectionReservationStore.prototype.readState
-    const readState = spyOn(ReflectionReservationStore.prototype, "readState").mockImplementation(
-      async function (this: ReflectionReservationStore, options) {
-        if (options?.waitTimeoutMs === 0) {
-          entered.resolve()
-          await parked.promise
-          reconcileFinished = true
-        }
-        return read.call(this, options)
-      },
-    )
+    const reaper = spyOn(staleActive, "reconcileThroughStaleLockReaper").mockImplementation(async () => {
+      entered.resolve()
+      await parked.promise
+      reconcileFinished = true
+    })
     try {
       f.wiring.input(f.sessionID)
       await f.wiring.prompted(f.sessionID)
       await f.wiring.settledAll()
       await f.grow()
-      const observing = withinDreamTest(entered.promise, "reflection reconcile did not start")
       const settled = f.wiring.settled(f.sessionID)
-      await Promise.all([observing, withinDreamTest(settled, "settle did not end beside the parked reconcile")])
-      await f.wiring.settledAll()
+      await withinDreamTest(settled, "settle did not end beside the parked reconcile")
+      await withinDreamTest(entered.promise, "reflection reconcile did not start")
+      await withinDreamTest(f.reservation.promise, "pressure dream was not requested")
       expect(f.attempts).toEqual([PRESSURE_REQUEST])
       expect(reconcileFinished).toBe(false)
     } finally {
       parked.resolve()
-      readState.mockRestore()
+      reaper.mockRestore()
       await f.dispose()
     }
   })

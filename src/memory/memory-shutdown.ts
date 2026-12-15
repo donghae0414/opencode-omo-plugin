@@ -21,6 +21,8 @@ export interface MemorySessionShutdownParts {
   /** 실행 중인 facts 추출의 취소이다. 이미 시작한 같은 작업을 돌려준다. */
   readonly cancelFacts: () => Promise<void>
   readonly resetSession: (sessionId: string) => void
+  /** 이미 취소한 세션의 분리된 reconcile이다. drain은 그 pass가 시작한 전이가 끝날 때까지 기다린다. */
+  readonly reconciling: Promise<void> | undefined
 }
 
 export async function runMemorySessionShutdown(parts: MemorySessionShutdownParts, input: ShutdownDrainInput): Promise<void> {
@@ -30,6 +32,8 @@ export async function runMemorySessionShutdown(parts: MemorySessionShutdownParts
   // The journal flush runs FIRST, before the pre-drain awaits can consume the fixed budget.
   const journalFlushed = await drain.flushJournal(input)
   await drain.raceDetached(input, "maintenance-settle", () => parts.maintenance.settled())
+  const { reconciling } = parts
+  if (reconciling !== undefined) await drain.raceDetached(input, "reconcile-settle", () => reconciling)
   await drain.raceDetached(input, "facts-cancel", () => parts.cancelFacts())
   await drain.run(input, { journalFlushed })
   // A reflection launch runs its child under the identity dir too. It is awaited on what budget is

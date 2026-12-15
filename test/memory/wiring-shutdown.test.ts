@@ -1,4 +1,5 @@
 // omo 원본 omo-senpi `components/memory/wiring-shutdown.test.ts`(oh-my-openagent 4cda6c98f2)를 이식했다.
+// oh-my-openagent 4cda6c98f2의 reconcile-settle 단계(#12355)를 확인하는 케이스를 더했다.
 // 바꾼 점: opencode의 종료 단계만 주입한다. 멈춘 작업은 가상 시계로 기한을 소진한다.
 import { describe, expect, it } from "bun:test"
 import type { ComponentLogger } from "../../src/memory/component-logger"
@@ -17,6 +18,7 @@ function shutdownParts(shutdownDrain: ShutdownDrain, work = new InFlightReads())
     work,
     cancelFacts: async () => {},
     resetSession: () => {},
+    reconciling: undefined,
   }
 }
 
@@ -93,5 +95,27 @@ describe("memory session shutdown budget", () => {
 
     expect(settled).toBe(false)
     expect(warningCalls.at(-1)?.details).toMatchObject({ step: "late-settle", completedSteps: [] })
+  })
+
+  it("#given the session's reflection reconcile never settles #when the session shuts down #then the drain waits on that retired pass in its own reconcile-settle step (#12355)", async () => {
+    const warningCalls: { message: string; details?: unknown }[] = []
+    const logger: ComponentLogger = {
+      info: () => {},
+      warn: (message, details) => {
+        warningCalls.push({ message, details })
+      },
+      error: () => {},
+    }
+    const drain = createShutdownDrain({
+      logger,
+      steps: { flushJournal: async () => {}, enqueueFinalDelta: async () => {}, flushSkillsUsage: async () => {} },
+    })
+    // 끝나지 않는 reconcile이다. 기한을 넘긴 시계에서 drain은 그 단계 이름으로 경고하고 넘어간다.
+    await runMemorySessionShutdown(
+      { ...shutdownParts(drain), reconciling: new Promise<void>(() => {}) },
+      { reason: "quit", sessionId: "session-quit", deadlineAt: 1_000, now: () => 2_000 },
+    )
+
+    expect(warningCalls.some((call) => (call.details as { step?: string } | undefined)?.step === "reconcile-settle")).toBe(true)
   })
 })

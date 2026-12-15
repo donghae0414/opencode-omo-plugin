@@ -30,6 +30,8 @@ import { resolveAgentNudgeSettings } from "./reflection-settings"
 import { registerFactsExtractor } from "./extractor.ts"
 import { createMemoryNotice } from "./notice.ts"
 import { createMemorySessions, type MemorySessions } from "./sessions.ts"
+import { createSessionInputWatch, idleProbe } from "./session-input-watch.ts"
+import type { DreamTriggerScheduler } from "./dream-trigger"
 import { registerMemoryTool } from "./tool.ts"
 
 type Context = Pick<Plugin.Context, "tool" | "event" | "storage"> & {
@@ -61,6 +63,8 @@ export async function registerMemory(
     readonly callTimeoutMs?: number
     /** 테스트만 넘긴다. facts 추출 자식 세션의 실행 기한이다. */
     readonly factsDeadlineMs?: number
+    /** 테스트만 넘긴다. dream idle 타이머의 스케줄러이다. */
+    readonly dreamScheduler?: DreamTriggerScheduler
   },
 ) {
   const now = options.now ?? Date.now
@@ -132,6 +136,11 @@ export async function registerMemory(
   // senpi의 facts 자식은 persona만 받는 bare 실행이다. 그래서 memory의 다른 훅은 추출 세션에서 실행하지 않는다.
   // 추출 요청을 persona와 두 record 도구로 줄이는 것은 추출기 자신의 훅이다.
   const own = skipSessionHooks(ctx, facts.isExtraction)
+  // omo `dream-trigger.ts`의 `hasPendingMessages`와 `agent_start`·`session_abort` 초기화이다(`session-input-watch.ts`).
+  const inputs = createSessionInputWatch(ctx.event, {
+    runChanged: (sessionID) => reflection.input(sessionID),
+    warn: (error) => void options.warn(error),
+  })
   const reflection = createMemoryReflectionWiring(ctx, {
     sessions,
     settings: { categories: options.categories ?? {}, excludeModels: options.excludeModels ?? [], memory: settings },
@@ -140,15 +149,10 @@ export async function registerMemory(
     notify: options.notify,
     logger: createComponentLogger(options.log, options.warn),
     facts,
-    // omo `dream-trigger.ts`의 `isIdleNow`(`isIdle` && !`hasPendingMessages`)이다. opencode 플러그인 API에는 이 probe가 없다.
-    // 세션은 실행을 시작할 때 `time.busy`를 기록하고 끝날 때 `time.idle`을 기록한다(opencode `core/src/session/projector.ts:1121-1129`,
-    // `:865-883`). 실행 중은 busy가 idle보다 늦은 때이다(opencode `core/src/session/compaction-subagents.ts:99-102`). 처리할
-    // 입력은 세션을 깨우므로 idle인 세션에는 없다. 읽지 못하면 dream 쪽이 idle이 아닌 것으로 본다.
-    isIdle: async (sessionID) => {
-      const time: { readonly busy?: number; readonly idle?: number } = (await ctx.session.get({ sessionID })).time
-      return !(time.busy !== undefined && (time.idle === undefined || time.busy > time.idle))
-    },
+    // omo `dream-trigger.ts`의 `isIdleNow`(`isIdle` && !`hasPendingMessages`)이다(`session-input-watch.ts` `idleProbe`).
+    isIdle: idleProbe(ctx.session, inputs),
     pressureReached: projection.pressureReached,
+    ...(options.dreamScheduler === undefined ? {} : { dreamScheduler: options.dreamScheduler }),
   })
 
   await registerMemoryTool(ctx.tool, {
@@ -197,10 +201,11 @@ export async function registerMemory(
     await facts.onSettled(event.sessionID)
     await reflection.settled(event.sessionID)
   }))
+  // omo `dream-trigger.ts:195-199`처럼 압축에서 dream 타이머를 바로 지운다. 아래 await가 실패해도 지운 상태이다.
   await own.session.hook("compaction", safeHook(options.warn, async (event) => {
+    reflection.compacted(event.sessionID)
     await reflection.journal(event.sessionID)
     await facts.compacting(event.sessionID)
-    reflection.compacted(event.sessionID)
   }))
   // senpi `prompt.ts`처럼 notice 입력의 실패는 경고만 남기고 notice 없이 보낸다.
   await own.session.hook("prompt", safeHook(options.warn, notice.prompt))
@@ -228,6 +233,7 @@ export async function registerMemory(
   const forget = safeHook(options.warn, async (sessionID: string) => {
     const run = sessions.peek(sessionID)?.run
     permission.forget(sessionID)
+    inputs.forget(sessionID)
     guard.forget(sessionID)
     nudge.forget(sessionID)
     reflection.forget(sessionID)
