@@ -379,7 +379,7 @@ The plugin gives the agent senpi's persistent memory core: a git repository of m
 | `/sleeptime` | Show the resolved reflection, nudge, facts, dream and soul settings |
 | `/reflect [--recent N \| --conversation <ids>] [focus]` | Start a background reflection run now |
 | `/dream [--auto \| --recent N \| --conversation <ids> \| --from transcript:<path>] [--to <doc>] [focus]` | Start a background dream run that consolidates several conversations now |
-| `/doctor [--json] [--fix [--dry-run]]` | Run the memory health checks and repair missing `name:` in skill files. `--fix` releases a reflection lock that no live run holds; `--dry-run` only shows what it would release |
+| `/doctor [--json] [--fix [--dry-run]]` | Run the memory health checks and repair missing `name:` in skill files. `--fix` releases a reflection lock that no live run holds. `--dry-run` only shows the lock it would release; the `name:` repair in skill files still writes, as in omo |
 
 - **Dream.** The plugin also starts a dream when a session is idle for `memory.dream.idle_minutes`, when the opencode server stops, and when `system/` notes grow past 80% of `compile_warn_tokens`. To dream an opencode session, give its session ID: `/dream --conversation <session id>`. `--from transcript:<path>` accepts only a senpi session JSONL file; it does not accept the JSON of `opencode session export`.
 
