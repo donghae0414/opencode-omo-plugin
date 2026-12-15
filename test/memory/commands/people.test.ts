@@ -2,6 +2,8 @@
 // (oh-my-openagent 2253abb938)를 이식했다.
 // 바꾼 점: senpi 명령 컨텍스트의 알림 대신 이 플러그인의 알림(`notices`)과 명령 오류를 검사한다. 등록 확인은 opencode 명령 편집기에서 본다.
 import { describe, expect, test } from "bun:test"
+import { mkdir, writeFile } from "node:fs/promises"
+import { dirname } from "node:path"
 import { GitMemoryRepo } from "../../../src/memory/core/git/repo"
 import { parseMemoryFile } from "../../../src/memory/core/memfs/frontmatter"
 import { parsePeopleCard } from "../../../src/memory/core/people"
@@ -148,6 +150,8 @@ describe("/people command", () => {
       Array.from({ length: 20 }, (_, index) => `2026-03-${String(25 - index).padStart(2, "0")}`),
     )
     expect(result.text).toContain("# Jane Doe (jane-doe)\nkind: person | aliases: Jane, JD\nstate: committed | path: people/jane-doe/card.md")
+    for (const line of ["IDENTITY: staff engineer", "ATTRIBUTE: prefers small diffs", "RELATIONSHIP: reports-to: human"])
+      expect(result.text).toContain(line)
     expect(result.text).toContain("### Explicit (20)\n- [2026-03-25] explicit note 25")
     expect(harness.notices).toEqual([{ title: "/people", message: result.text, variant: "info" }])
   }, 30_000)
@@ -188,14 +192,19 @@ describe("/people command", () => {
 
 describe("people command people.enabled gate", () => {
   test("#given people.enabled false #when /people runs #then it refuses without reading any record", async () => {
-    // given
-    const identity = await peopleFixture()
+    // given: repo 경로가 파일이라서 기록을 읽으면 실패하는 identity
+    const identity = await tempIdentity()
+    await mkdir(dirname(identity.paths.repo), { recursive: true })
+    await writeFile(identity.paths.repo, "not a repository")
+    const enabled = await invoke(fakeDeps(identity), "")
     const harness = fakeDeps(identity, { memory: { people: { enabled: false } } })
 
     // when
     const result = await invoke(harness, "")
 
     // then
+    expect(enabled.level).toBe("error")
+    expect(enabled.text).not.toBe("people records are disabled (memory.people.enabled)")
     expect(result).toEqual({ text: "people records are disabled (memory.people.enabled)", level: "error" })
     expect(harness.notices).toEqual([])
   }, 30_000)
