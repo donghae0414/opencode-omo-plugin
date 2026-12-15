@@ -135,11 +135,11 @@ export class QaHost {
     return { sessionID: result.data.id, directory }
   }
 
-  /** 옛 서버 프로세스가 끝난 시각을 돌려준다. */
-  async restart(): Promise<{ readonly stoppedAt: number }> {
+  /** 옛 서버 프로세스가 끝난 시각을 돌려준다. `graceful: false`는 서버를 SIGKILL로 죽인다(도중 종료 재현). */
+  async restart({ graceful = true }: { readonly graceful?: boolean } = {}): Promise<{ readonly stoppedAt: number }> {
     await this.close()
     this.#stream = undefined
-    const stopped = await this.env.restart({ graceful: true })
+    const stopped = await this.env.restart({ graceful })
     this.client = this.#connect()
     return stopped
   }

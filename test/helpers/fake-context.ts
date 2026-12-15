@@ -44,7 +44,7 @@ export type PermissionEvaluation = Parameters<Parameters<ServerContext["permissi
 
 export type FakeServerContext = {
   readonly tool: ServerContext["tool"]
-  readonly session: Pick<ServerContext["session"], "hook" | "get" | "context" | "synthetic" | "prompt" | "update" | "interrupt" | "wait" | "create" | "remove">
+  readonly session: Pick<ServerContext["session"], "hook" | "get" | "list" | "context" | "synthetic" | "prompt" | "update" | "interrupt" | "wait" | "create" | "remove">
   readonly model: Pick<ServerContext["model"], "list">
   readonly storage: ServerContext["storage"]
   readonly event: ServerContext["event"]
@@ -361,6 +361,8 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
           }
           return session
         }),
+      // opencode `session.list`의 응답 모양(`SessionsResponse`)이다. 저장된 세션을 한 페이지로 모두 돌려준다.
+      list: async () => ({ data: [...sessions.values()], cursor: {} }) as never,
       context: (input: SessionContextInput) =>
         guard("session.context", () => messages.get(input.sessionID) ?? []),
       synthetic: (input: SessionSyntheticInput) =>

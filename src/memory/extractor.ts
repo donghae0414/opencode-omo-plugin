@@ -5,8 +5,15 @@
 //   `memory-facts`(system prompt는 facts persona 원문)로 내부 작업 세션을 만들어 한 턴 돌리고, 끝나면 그 세션을 지운다(오너 결정 D1).
 //   그 세션은 settle된 세션의 자식(parentID)이 아니다. 자식이면 opencode가 끝날 때마다 부모 대화에 결과 메시지를 넣고 부모를 깨운다.
 //   그러면 추출마다 사용자 대화에 메시지와 모델 turn이 늘고, 그 turn의 settle이 다시 추출을 시작한다(QA E53 실측). 그래서 parentID 없는
-//   내부 작업 세션(`../internal-session.ts`)으로 만들고, 그 세션의 turn 끝 푸시 알림도 보내지 않는다(오너 결정).
+//   내부 작업 세션(`../internal-session.ts`)으로 만들고, 그 세션의 turn 끝 푸시 알림도 보내지 않는다(오너 결정). 푸시 훅은 세션을 읽어
+//   내부 작업 표시로 판단한다. 표시는 세션과 함께 DB에 있으므로 서버를 다시 시작해도 남는다. 이미 지운 세션은 읽지 못한다. 그때는
+//   알림을 그대로 둔다. opencode는 지운 세션의 turn 푸시를 보내지 않는다(`packages/core/src/push/watcher.ts`: 훅 전에 지웠으면
+//   세션을 읽는 단계에서, 훅이 도는 동안 지웠으면 삭제 이벤트의 clear 표시로 멈춘다). 추출 세션은 보통 훅이 돌 때 이미 지워져 있다
+//   (QA E54 실측). 훅의 표시 판단은 아직 지우지 않은 내부 작업 세션(예: 서버를 다시 시작한 뒤 남은 세션)의 turn에 쓰인다.
 //   두 도구는 Code Mode 밖의 플러그인 도구이고, 실행 중인 추출 세션에서만 보이고 실행된다. 도구 루프, 거부 문구, 한도는 senpi와 같다.
+// - 서버가 추출 도중 죽으면 `finally`의 `session.remove`가 실행되지 않아 내부 작업 세션이 남는다. 그래서 플러그인을 등록할 때 이
+//   디렉터리의 세션 중에서 내부 작업 표시가 있는 세션을 지운다(오너 결정 R25-Q1, omo에는 없는 opencode 전용 처리). 사용자 세션은
+//   지우지 않는다(QA E54 실측: SIGKILL 뒤 다시 켜면 남은 세션만 지워짐). 남은 추출 기록은 `reconcilePending`이 복구한다.
 // - settle은 opencode `experimental.idle` 훅이다(정상 종료 때만 실행됨). 대화는 omo처럼 transcript journal에서 읽는다. `register.ts`가
 //   journal을 reconcile한 뒤 `settled`·`compacting`을 부른다(omo `wiring-static.ts`의 settle 순서). 압축 직전에도 큐에 넣는다.
 // - senpi는 RPC task 자식에서 추출하지 않는다. 여기서는 부모가 있는 세션(서브에이전트 세션)과 내부 작업 세션에서 추출하지 않는다.
@@ -16,7 +23,7 @@
 import type { Plugin } from "@opencode/plugin"
 import type { SessionContext } from "@opencode/plugin/promise/session"
 import { Error as ToolError } from "@opencode/plugin/promise/tool"
-import { internalSessionMetadata, isUserTopLevelSession } from "../internal-session.ts"
+import { internalSessionMetadata, isInternalSession, isUserTopLevelSession } from "../internal-session.ts"
 import type { CategorySettings, MemorySettings } from "../options.ts"
 import { resolveFactsModel } from "./facts-model"
 import { resolveAgentFactsSettings } from "./reflection-settings"
@@ -42,7 +49,7 @@ type Context = {
   readonly tool: Pick<Plugin.Context["tool"], "transform">
   readonly permission: Pick<Plugin.Context["permission"], "hook">
   readonly model: Pick<Plugin.Context["model"], "list">
-  readonly session: Pick<Plugin.Context["session"], "hook" | "context" | "get" | "create" | "prompt" | "wait" | "interrupt" | "remove">
+  readonly session: Pick<Plugin.Context["session"], "hook" | "context" | "get" | "list" | "create" | "prompt" | "wait" | "interrupt" | "remove">
   readonly location: { readonly directory: string }
   readonly experimental: { readonly push: Pick<Plugin.Context["experimental"]["push"], "hook"> }
 }
@@ -63,8 +70,6 @@ export async function registerFactsExtractor(
   },
 ) {
   const runs = new Map<string, Run>()
-  // 추출 세션의 turn 끝 푸시 알림은 그 세션을 지운 뒤에도 올 수 있다. 그래서 `runs`와 따로 프로세스가 끝날 때까지 둔다.
-  const extractionSessions = new Set<string>()
   const inFlight = new Set<Promise<unknown>>()
   const track = <T>(work: Promise<T>) => {
     inFlight.add(work)
@@ -90,7 +95,6 @@ export async function registerFactsExtractor(
     if (child === undefined) return { status: "failed", cause: "session_create_failed" }
     const run: Run = { tools: input.tools, terminated: false }
     runs.set(child.id, run)
-    extractionSessions.add(child.id)
     let cancelled = false
     const stop = () => ctx.session.interrupt({ sessionID: child.id }).catch(deps.warn)
     input.onCancel(() => {
@@ -210,8 +214,10 @@ export async function registerFactsExtractor(
       })
     }
   })
-  await ctx.experimental.push.hook("send", (event) => {
-    if (event.type === "turn" && extractionSessions.has(event.sessionID)) event.skip = true
+  await ctx.experimental.push.hook("send", async (event) => {
+    if (event.type !== "turn") return
+    const session = await ctx.session.get({ sessionID: event.sessionID }).catch(() => undefined)
+    if (session !== undefined && isInternalSession(session)) event.skip = true
   })
   // opencode는 사용자 전역 권한을 에이전트 규칙 뒤에 붙이므로, 추출 에이전트의 제한과 두 도구의 범위를 이 훅으로도 지킨다.
   await ctx.permission.hook("evaluate", (event) => {
@@ -229,6 +235,22 @@ export async function registerFactsExtractor(
     // 다른 도구는 추출 요청에서 뺀다. 뺀 도구는 opencode가 실행하지 않는다.
     if (extraction) event.system.splice(0, event.system.length, ...event.system.filter((part) => part.type === "text" && part.text === persona))
   })
+  // 앞의 서버가 추출 도중 죽어 남은 내부 작업 세션을 지운다. 목록을 모두 읽은 뒤에 지운다(지우면서 페이지를 넘기면 항목을 건너뛸 수 있다).
+  // 이 프로세스가 지금 추출하는 세션은 남긴다.
+  const sweep = async () => {
+    const leftovers: string[] = []
+    let cursor: string | undefined
+    do {
+      const page = await ctx.session.list({ directory: ctx.location.directory, ...(cursor === undefined ? {} : { cursor }) })
+      for (const session of page.data) if (isInternalSession(session)) leftovers.push(session.id)
+      cursor = page.cursor.next ?? undefined
+    } while (cursor !== undefined)
+    for (const sessionID of leftovers) {
+      if (runs.has(sessionID)) continue
+      await ctx.session.remove({ sessionID }).catch(deps.warn)
+    }
+  }
+  void track(sweep().catch(deps.warn))
   return {
     isExtraction: (sessionID: string) => runs.has(sessionID),
     /** journal을 reconcile한 뒤의 정상 settle이다(omo `facts.onSettled`). */

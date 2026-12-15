@@ -39,7 +39,7 @@ type Context = Pick<Plugin.Context, "tool" | "event" | "storage"> & {
   readonly agent: Pick<Plugin.Context["agent"], "transform">
   readonly model: Pick<Plugin.Context["model"], "list">
   readonly plugin: Pick<Plugin.Context["plugin"], "list">
-  readonly session: Pick<Plugin.Context["session"], "hook" | "context" | "get" | "create" | "prompt" | "wait" | "interrupt" | "remove">
+  readonly session: Pick<Plugin.Context["session"], "hook" | "context" | "get" | "list" | "create" | "prompt" | "wait" | "interrupt" | "remove">
   readonly permission: Pick<Plugin.Context["permission"], "hook">
   readonly location: { readonly directory: string }
   readonly experimental: { readonly push: Pick<Plugin.Context["experimental"]["push"], "hook"> }

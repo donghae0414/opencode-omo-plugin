@@ -152,20 +152,45 @@ describe("facts extractor", () => {
     expect(git(repo, "log", "-1", "--format=%B")).toContain("Omo-Writer: facts-extractor")
   })
 
-  it("drops the phone notification of the extraction session's turn and keeps the user session's", async () => {
-    // given: opencode는 최상위 세션의 turn이 끝나면 푸시 알림을 `push` `send` 훅에 거친 뒤 보낸다(`packages/core/src/push/watcher.ts`)
+  it("drops the phone notification of an internal session's turn by its mark, also one this process did not start", async () => {
+    // given: opencode는 최상위 세션의 turn이 끝나면 푸시 알림을 `push` `send` 훅에 거친 뒤 보낸다(`packages/core/src/push/watcher.ts`).
+    // 서버를 다시 시작하면 앞 프로세스의 추출 세션은 표시만 DB에 남는다. 이 프로세스는 그 세션을 만든 적이 없다.
     const { host, registered } = await fixture()
-    host.setWait(async ({ sessionID }) => {
-      host.setSession(sessionID, { id: sessionID, metadata: internalSessionMetadata(FACTS_AGENT), outcome: "succeeded" } as unknown as SessionInfo)
-    })
-    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
     await registered.facts!.settled()
+    host.setSession("ses_before_restart", { id: "ses_before_restart", metadata: internalSessionMetadata(FACTS_AGENT) } as unknown as SessionInfo)
     const turn = (sessionID: string) =>
       host.firePush({ id: sessionID, type: "turn", sessionID, directory: work, time: 0, attention: false, data: {} as never, title: "t", body: "b", skip: false })
 
     // then
-    expect((await turn("ses_child1")).skip).toBe(true)
+    expect((await turn("ses_before_restart")).skip).toBe(true)
     expect((await turn("s1")).skip).toBe(false)
+    // 읽지 못하는(지운) 세션은 그대로 둔다. opencode가 지운 세션의 turn 푸시는 보내지 않는다(QA E54 실측).
+    expect((await turn("ses_removed")).skip).toBe(false)
+  })
+
+  it("removes internal sessions left by a killed server when it registers, and keeps user and child sessions", async () => {
+    // given: 추출 도중 죽은 서버가 남긴 내부 작업 세션 둘(하나는 지우기가 실패한다), 사용자 세션, 자식 세션
+    const host = createFakeServerContext({ directory: work })
+    for (const id of ["ses_left1", "ses_left2"]) host.setSession(id, { id, metadata: internalSessionMetadata(FACTS_AGENT) } as unknown as SessionInfo)
+    host.setSession("s_user", { id: "s_user" } as unknown as SessionInfo)
+    host.setSession("s_child", { id: "s_child", parentID: "s_user" } as unknown as SessionInfo)
+    const remove = host.context.session.remove
+    Object.assign(host.context.session, {
+      remove: async (input: Parameters<typeof remove>[0]) => {
+        await remove(input)
+        if (input.sessionID === "ses_left1") throw new Error("remove failed")
+      },
+    })
+    const memory = readSettings({ memory: {} }, (problem) => { throw new Error(problem) }).memory
+    const warnings: unknown[] = []
+
+    // when
+    const registered = await registerMemory(host.context, memory, { warn: (error) => void warnings.push(error), log: () => {}, notify: async () => {}, memoryRoot: join(root, "memory") })
+    await registered.facts!.settled()
+
+    // then: 실패는 warn으로만 남기고 다음 세션을 계속 지운다
+    expect(host.removes).toEqual([{ sessionID: "ses_left1" }, { sessionID: "ses_left2" }])
+    expect(warnings.map((error) => (error as Error).message)).toEqual(["remove failed"])
   })
 
   it("registers a hidden agent that can only record, and keeps the record tools out of other sessions", async () => {
