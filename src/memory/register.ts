@@ -72,7 +72,7 @@ export async function registerMemory(
     oneShot: (sessionID) => ctx.session.get({ sessionID }).then(isOneShotSession, () => false),
   })
   const commandDeps = (
-    deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts" | "requestReflection" | "requestDream">,
+    deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts" | "requestReflection" | "requestDream" | "reflectionLockFix">,
   ): MemoryCommandDeps => ({
     ...deps,
     settings,
@@ -173,6 +173,7 @@ export async function registerMemory(
       launchFacts: facts.launch,
       requestReflection: reflection.requestReflection,
       requestDream: reflection.requestDream,
+      reflectionLockFix: reflection.reflectionLockFix,
     }),
   )
   await own.session.hook("context", safeHook(options.warn, projection.context))

@@ -1,5 +1,5 @@
 // senpi omo-senpi `components/memory/commands/sleeptime.ts`, `metadata.ts`(oh-my-openagent ceec5ecc4b)를 이식했다. dream 줄과 `/dream`
-// 안내는 omo 원본 4cda6c98f2(`sleeptime.ts:96-117`, `:157-163`, `:170`)이다.
+// 안내는 omo 원본 4cda6c98f2(`sleeptime.ts:97-118`, `:164-169`, `:179`)이다.
 // /sleeptime -- display the resolved memory settings for the bound identity.
 //
 // Senpi has no Ink overlay equivalent, so this is a read-only view plus the

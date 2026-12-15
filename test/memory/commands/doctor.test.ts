@@ -1,3 +1,6 @@
+// senpi `omo-senpi/src/components/memory/commands/doctor.test.ts`(oh-my-openagent 4cda6c98f2)의 정상 상태 검사를 반영했다.
+// 바꾼 점:
+// - opencode 명령 fixture에서 JSON과 알림 수준을 검사한다.
 import { describe, expect, it, spyOn } from "bun:test"
 import { readFileSync } from "node:fs"
 import { hostname } from "node:os"
@@ -22,7 +25,7 @@ Your persistent context lives in a version-controlled memory filesystem rooted a
 Changes to these files only take effect after a git commit. Use the memory tools to edit, never hand-write raw git commands during a session. The system/ directory is your self-model; keep it accurate and minimal.`
 
 describe("/doctor repository and audit checks", () => {
-  it("returns one healthy JSON report with the supported checks and legacy fields", async () => {
+  it("returns one healthy JSON report including runtime checks", async () => {
     // 주어진 상태: 유효한 persona가 있는 저장소이다.
     const { command, identity, seedRepo } = await fixture()
     await seedRepo()
@@ -37,11 +40,14 @@ describe("/doctor repository and audit checks", () => {
       identity, level: "ok",
       audit: { version: 1, issues: [] },
       skills: { scanned: 0, repaired: 0 },
-      receipts: null, quarantinedRuns: [], runtimeSize: null,
+      receipts: { dream: null, reflection: null, facts: null },
+      quarantinedRuns: [],
+      runtimeSize: { maxBytes: 2 * 1024 ** 3, discardUnreflectedJournals: false },
     })
     expect(report).toHaveProperty("checks", [
       { name: "repository", level: "ok", detail: expect.stringMatching(/git packs: \d+/) },
-      ...["repository-integrity", "frontmatter", "persona", "soul-seed", "locks", "tokens", "projection", "audit"]
+      ...["repository-integrity", "frontmatter", "persona", "soul-seed", "locks", "worktrees", "abandoned-runs",
+        "quarantined-runs", "receipts", "reservation", "reflection-health", "tokens", "runtime-size", "projection", "audit"]
         .map((name) => ({ name, level: "ok", detail: expect.any(String) })),
     ])
   })

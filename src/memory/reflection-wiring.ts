@@ -21,7 +21,10 @@ import { identityContext, type MemoryIdentityContext, type MemoryPendingLedger }
 import { InFlightReads } from "./core/compile/in-flight-reads"
 import { TranscriptJournal } from "./core/journal/store"
 import { createDreamTriggerWiring, resolveDreamTriggerSettings, type DreamFireOutcome, type DreamTriggerSession, type ManualDreamRequest } from "./dream-trigger"
+import { runDoctorReflectionLockFix } from "./commands/doctor-lock-fix"
+import { createMemoryMaintenance } from "./memory-maintenance"
 import { runMemorySessionShutdown } from "./memory-shutdown"
+import { resolveAgentReflectionSettings } from "./reflection-settings"
 import { createPressureDreamAdmission } from "./pressure-dream-admission"
 import { createShutdownDrain, shutdownDeadlineAt } from "./shutdown-drain"
 import { createIdentityRuntime, type MemoryIdentityRuntime } from "./identity-runtime"
@@ -89,6 +92,16 @@ export function createMemoryReflectionWiring(
   /** 이 프로세스에서 memory가 다룬 세션이다. 플러그인을 끌 때 세션마다 drain한다(omo는 세션마다 `session_shutdown`). */
   const known = new Set<string>()
   const work = new InFlightReads()
+  // omo `wiring.ts:249-263`. Kibitzer sidecar가 없으므로 `ownedSidecars`는 없다. host sweep은 CI에서 끄고, 다른 identity는
+  // 플러그인 전역 memory 설정으로 정리한다(omo는 사용자 층 설정, 이 플러그인의 설정은 하나뿐이다).
+  const maintenance = createMemoryMaintenance({
+    isLiveSession: (sessionID) => known.has(sessionID),
+    memorySettings: () => deps.settings.memory,
+    reflectionEnabled: (context) => resolveAgentReflectionSettings(deps.settings.memory, context.identity).enabled,
+    hostSweep: () => (process.env.CI !== undefined ? undefined : { settings: deps.settings.memory }),
+    logger: deps.logger,
+    now,
+  })
   const staleLockNoticesShown = new Set<string>()
   const staleHolderReconciles = new Set<string>()
   const memoryUsage = registerMemoryUsage({ resolveCwd: () => deps.directory, logger: deps.logger })
@@ -263,6 +276,8 @@ export function createMemoryReflectionWiring(
       known.add(sessionID)
       if (userActivity.has(sessionID)) return
       userActivity.accept(sessionID)
+      // omo `wiring.ts:421` `afterBind`의 `maintenance.schedule(identity)`이다.
+      maintenance.schedule(identity)
       await journalFor(identity).reconcileSession(sessionID, await messages(sessionID))
       await live.bind(sessionID, identity)
       // omo `wiring.ts:427`: bind 때의 pressure는 세션이 이미 입력을 받았을 때만 요청한다. 이 플러그인은 첫 입력에서 bind한다.
@@ -315,6 +330,17 @@ export function createMemoryReflectionWiring(
     compacted(sessionID: string): void {
       trigger.compacted(sessionID)
       dream.reset(sessionID)
+    },
+    /** `/doctor --fix [--dry-run]`이다(omo `wiring-static.ts:279-292`). 그 세션 identity의 reflection 잠금을 검사하고 복구한다. */
+    async reflectionLockFix(sessionID: string, options: { readonly dryRun: boolean }): Promise<readonly string[]> {
+      const session = await deps.sessions.get(sessionID)
+      if (session === undefined) throw new Error("no bound memory session")
+      const identity = identityContext(session)
+      const runtime = runtimeFor(identity)
+      return runDoctorReflectionLockFix(identity, {
+        dryRun: options.dryRun,
+        settle: () => runtime.reconcile(undefined, { waitPolicy: "none", callerSessionId: sessionID }),
+      })
     },
     /** `/dream`이다(omo `wiring-static.ts:327` `dreamSink.request`). 모든 자동 gate를 건너뛴다. */
     requestDream(sessionID: string, request: ManualDreamRequest): Promise<DreamFireOutcome> {
@@ -377,12 +403,12 @@ export function createMemoryReflectionWiring(
       const cancelFacts = () => (factsStop ??= deps.facts?.stop() ?? Promise.resolve())
       const sessionIDs = [...known]
       if (sessionIDs.length === 0) {
+        maintenance.dispose()
         await flushUsage()
         await cancelFacts()
         return
       }
       const deadlineAt = shutdownDeadlineAt(now)
-      const maintenance = { dispose: () => {}, settled: async () => {} }
       const launches = { settled: () => Promise.all([...runtimes.values()].map((runtime) => runtime.settled())).then(() => undefined) }
       await Promise.all(sessionIDs.map((sessionID) =>
         runMemorySessionShutdown(
