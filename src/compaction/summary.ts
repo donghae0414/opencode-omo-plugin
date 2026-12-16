@@ -33,7 +33,7 @@ export interface SummaryRequest {
 interface Generation {
   readonly messages: HookMessage[]
   readonly prompt: string
-  /** 요청에 남길 도구 이름이다. undefined이면 도구 정의를 모두 뺍니다. */
+  /** 요청에 남길 도구 이름이다. undefined이면 도구 정의를 모두 뺀다. */
   readonly replayTools: ReadonlySet<string> | undefined
   model: ModelRef | undefined
 }
