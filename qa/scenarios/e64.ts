@@ -12,7 +12,8 @@ import { until } from "./e36.ts"
 // - 그 nudge는 안쪽 read를 담은 바깥 execute 결과에 붙는다(모델이 보는 결과).
 // - 안쪽 read로 grant가 생긴다: 그 뒤 execute 안의 read로 노트를 읽을 때 `external_directory` 묻기가 허용된다.
 // - 바깥 execute 결과의 `metadata.toolCalls`에 안쪽 호출의 `{ tool, status, input }`이 있다(단위 테스트의 가짜 입력 근거).
-// - 한 메시지의 병렬 execute 두 개는 각자 자기 안쪽 read의 nudge만 받는다.
+// - 병렬 execute 두 개는 각자 자기 안쪽 read의 nudge만 받는다. 같은 메시지의 병렬 경우는 모델이 두 호출을 한 메시지로 부를 때만
+//   확인한다. 모델이 다른 메시지로 나누면 receipt의 `parallelStep`이 "not verified"이다.
 // - 스크립트가 실패한 execute(완료된 결과, `error: true`)도 자기 안쪽 read의 nudge를 받는다.
 // - 중단된 execute의 몫은 다음 메시지의 관계없는 결과에 붙지 않는다. 그 프로젝트의 다음 손댐이 nudge를 받는다.
 export const E64_CONFIG = E42_CONFIG
@@ -89,13 +90,16 @@ export async function e64(host: QaHost) {
   const bins = join(warehouse, "bins.txt")
   await host.prompt(parallel, `In ONE response, call the execute tool TWICE as two parallel tool calls in the same message. The first program calls the read tool with path "${stock}" and returns that read call's result unchanged. The second program calls the read tool with path "${bins}" and returns that read call's result unchanged. Do not call any other tool and do not retry. Then reply DONE.`)
 
-  // then: 각 execute 결과는 자기 안쪽 read의 프로젝트 nudge만 가진다. 두 호출을 한 메시지에 넣을지는 모델이 정하므로,
-  // 같은 메시지였는지는 관측(`parallelSameMessage`)으로 남긴다.
+  // then: 각 execute 결과는 자기 안쪽 read의 프로젝트 nudge만 가진다. 두 호출을 한 메시지에 넣을지는 모델이 정한다. 그래서
+  // 같은 메시지였을 때만 같은 메시지의 병렬 경우를 확인한 것으로 적고, 아니면 `parallelStep`을 "not verified"로 적는다.
   const parallelEvents = outerExecutes(await host.toolEvents(parallel, "parallelEvents"))
   const stockExecute = parallelEvents.find((event) => innerPaths(event).includes(stock))
   const binsExecute = parallelEvents.find((event) => innerPaths(event).includes(bins))
   check(stockExecute !== undefined && binsExecute !== undefined && stockExecute !== binsExecute, "the two execute calls did not each run one inner read")
-  host.observations["parallelSameMessage"] = stockExecute.messageID === binsExecute.messageID
+  const sameMessage = stockExecute.messageID === binsExecute.messageID
+  host.observations["parallelSameMessage"] = sameMessage
+  host.observations["parallelStep"] = sameMessage ? "verified: both executes ran in one message"
+    : "not verified: the model called the executes in different messages, so the same-message case was not exercised"
   check(projectNudge(stockExecute, child) && !projectNudge(stockExecute, warehouse), "the stock execute did not carry only its own project's nudge")
   check(projectNudge(binsExecute, warehouse) && !projectNudge(binsExecute, child), "the bins execute did not carry only its own project's nudge")
 

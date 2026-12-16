@@ -123,6 +123,24 @@ async function save(path: string, entry: unknown) {
   await writeEvidence(path, text)
 }
 
+// 실패하거나 기한을 넘긴 시도의 원인을 보도록 서버 로그 끝부분을 receipt에 담는다. 서버 로그는 `env.stop()`이 실행 루트와 함께 지운다.
+// 비밀 모양의 줄은 `assertEvidenceSafe`를 지나지 못하므로 그 줄 대신 표시만 남긴다.
+const SERVER_LOG_TAIL_LINES = 200
+const SERVER_LOG_TAIL_CHARS = 64_000
+
+async function serverLogTail(path: string): Promise<readonly string[]> {
+  const text = await readFile(path, "utf8").catch(() => undefined)
+  if (text === undefined) return ["server.log was not readable"]
+  return text.slice(-SERVER_LOG_TAIL_CHARS).split("\n").slice(-SERVER_LOG_TAIL_LINES).map((line) => {
+    try {
+      assertEvidenceSafe(path, line)
+      return line
+    } catch (error) {
+      return `[line withheld: ${describe(error)}]`
+    }
+  })
+}
+
 async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Attempt> {
   const receipt = join(suiteDir, `${id}-attempt-${index}.json`)
   // E27은 comment-checker 패키지가 없는 플러그인 사본을 로드한다.
@@ -133,6 +151,7 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
   let cleanup: Awaited<ReturnType<NonNullable<typeof env>["stop"]>> | undefined
   let reason: string | undefined
   let unavailable = false
+  let serverLog: readonly string[] | undefined
   try {
     signal.throwIfAborted()
     const lspOff = { package: spec, options: { lsp: { enabled: false } } }
@@ -229,6 +248,7 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       await host?.close()
     } finally {
       try {
+        if (reason !== undefined && env !== undefined) serverLog = await serverLogTail(env.serverLog)
         cleanup = await env?.stop()
       } catch (error) {
         cleanupFailed = true
@@ -247,6 +267,7 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       model: "openai/gpt-6-luna", pluginSources: host?.pluginSources ?? {},
       observations: host?.observations ?? {}, transcripts: host?.transcripts ?? {},
       events: host?.streams.map(feed => feed.events) ?? [], cleanup,
+      ...(serverLog === undefined ? {} : { serverLogTail: serverLog }),
     })
     return outcome
   } catch (error) {

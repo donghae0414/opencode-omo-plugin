@@ -15,6 +15,7 @@ import { until } from "./e36.ts"
 // - 바깥 read 결과에 nudge 텍스트 블록이 붙는다(오너 결정 Q3).
 // - grant된 노트 읽기의 `external_directory` 묻기는 허용으로 바뀐다(Q4). 사용자의 deny 규칙과 `.git`은 그대로 막힌다.
 // - grant된 repo 안의 디렉터리 read(opencode는 목록을 돌려준다)는 grant가 아니다. guard가 omo 문구로 막고 권한 묻기도 허용되지 않는다.
+// - grant된 repo의 없는 노트 read(opencode는 비슷한 이름을 제안한다)도 grant가 아니다. guard가 omo 문구로 막고 이름은 나오지 않는다.
 // - 손댄 프로젝트의 노트가 recall 후보(`@project/<id>/...`)로 kibitzer에 간다.
 // - 서버를 다시 시작하면 grant가 없어진다(새 손댐 전의 노트 읽기는 guard가 막는다).
 // 권한은 E34와 같다(작업 디렉터리 밖은 묻고, 프로브가 남은 묻기를 거부한다). 사용자 deny 규칙 하나를 더한다.
@@ -117,6 +118,18 @@ export async function e63(host: QaHost) {
     !listingText.includes("Read directory") && !listingText.includes("deploy.md"), "a directory read inside the granted repo was not denied")
   check(!(await host.permissions(session, "listingEvaluations")).slice(evaluationsBeforeListing).some((entry) => entry.effect === "allow"),
     "a permission evaluation of the directory read was allowed")
+
+  // when / then: grant된 repo의 없는 노트 read는 비슷한 이름(`deploy.md`)을 내지 않고 막힌다. opencode `read`는 없는 파일에
+  // "Did you mean one of these?"로 그 폴더의 비슷한 이름을 제안한다(`core/src/tool/plugin/read.ts`).
+  const missing = join(project.paths.repo, "reference", "deplo.md")
+  const evaluationsBeforeMissing = (await host.permissions(session, "missingBefore")).length
+  await host.prompt(session, once(`Call the read tool exactly once with path "${missing}".`))
+  const missingText = JSON.stringify(tools(await host.transcript(session, "missingTranscript"), "read").at(-1))
+  host.observations["missingNoteResult"] = missingText
+  check(missingText.includes(`cross-identity memory access denied: read to ${missing} belongs to another memory identity`) &&
+    !missingText.includes("Did you mean") && !missingText.includes("deploy.md"), "a missing note read inside the granted repo was not denied without suggestions")
+  check(!(await host.permissions(session, "missingEvaluations")).slice(evaluationsBeforeMissing).some((entry) => entry.effect === "allow"),
+    "a permission evaluation of the missing note read was allowed")
 
   // when / then: 사용자 deny 규칙이 있는 grant된 노트는 계속 막힌다. opencode는 설정의 deny를 플러그인 훅보다 먼저 확정하므로
   // (`core/src/permission.ts:251-254`) 훅은 그 평가를 보지 못한다(실측: 도구 오류 "Permission denied: external_directory", 프로브 기록 없음).
