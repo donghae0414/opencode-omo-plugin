@@ -202,7 +202,9 @@ export async function bindKibitzerInputs(ctx: CaptureHost, events: KibitzerEvent
   allow(id: string): Promise<boolean>
   hasPendingInput(id: string): boolean
 }) {
-  const inputs = new Map<string, Map<string, string>>()
+  // 입력 본문이다. `queued`는 inbox에 들어간(enqueued) 입력이다. 접수 훅 뒤에 접수가 실패한 입력은 inbox 사건이 없으므로
+  // 실행 끝에서 지운다. 큐에 들어간 입력은 다음 실행에서 전달되므로 전달·취소 때까지 둔다.
+  const inputs = new Map<string, Map<string, { readonly text: string; readonly queued: boolean }>>()
   const seen = new Map<string, Set<string>>()
   const running = new Set<string>()
   function context(sessionID: string) {
@@ -215,11 +217,12 @@ export async function bindKibitzerInputs(ctx: CaptureHost, events: KibitzerEvent
     seen.set(id, keys)
     return true
   }
-  // 입력 ID마다 한 번만 깨운다. 실행이 끝나면 지우는 `seen`과 달리 세션이 살아 있는 동안 둔다.
+  // 입력 ID마다 한 번만 깨운다. opencode는 입력마다 delivered를 한 번 낸다(core/src/session/inbox.ts:592-610).
+  // 실행이 끝난 입력은 다시 전달되지 않으므로 `seen`처럼 실행 끝에서 지운다.
   const started = new Map<string, Set<string>>()
-  function remember(id: string, inboxID: string, text: string) {
-    const queue = inputs.get(id) ?? new Map<string, string>()
-    queue.set(inboxID, text)
+  function remember(id: string, inboxID: string, text: string, queued: boolean) {
+    const queue = inputs.get(id) ?? new Map<string, { readonly text: string; readonly queued: boolean }>()
+    queue.set(inboxID, { text, queued })
     inputs.set(id, queue)
   }
   async function prompt(id: string, inboxID: string, text: string) {
@@ -234,8 +237,8 @@ export async function bindKibitzerInputs(ctx: CaptureHost, events: KibitzerEvent
   // omo는 `before_agent_start`에서만 입력을 잡는다(omo `kibitzer/hooks.ts:39-49`). opencode `prompt` 훅은 접수 전이고
   // 큐에만 넣는 입력에도 실행된다(core/src/session/prompt.ts:42-68). 그래서 여기서는 본문만 보관하고, 입력이 실제로
   // 기록에 들어간 `session.inbox.delivered`(core/src/session/inbox.ts:588-615)에서 깨운다.
-  await ctx.session.hook("prompt", safeHook(deps.warn, (event) => {
-    if (typeof event.prompt?.text === "string") remember(event.sessionID, event.messageID, event.prompt.text)
+  await ctx.session.hook("prompt", safeHook(deps.warn, async (event) => {
+    if (typeof event.prompt?.text === "string" && await deps.allow(event.sessionID)) remember(event.sessionID, event.messageID, event.prompt.text, false)
   }))
   await ctx.tool.hook("execute.before", safeHook(deps.warn, async (event) => {
     const id = event.sessionID
@@ -256,7 +259,7 @@ export async function bindKibitzerInputs(ctx: CaptureHost, events: KibitzerEvent
     switch (item.type) {
       case "session.inbox.enqueued": {
         const input = item.data.item
-        if (input.type === "user" || input.type === "synthetic") remember(id, item.data.inboxID, input.payload.text)
+        if ((input.type === "user" || input.type === "synthetic") && await deps.allow(id)) remember(id, item.data.inboxID, input.payload.text, true)
         return
       }
       case "session.inbox.cancelled":
@@ -267,7 +270,7 @@ export async function bindKibitzerInputs(ctx: CaptureHost, events: KibitzerEvent
         return
       case "session.inbox.delivered": {
         const key = item.data.inboxID
-        const text = inputs.get(id)?.get(key)
+        const text = inputs.get(id)?.get(key)?.text
         inputs.get(id)?.delete(key)
         if (started.get(id)?.has(key) || !await deps.allow(id)) return
         // 재시작 전에 접수한 입력이면 보관된 메시지 ID로 복원한다. move와 수동 압축은 제외한다.
@@ -279,6 +282,12 @@ export async function bindKibitzerInputs(ctx: CaptureHost, events: KibitzerEvent
       case "session.deleted": forget(id); return
       default: {
         running.delete(id)
+        started.delete(id)
+        const queue = inputs.get(id)
+        if (queue !== undefined) {
+          for (const [key, input] of queue) if (!input.queued) queue.delete(key)
+          if (queue.size === 0) inputs.delete(id)
+        }
         const active = seen.delete(id)
         if (!active) return
         await events.emit("turn_end", {}, context(id))

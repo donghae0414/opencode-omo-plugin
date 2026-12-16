@@ -8,7 +8,8 @@ import { FakeExtensionAPI } from "./host.test-support"
 import { createMemoryIdentityContext, type MemoryIdentityContext } from "./host.test-support"
 import { beforeAgentStart } from "./host.test-support"
 import type { KibitzerDelivery } from "../../../src/memory/kibitzer/delivery"
-import { registerKibitzerHooks, type KibitzerHookSink, type KibitzerHooksOptions } from "../../../src/memory/kibitzer/hooks"
+import { bindKibitzerInputs, createKibitzerEvents, registerKibitzerHooks, type KibitzerHookSink, type KibitzerHooksOptions } from "../../../src/memory/kibitzer/hooks"
+import { createFakeServerContext } from "../../helpers/fake-context.ts"
 
 const identity = createMemoryIdentityContext({
   identity: "agent",
@@ -301,5 +302,46 @@ describe("registerKibitzerHooks", () => {
     expect(result).toEqual([undefined])
     expect(warnings).toHaveLength(1)
     expect(r.log).toEqual([])
+  })
+})
+
+// opencode는 입력이 기록에 들어갈 때 입력마다 session.inbox.delivered를 한 번 낸다(core/src/session/inbox.ts:592-610).
+describe("bindKibitzerInputs", () => {
+  async function inputs(allowed: { value: boolean }) {
+    const host = createFakeServerContext({ directory: "/tmp/omo-kibitzer-inputs" })
+    const events = createKibitzerEvents()
+    const woken: string[] = []
+    events.on("before_agent_start", (payload) => { woken.push((payload as { prompt: string }).prompt) })
+    await bindKibitzerInputs(host.context as never, events, { warn: () => {}, allow: async () => allowed.value, hasPendingInput: () => false })
+    const event = (type: string, data: Record<string, unknown>) => host.deliver({ type, data: { sessionID: "ses_main", ...data } } as never)
+    return { host, woken, event }
+  }
+
+  test("an input wakes once in its run; its id is dropped when the run ends", async () => {
+    const f = await inputs({ value: true })
+    f.host.setMessages("ses_main", [{ type: "user", id: "msg_1", text: "FIRST" }] as never)
+    await f.event("session.inbox.delivered", { inboxID: "msg_1" })
+    await f.event("session.inbox.delivered", { inboxID: "msg_1" })
+    expect(f.woken).toEqual(["FIRST"])
+    await f.event("session.execution.succeeded", {})
+    await f.event("session.inbox.delivered", { inboxID: "msg_1" })
+    expect(f.woken).toEqual(["FIRST", "FIRST"])
+  })
+
+  test("bodies are kept only for watched sessions, and an unqueued body is dropped when the run ends", async () => {
+    const allowed = { value: false }
+    const f = await inputs(allowed)
+    f.host.setMessages("ses_main", [
+      { type: "user", id: "msg_off", text: "OFF_FROM_HISTORY" },
+      { type: "user", id: "msg_failed", text: "FAILED_FROM_HISTORY" },
+      { type: "user", id: "msg_queued", text: "QUEUED_FROM_HISTORY" },
+    ] as never)
+    await f.host.fire("prompt", { sessionID: "ses_main", messageID: "msg_off", prompt: { text: "OFF_FROM_HOOK" } } as never)
+    allowed.value = true
+    await f.host.fire("prompt", { sessionID: "ses_main", messageID: "msg_failed", prompt: { text: "FAILED_FROM_HOOK" } } as never)
+    await f.event("session.inbox.enqueued", { inboxID: "msg_queued", item: { type: "user", delivery: "queue", payload: { text: "QUEUED_FROM_HOOK" } } })
+    await f.event("session.execution.succeeded", {})
+    for (const inboxID of ["msg_off", "msg_failed", "msg_queued"]) await f.event("session.inbox.delivered", { inboxID })
+    expect(f.woken).toEqual(["OFF_FROM_HISTORY", "FAILED_FROM_HISTORY", "QUEUED_FROM_HOOK"])
   })
 })

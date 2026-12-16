@@ -110,10 +110,6 @@ test("only a live parentless internal kibitzer gets the persona and five scoped 
     await host.fire("prompt", prompt as never)
     await f.start()
     await kibitzer.whenIdle()
-    // `seen`을 지우는 실행 끝 뒤에 같은 입력의 delivered가 다시 와도 입력 ID마다 한 번만 깨운다.
-    host.emit({ type: "session.execution.succeeded", data: { sessionID } } as never)
-    await f.start()
-    await kibitzer.whenIdle()
     expect(f.warnings).toEqual([])
     expect(host.creates).toHaveLength(1)
     expect(host.creates[0].parentID).toBeUndefined()
