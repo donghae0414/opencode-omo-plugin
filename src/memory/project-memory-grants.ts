@@ -6,6 +6,10 @@
 // - `isGrantedProjectMemoryNoteRead`를 더했다. opencode `read`는 디렉터리를 받으면 항목 목록을 돌려준다(opencode
 //   `core/src/tool/plugin/read.ts`의 "Read directory"). senpi `read`는 파일 바이트만 읽는다. 그래서 omo에서는 grant가 목록을 열지 않는다.
 //   이 플러그인의 guard와 권한 훅은 이 판정을 써서 디렉터리 대상을 grant로 보지 않는다. 그래서 omo와 같게 노트 파일 읽기만 열린다.
+//   이 판정은 없는 대상도 grant로 보지 않는다. opencode `read`는 없는 파일을 받으면 그 폴더(없으면 가장 가까운 상위 폴더)에서
+//   비슷한 이름을 최대 3개 제안한다("Did you mean one of these?"). senpi `read`는 "없음"만 돌려준다. 그래서 omo의 판정을 그대로
+//   두면 grant가 목록을 여는 것과 같다. 없는 노트의 read는 guard의 원래 판정(다른 identity → 거부)으로 간다. omo와 다른 점은
+//   오류 문구("없음" 대신 거부 문구)뿐이다.
 import * as path from "node:path"
 
 import { lstatSync, realpath, realpathSync, statSync } from "./core/fs/resilient"
@@ -105,7 +109,7 @@ export interface ProjectMemoryNoteReadOptions extends ProjectMemoryReadCheckOpti
   readonly stat?: (path: string) => { isDirectory(): boolean }
 }
 
-/** grant된 노트 파일의 읽기이다. 디렉터리 대상(목록)은 grant가 아니다. 아직 없는 노트는 `isGrantedProjectMemoryRead`처럼 허용한다. */
+/** grant된 노트 파일의 읽기이다. 디렉터리 대상(목록)과 없는 대상(opencode `read`가 비슷한 이름을 제안한다)은 grant가 아니다. */
 export function isGrantedProjectMemoryNoteRead(
   context: MemoryIdentityContext,
   target: string,
@@ -114,9 +118,9 @@ export function isGrantedProjectMemoryNoteRead(
   if (!isGrantedProjectMemoryRead(context, target, options)) return false
   try {
     return !(options.stat ?? statSync)(target).isDirectory()
-  } catch (error) {
-    // 없는 노트는 read가 없다고 알린다. 그 밖의 오류는 grant로 보지 않는다.
-    return error instanceof Error && "code" in error && error.code === "ENOENT"
+  } catch {
+    // 없는 노트(ENOENT)와 그 밖의 오류는 grant로 보지 않는다.
+    return false
   }
 }
 

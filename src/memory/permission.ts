@@ -18,7 +18,7 @@
 //
 // project-memory-grants(omo 원본 12aa4f6e90 `project-memory-grants.ts`)로 grant된 프로젝트 노트의 `read`도 같은 출처 규칙으로 허용한다
 // (오너 결정 Q4). 판정은 `isGrantedProjectMemoryNoteRead`이다. omo `isGrantedProjectMemoryRead`(루트 자신, `.git`, `system/` 제외)에
-// 디렉터리 대상 제외를 더한다. opencode `read`는 디렉터리 목록을 돌려주고 senpi `read`는 그렇지 않기 때문이다. 그래서 grant는 노트
+// 디렉터리 대상과 없는 대상 제외를 더한다. opencode `read`는 디렉터리 목록과 없는 파일의 비슷한 이름을 돌려주고 senpi `read`는 그렇지 않기 때문이다. 그래서 grant는 노트
 // 파일 읽기만 연다. `read` 평가의 자원은 그 판정을 지나야 한다. `external_directory` 평가의 자원(`<디렉터리>/*`, opencode
 // `core/src/file-access.ts:322-324`)은 같은 호출이 읽는 grant된 노트 파일의 디렉터리일 때만 허용한다. 그래서 grant보다 넓은 디렉터리 허용은
 // 생기지 않는다.

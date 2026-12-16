@@ -83,7 +83,7 @@ describe("project memory read grants (#10044)", () => {
     expect(await setup.call("read", { path: join(setup.foreignRoot, "runtime") })).toContain("cross-identity memory access denied")
   })
 
-  test("#given a granted project identity #when a read names a directory inside its repo #then the listing stays denied", async () => {
+  test("#given a granted project identity #when a read names a directory or a missing note inside its repo #then the read stays denied", async () => {
     // given - opencode `read` lists a directory (`core/src/tool/plugin/read.ts` "Read directory"); senpi `read` has no listing, so omo never opened one.
     const setup = projectGrantFixture()
     await grantProjectMemoryRead(setup.own, setup.foreignRepo)
@@ -92,7 +92,10 @@ describe("project memory read grants (#10044)", () => {
     // when / then
     expect(await setup.call("read", { path: join(setup.foreignRepo, "reference") })).toContain("cross-identity memory access denied")
     expect(await setup.call("read", { path: join(setup.foreignRepo, "alias") })).toContain("cross-identity memory access denied")
-    expect(await setup.call("read", { path: join(setup.foreignRepo, "reference", "missing.md") })).toBe("allowed")
+    // opencode `read` answers a missing file with up to 3 similar names from its folder (`read.ts` "Did you mean one of these?"),
+    // so a missing target is not granted either; senpi `read` only reports it missing.
+    expect(await setup.call("read", { path: join(setup.foreignRepo, "reference", "missing.md") })).toContain("cross-identity memory access denied")
+    expect(await setup.call("read", { path: join(setup.foreignRepo, "draft", "missing.md") })).toContain("cross-identity memory access denied")
   })
 
   test("#given no grant #when a project identity's note is read #then it stays denied", async () => {

@@ -13,7 +13,8 @@
 // - opencode `patch` 도구의 patch 문자열은 `patchText`이다(omo `apply_patch`는 `input`). bash 안내는 opencode `shell` 도구에 붙인다.
 // - project-memory-grants(`isGrantedProjectMemoryRead`) 분기는 omo 원본 12aa4f6e90 `guard.ts:116`, `policy-guard.ts:127`과 같다. grant된 프로젝트
 //   노트의 `read`는 다른 identity 판정을 건너뛴다. 열거 도구와 쓰기는 그대로 막는다. opencode `read`는 디렉터리 목록도 돌려주므로
-//   디렉터리 대상은 grant로 보지 않는다(`isGrantedProjectMemoryNoteRead`). 그 read는 원래 판정(다른 identity → 거부)으로 간다.
+//   디렉터리 대상은 grant로 보지 않는다(`isGrantedProjectMemoryNoteRead`). 없는 대상도 grant로 보지 않는다(opencode `read`는 없는
+//   파일에 비슷한 이름을 제안한다). 그 read는 원래 판정(다른 identity → 거부)으로 간다.
 // - omo는 senpi가 `~`를 푼 정규 경로로 정책에서 한 번 더 막는다. opencode에는 그 정책이 없다. 그래서 guard가 opencode 파일 도구와
 //   같은 규칙(`resolveToolPath`)으로 `~`와 Windows 드라이브 표기를 푼다.
 // - 바인딩 전에 도구 종류를 본다. 파일 도구가 아니면 바인딩하지 않는다. 파일 도구의 바인딩이 실패하면 바인딩 없는 세션처럼 두 memory
