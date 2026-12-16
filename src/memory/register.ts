@@ -5,6 +5,7 @@ import { isUserTopLevelSession } from "../internal-session.ts"
 import { identityContext } from "./context"
 import { createCompactedMessageCount } from "./recall-compacted"
 import { createMemoryRecallWiring, createSharedRecallCorpusCache, resolveAgentRecallSettings } from "./recall-wiring"
+import { createProjectMemoryScope } from "./project-memory-nudge"
 import { memoryConfig } from "./worker/config"
 import { createModelRegistry } from "./worker/model-registry"
 import { noticeToast } from "./worker/notice-box"
@@ -167,6 +168,8 @@ export async function registerMemory(
     const session = sessions.peek(id)
     return session && identityContext(session)
   }
+  // omo 원본 12aa4f6e90 `wiring.ts:229-244`이다. 스위치는 `memory.project_scope`이고 세션 cwd는 플러그인 디렉터리이다(오너 결정 Q1).
+  const projectScope = createProjectMemoryScope({ resolveContext, switches: () => settings.projectScope, cwd: directory, corpusCache, logger })
   let stopping = false
   // 압축 수 줄을 받는 세션이다. omo처럼 recall 설정과 상관없이 바인딩된 주 세션이다(omo `prompt.ts:211-218`).
   const bound = async (id: string) => {
@@ -204,11 +207,12 @@ export async function registerMemory(
   }
   const recall = createMemoryRecallWiring({
     env: process.env, resolveContext, resolveSettings: () => settings, session: ctx.session, corpusCache, logger,
+    projectCorpora: projectScope.recallCorpora, projectSource: projectScope.sourceFor,
     drainQueued: (id, context) => kibitzer.delivery.drainForPrompt(id, context),
     trace: (id, record) => appendEntry(id, NUDGED_ENTRY_TYPE, { ...record, via: kibitzer.delivery.via(id) }),
   })
   const kibitzer: KibitzerComposition = createKibitzerComposition({
-    env: process.env, cwd: () => directory, resolveContext, recall, corpusCache, appendEntry, logger,
+    env: process.env, cwd: () => directory, resolveContext, recall, corpusCache, projectScope, appendEntry, logger,
     loadConfig: () => memoryConfig({ memory: settings, categories: options.categories ?? {}, excludeModels: options.excludeModels ?? [] }),
     modelRegistry: async () => createModelRegistry((await ctx.model.list({ location: { directory } })).data),
     childStarter: { createSession: runtime.createSession },
@@ -319,6 +323,8 @@ export async function registerMemory(
     permission.after(event)
     guard.after(event)
     await reads.after(event)
+    // guard의 영수증 알림 뒤에 프로젝트 nudge 블록을 붙인다(omo는 두 tool_result 처리기가 차례로 결과를 바꾼다).
+    await projectScope.after(event)
   }))
   await ctx.permission.hook("evaluate", safeHook(options.warn, permission.evaluate))
   await own.session.hook("prompt", safeHook(options.warn, async (event) => {
@@ -334,6 +340,7 @@ export async function registerMemory(
     await kibitzer.delivery.forgetSteers(sessionID, ctx.storage).catch(options.warn)
     const context = resolveContext(sessionID)
     if (context) await kibitzer.onCompactionAccepted(sessionID, context)
+    projectScope.forget(sessionID, context)
     await compacted.forget(sessionID)
     permission.forget(sessionID)
     inputs.forget(sessionID)
@@ -350,7 +357,10 @@ export async function registerMemory(
   })
   void safeHook(options.warn, async () => {
     for await (const event of events) {
-      if (event.type === "session.compaction.ended") await compact(event.data.sessionID)
+      if (event.type === "session.compaction.ended") {
+        projectScope.compacted(event.data.sessionID)
+        await compact(event.data.sessionID)
+      }
       else await forget(event.data.sessionID)
     }
   })()

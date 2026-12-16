@@ -22,7 +22,7 @@ function fixture() {
   mkdirSync(workspace)
   const identity = "own"
   const run = resolveIdentityRunPaths({ identity, identityPaths: buildIdentityPaths(memoryRoot, identity), memoryRoot, oneShot: false })
-  const session: MemorySession = { identity, paths: run.paths, durableRoot: run.durableRoot, run, observedVersions: new Map(), observedAliases: new Map() }
+  const session: MemorySession = { identity, paths: run.paths, durableRoot: run.durableRoot, run, observedVersions: new Map(), observedAliases: new Map(), projectScope: { memoryRoot, autoIdentity: "path" } }
   const ownRepo = session.paths.repo
   const foreignRepo = buildIdentityPaths(memoryRoot, "foreign").repo
   for (const repo of [ownRepo, foreignRepo]) {

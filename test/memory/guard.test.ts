@@ -33,7 +33,7 @@ const info = { name: "read" }
 
 function session(oneShot = false): MemorySession {
   const run = resolveIdentityRunPaths({ identity: IDENTITY, identityPaths: buildIdentityPaths(memoryRoot, IDENTITY), memoryRoot, oneShot, runToken: () => "tok-1-a" })
-  return { identity: IDENTITY, paths: run.paths, durableRoot: run.durableRoot, run, observedVersions: new Map(), observedAliases: new Map() }
+  return { identity: IDENTITY, paths: run.paths, durableRoot: run.durableRoot, run, observedVersions: new Map(), observedAliases: new Map(), projectScope: { memoryRoot, autoIdentity: "path" } }
 }
 
 function guardFor(bound: MemorySession | undefined, logs: string[] = [], get: () => Promise<MemorySession | undefined> = async () => bound) {

@@ -6,6 +6,7 @@
 // - senpi `executionMode: "sequential"`과 같게, 한 세션의 memory 도구 호출은 세션별 Promise 체인으로 차례대로 실행한다.
 import type { Plugin } from "@opencode/plugin"
 import type { MemoryIdentityPaths } from "./core/identity/layout"
+import type { MemoryProjectScope } from "./context"
 import { adoptSessionIdentity, createMemoryBinding, isMemorySessionBinding, resolveSettingsIdentity } from "./binding.ts"
 import type { MemorySettings } from "../options.ts"
 import { resolveIdentityRunPaths, type IdentityRunPaths } from "./transient-identity.ts"
@@ -22,6 +23,8 @@ export interface MemorySession {
   /** 이 세션이 읽은 memory 파일의 버전이다. 쓰기 전에 이 값과 디스크를 비교한다(stale-read). */
   readonly observedVersions: Map<string, string>
   readonly observedAliases: Map<string, string>
+  /** omo `session-binding.ts:154`의 `projectScope`이다. 바인딩한 memory 루트와 `auto_identity` 모드이다. */
+  readonly projectScope: MemoryProjectScope
 }
 
 export interface MemorySessions {
@@ -122,6 +125,7 @@ export function createMemorySessions(input: {
     const run = resolveIdentityRunPaths({ identity: identity.id, identityPaths: identity.paths, memoryRoot: input.memoryRoot, oneShot: await input.oneShot(sessionID) })
     const session: MemorySession = {
       identity: identity.id, paths: run.paths, durableRoot: run.durableRoot, run, observedVersions: new Map(), observedAliases: new Map(),
+      projectScope: { memoryRoot: input.memoryRoot, autoIdentity: input.settings.autoIdentity },
     }
     bound.set(sessionID, session)
     return session

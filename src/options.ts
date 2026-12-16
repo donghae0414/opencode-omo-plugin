@@ -135,8 +135,8 @@ export type MemorySettings = {
   readonly people: MemoryPeopleSettings
   readonly recall: MemoryRecallSettings
   /**
-   * omo `OmoMemoryProjectScopeSchema`이다. 묶음 6(project scope)이 들어오기 전에는 아무 코드도 읽지 않는다.
-   * 값만 읽어 둔다.
+   * omo `OmoMemoryProjectScopeSchema`이다. `nudge`는 프로젝트 nudge 블록, `recall`은 프로젝트 recall 입력을 켠다. 둘 다 꺼지면 프로젝트
+   * 노트 읽기 grant도 없다(`src/memory/project-memory-nudge.ts`).
    */
   readonly projectScope: { readonly nudge: boolean; readonly recall: boolean }
   /** omo `OmoMemorySearchSchema`이다. omo도 이 값을 읽는 곳이 없으므로 여기서도 아무 코드도 읽지 않는다. */
