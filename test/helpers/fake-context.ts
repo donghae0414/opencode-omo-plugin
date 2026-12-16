@@ -225,6 +225,15 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
   const removes: SessionRemoveInput[] = []
   const generates: SessionGenerateInput[] = []
   const compacts: SessionCompactInput[] = []
+  // 세션마다 기다리는 압축 항목의 ID이다. 그 항목이 시작되거나 취소되면 지운다.
+  const pendingCompactions = new Map<string, string>()
+  let compactionItems = 0
+  const settleCompaction = (event: ServerEvent) => {
+    const data = (event as { data?: { sessionID?: string; inputID?: string; inboxID?: string } }).data
+    if (!data?.sessionID) return
+    const settled = event.type === "session.compaction.started" ? data.inputID : event.type === "session.inbox.cancelled" ? data.inboxID : undefined
+    if (settled !== undefined && pendingCompactions.get(data.sessionID) === settled) pendingCompactions.delete(data.sessionID)
+  }
   let waitFor = async (_input: SessionWaitInput) => {}
   // opencode 2.5.1 `session.generate`의 답 모양이다(실측: `{ text, tokens: { input, output, reasoning, cache: { read, write } }, cost }`).
   let generateWith = async (_input: SessionGenerateInput): Promise<SessionGenerateResult> =>
@@ -439,10 +448,14 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
         return generateWith(input)
       },
       // opencode 2.5.1 `session.compact`는 큐에 넣은 압축 항목을 돌려준다(실측: `{ id, sessionID, time, type: "compaction", payload: {}, delivery: "steer" }`).
+      // 같은 세션에 기다리는 압축 항목이 있으면 새 항목을 넣지 않고 그 항목을 돌려준다(opencode `core/src/session/inbox.ts` `admitCompaction`).
+      // 새 항목은 n번째 새 항목이 `msg_compact<n>`이다.
       compact: async (input: SessionCompactInput) => {
         compacts.push(input)
+        const id = pendingCompactions.get(input.sessionID) ?? `msg_compact${++compactionItems}`
+        pendingCompactions.set(input.sessionID, id)
         return {
-          id: `msg_compact${compacts.length}`, sessionID: input.sessionID, time: { created: clock.now() }, type: "compaction", payload: {}, delivery: "steer",
+          id, sessionID: input.sessionID, time: { created: clock.now() }, type: "compaction", payload: {}, delivery: "steer",
         } as unknown as SessionCompactResult
       },
     },
@@ -562,9 +575,11 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
       return handler(input, { signal: new AbortController().signal, error: (...args: unknown[]) => new Error(String(args)) })
     },
     emit(event) {
+      settleCompaction(event)
       for (const subscriber of subscribers) void subscriber.push(event)
     },
     async deliver(event) {
+      settleCompaction(event)
       await Promise.all([...subscribers].map((subscriber) => subscriber.push(event)))
     },
     failNext(operation, error = new Error(`injected failure: ${operation}`), times = 1) {

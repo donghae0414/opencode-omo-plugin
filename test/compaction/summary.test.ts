@@ -8,7 +8,7 @@ import type { FakeServerHarness, ServerEvent, SessionGenerateInput, SessionGener
 // 앞 압축의 checkpoint이면 그 `metadata`에 앞 `result.metadata`가 있다. `session.generate`는 세션 system·도구·기록 뒤에 프롬프트를
 // 붙인 요청으로 `generate` 훅을 부르고 `{ text, tokens, cost }`를 돌려준다. `session.compact`의 압축은 control 항목이라 훅 전에
 // `session.compaction.started`를 `reason: "manual"`과 그 inbox 항목의 `inputID`로 낸다(opencode `core/src/session/runner/llm.ts:123`, QA E70·E77·E78 실측).
-// 가짜 호스트의 `session.compact`는 n번째 호출에 `msg_compact<n>` 항목을 돌려준다. 자동 압축은 훅 전에
+// 가짜 호스트의 `session.compact`는 n번째 새 항목으로 `msg_compact<n>`을 돌려주고, 기다리는 항목이 있으면 그 항목을 돌려준다. 자동 압축은 훅 전에
 // `reason: "auto"`를 낸다(`core/src/session/compaction.ts:334-335`).
 const MODEL = { id: "gpt-6-luna", providerID: "openai" }
 const TOOL = { description: "tool", input: {} }
