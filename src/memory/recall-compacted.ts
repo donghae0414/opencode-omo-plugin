@@ -10,6 +10,8 @@
 //     빠진 수이다. 지난 압축이 그대로 남긴 메시지도 이번 압축으로 빠진다(새 압축은 그 메시지의 글을 다시 만들지 않음,
 //     `history.ts:283-306`). `keepID`가 없으면(native 압축, 미리 만든 요약) omo처럼 압축 앞의 모든 대화 메시지를 센다.
 //   - 결과는 `ctx.storage`의 `recall-compacted:<sessionID>`에 둔다(AGENTS.md 규칙 2). 압축 전 문맥은 메모리에만 둔다(규칙 3).
+//   - `ended` 사건은 구독으로 늦게 올 수 있다. 그래서 주 요청을 준비할 때도 같은 확인(`observe`)을 한다. 기록의 압축 ID가 지금
+//     문맥 맨 앞 압축과 같으면 이미 처리한 압축이다. 두 경로는 세션마다 한 줄로 돈다. recall 설정과 상관없이 센다.
 // - 수를 확정할 수 없으면 줄을 뺀다(`count`가 undefined). 다음 경우이다.
 //   - 이 플러그인이 보지 못한 압축이 있는 세션(플러그인 전의 세션, 압축 전 문맥을 읽기 전에 서버가 멈춘 경우, fork로 압축을 물려받은 세션).
 //   - 압축 전 문맥을 너무 늦게 읽어 이미 새 압축이 보이는 경우, 또는 `keepID`가 압축 전 문맥에 없는 경우.
@@ -26,7 +28,7 @@ const KEY_PREFIX = "recall-compacted:"
 /** `ctx.storage`에 둔 세션 기록이다. `unknown`이면 이 세션의 수를 확정할 수 없다. */
 type CompactedRecord =
   | { readonly version: 1; readonly compactionId: string; readonly dropped: number; readonly kept: number }
-  | { readonly version: 1; readonly unknown: true }
+  | { readonly version: 1; readonly unknown: true; readonly compactionId?: string }
 
 interface ContextView {
   /** 문맥 맨 앞의 끝난 압축이다. 없으면 이 세션은 (보이는 범위에서) 압축하지 않았다. */
@@ -38,10 +40,12 @@ interface ContextView {
 export interface CompactedMessageCount {
   /** opencode `compaction` 훅이다. 압축 전 문맥을 기억한다. */
   compacting(sessionID: string): Promise<void>
-  /** `session.compaction.ended` 이벤트이다. 이번 압축으로 빠진 수를 쌓는다. */
-  compacted(sessionID: string): Promise<void>
-  /** 지금 문맥 앞에서 빠진 메시지 수이다. 압축하지 않았으면 0, 확정할 수 없으면 undefined이다. */
-  count(sessionID: string): Promise<number | undefined>
+  /**
+   * `session.compaction.ended` 이벤트와 주 요청 준비에서 부른다. 처음 보는 압축이면 빠진 수를 쌓는다.
+   * `fresh`는 이 호출이 이 플러그인이 본 압축을 처음 처리했다는 뜻이다(압축 전 힌트를 지울 때).
+   * `count`는 지금 문맥 앞에서 빠진 메시지 수이다. 압축하지 않았으면 0, 확정할 수 없으면 undefined이다.
+   */
+  observe(sessionID: string): Promise<{ readonly fresh: boolean; readonly count: number | undefined }>
   /** 세션을 지울 때 기록을 지운다. */
   forget(sessionID: string): Promise<void>
 }
@@ -54,26 +58,33 @@ export function createCompactedMessageCount(deps: {
   const key = (sessionID: string) => KEY_PREFIX + sessionID
   const read = async (sessionID: string) => viewOf(await deps.session.context({ sessionID: sessionID as never }))
   const write = (sessionID: string, record: CompactedRecord) => deps.storage.set(key(sessionID), record)
+  const tails = new Map<string, Promise<unknown>>()
+  function serial<T>(sessionID: string, task: () => Promise<T>): Promise<T> {
+    const run = (tails.get(sessionID) ?? Promise.resolve()).then(task)
+    const tail = run.catch(() => undefined).finally(() => { if (tails.get(sessionID) === tail) tails.delete(sessionID) })
+    tails.set(sessionID, tail)
+    return run
+  }
 
   return {
     async compacting(sessionID) {
       before.set(sessionID, await read(sessionID))
     },
-    async compacted(sessionID) {
-      const pre = before.get(sessionID)
-      before.delete(sessionID)
-      const post = await read(sessionID)
-      if (post.leading === undefined) return
-      const next = pre === undefined ? undefined : advance(pre, post.leading, decode(await deps.storage.get(key(sessionID))))
-      await write(sessionID, next ?? { version: 1, unknown: true })
-    },
-    async count(sessionID) {
+    observe: (sessionID) => serial(sessionID, async () => {
       const view = await read(sessionID)
-      if (view.leading === undefined) return 0
-      const record = decode(await deps.storage.get(key(sessionID)))
-      if (record === undefined || "unknown" in record || record.compactionId !== view.leading.id) return undefined
-      return record.dropped
-    },
+      if (view.leading === undefined) return { fresh: false, count: 0 }
+      let record = decode(await deps.storage.get(key(sessionID)))
+      let fresh = false
+      if (record?.compactionId !== view.leading.id) {
+        const pre = before.get(sessionID)
+        before.delete(sessionID)
+        // 압축 전 문맥도 이전 기록도 없으면 이 플러그인이 보지 못한 압축이다(플러그인 전의 세션, fork). 힌트는 지우지 않는다.
+        fresh = pre !== undefined || record !== undefined
+        record = (pre === undefined ? undefined : advance(pre, view.leading, record)) ?? { version: 1, unknown: true, compactionId: view.leading.id }
+        await write(sessionID, record)
+      }
+      return { fresh, count: "unknown" in record ? undefined : record.dropped }
+    }),
     async forget(sessionID) {
       before.delete(sessionID)
       await deps.storage.remove(key(sessionID))
@@ -135,7 +146,7 @@ function toolResultsOf(message: Readonly<Record<string, unknown>>): number {
 
 function decode(value: unknown): CompactedRecord | undefined {
   if (!isRecord(value) || value.version !== 1) return undefined
-  if (value.unknown === true) return { version: 1, unknown: true }
+  if (value.unknown === true) return { version: 1, unknown: true, ...(typeof value.compactionId === "string" ? { compactionId: value.compactionId } : {}) }
   if (typeof value.compactionId !== "string" || typeof value.dropped !== "number" || typeof value.kept !== "number") return undefined
   return { version: 1, compactionId: value.compactionId, dropped: value.dropped, kept: value.kept }
 }

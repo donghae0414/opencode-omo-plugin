@@ -166,13 +166,24 @@ export async function registerMemory(
     return session && identityContext(session)
   }
   let stopping = false
-  const allow = async (id: string) => {
-    if (stopping || runtime.isKibitzer(id) || facts.isExtraction(id) || peopleAsk.isAsking(id)) return false
+  // 압축 수 줄을 받는 세션이다. omo처럼 recall 설정과 상관없이 바인딩된 주 세션이다(omo `prompt.ts:211-218`).
+  const bound = async (id: string) => {
+    if (stopping || runtime.isKibitzer(id) || facts.isExtraction(id) || peopleAsk.isAsking(id)) return undefined
     // 구독은 다른 디렉터리의 inbox 이벤트도 받는다. 그 세션의 플러그인만 wake를 시작한다.
     const info = await ctx.session.get({ sessionID: id })
-    if (info.location.directory !== directory || !isUserTopLevelSession(info)) return false
+    if (info.location.directory !== directory || !isUserTopLevelSession(info)) return undefined
     const session = await sessions.get(id)
-    return !stopping && session !== undefined && resolveAgentRecallSettings(settings, session.identity).enabled
+    return stopping ? undefined : session
+  }
+  const allow = async (id: string) => {
+    const session = await bound(id)
+    return session !== undefined && resolveAgentRecallSettings(settings, session.identity).enabled
+  }
+  // 압축은 `session.compaction.ended` 구독과 다음 주 요청 중 먼저 오는 쪽이 처리한다. 그래서 압축 전 힌트는 그 요청이 꺼내기 전에 지워진다.
+  const observeCompaction = async (id: string) => {
+    const seen = await compacted.observe(id)
+    if (seen.fresh && await allow(id)) await kibitzer.onCompactionAccepted(id, resolveContext(id))
+    return seen.count
   }
   const appendEntry = (id: string, type: string, data?: unknown) => {
     const render = type === NUDGED_ENTRY_TYPE ? renderKibitzerNudgedEntry
@@ -244,9 +255,9 @@ export async function registerMemory(
     let recallForRequest: Awaited<ReturnType<KibitzerComposition["delivery"]["context"]>> | undefined
     let count: number | undefined
     try {
-      if (await allow(event.sessionID)) {
-        count = await compacted.count(event.sessionID).catch(error => { options.warn(error); return undefined })
-        recallForRequest = await kibitzer.delivery.context(event, recall.drain, ctx.storage)
+      if (await bound(event.sessionID) !== undefined) {
+        count = await observeCompaction(event.sessionID).catch(error => { options.warn(error); return undefined })
+        if (await allow(event.sessionID)) recallForRequest = await kibitzer.delivery.context(event, recall.drain, ctx.storage)
       }
     } finally {
       notice.context(event, recallForRequest, count)
@@ -301,7 +312,8 @@ export async function registerMemory(
   }))
   await ctx.permission.hook("evaluate", safeHook(options.warn, permission.evaluate))
   await own.session.hook("prompt", safeHook(options.warn, async (event) => {
-    if (await allow(event.sessionID)) await kibitzer.delivery.prompt(event, recall.drain)
+    const context = resolveContext(event.sessionID)
+    if (context !== undefined && await allow(event.sessionID)) await kibitzer.delivery.prompt(event, context)
   }))
   const watcher = await bindKibitzerInputs(own, capture, { allow, warn: options.warn, hasPendingInput: inputs.hasPendingInput })
   const events = ctx.event.subscribe({ types: ["session.deleted", "session.compaction.ended"] })
@@ -324,8 +336,7 @@ export async function registerMemory(
     if (run !== undefined) await finalizeIdentityRun({ run, warn: transientWarn })
   })
   const compact = safeHook(options.warn, async (id: string) => {
-    if (!await allow(id)) return
-    await Promise.all([kibitzer.onCompactionAccepted(id, resolveContext(id)), compacted.compacted(id)])
+    if (await bound(id) !== undefined) await observeCompaction(id)
   })
   void safeHook(options.warn, async () => {
     for await (const event of events) {

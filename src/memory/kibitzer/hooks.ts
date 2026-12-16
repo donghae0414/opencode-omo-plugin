@@ -146,7 +146,9 @@ export function sessionIdFrom(context: unknown): string | undefined {
 }
 
 // 세션마다 최근 512개 위치만 보관한다. 앞부분을 비운 희소 배열의 인덱스는 원본 도구의 since 값이다.
-// 압축, 되돌리기 또는 분기 뒤에는 이전 위치를 재사용하지 않는다. 바뀐 꼬리부터 새 번호를 붙인다.
+// 행의 번호는 행 ID(세션, 메시지, 도구 part, 결과 단계)마다 유지한다. 병렬 도구 하나의 결과 행이 중간에 들어와도
+// 다른 행의 번호는 바뀌지 않고 새 행만 새 번호를 받는다. 압축(`narrow`), 되돌리기, 다른 분기로 전에 본 행이 꼬리에서
+// 사라지면 그 뒤의 위치는 다시 쓰지 않고 새 번호를 붙인다.
 export function createTranscriptWindow(sessionID: string) {
   let rows: { key: string; cursor: number }[] = []
   let next = 0
@@ -175,12 +177,13 @@ export function createTranscriptWindow(sessionID: string) {
     }).slice(-512)
     const offset = rows.findIndex((row) => row.key === tail[0]?.key)
     const fresh: unknown[] = []
-    let same = offset >= 0
-    if (same && rows.length - offset > tail.length) same = false
-    rows = tail.map(({ key, entry }, i) => {
-      const previous = rows[offset + i]
-      if (previous?.key !== key) same = false
-      const cursor = same && previous ? previous.cursor : next++
+    const keys = new Set(tail.map(({ key }) => key))
+    const known = new Map(rows.map((row) => [row.key, row.cursor]))
+    // 꼬리의 첫 행 뒤에서 사라진 첫 행이 끝난 분기의 시작이다. 그 행부터의 번호는 다시 주지 않는다.
+    const cut = offset < 0 ? -Infinity : rows.slice(offset).find((row) => !keys.has(row.key))?.cursor ?? Infinity
+    rows = tail.map(({ key, entry }) => {
+      const previous = known.get(key)
+      const cursor = previous !== undefined && previous < cut ? previous : next++
       fresh[cursor] = entry
       return { key, cursor }
     })
@@ -212,14 +215,27 @@ export async function bindKibitzerInputs(ctx: CaptureHost, events: KibitzerEvent
     seen.set(id, keys)
     return true
   }
-  async function prompt(id: string, messageID: string, text: string) {
-    if (!once(id, "input:" + messageID)) return
+  // 입력 ID마다 한 번만 깨운다. 실행이 끝나면 지우는 `seen`과 달리 세션이 살아 있는 동안 둔다.
+  const started = new Map<string, Set<string>>()
+  function remember(id: string, inboxID: string, text: string) {
+    const queue = inputs.get(id) ?? new Map<string, string>()
+    queue.set(inboxID, text)
+    inputs.set(id, queue)
+  }
+  async function prompt(id: string, inboxID: string, text: string) {
+    const keys = started.get(id) ?? new Set<string>()
+    if (keys.has(inboxID)) return
+    keys.add(inboxID)
+    started.set(id, keys)
+    once(id, "input:" + inboxID)
     running.add(id)
     await events.emit("before_agent_start", { type: "before_agent_start", prompt: text }, context(id))
   }
-  await ctx.session.hook("prompt", safeHook(deps.warn, async (event) => {
-    if (typeof event.prompt?.text !== "string" || !await deps.allow(event.sessionID)) return
-    await prompt(event.sessionID, event.messageID, event.prompt.text)
+  // omo는 `before_agent_start`에서만 입력을 잡는다(omo `kibitzer/hooks.ts:39-49`). opencode `prompt` 훅은 접수 전이고
+  // 큐에만 넣는 입력에도 실행된다(core/src/session/prompt.ts:42-68). 그래서 여기서는 본문만 보관하고, 입력이 실제로
+  // 기록에 들어간 `session.inbox.delivered`(core/src/session/inbox.ts:588-615)에서 깨운다.
+  await ctx.session.hook("prompt", safeHook(deps.warn, (event) => {
+    if (typeof event.prompt?.text === "string") remember(event.sessionID, event.messageID, event.prompt.text)
   }))
   await ctx.tool.hook("execute.before", safeHook(deps.warn, async (event) => {
     const id = event.sessionID
@@ -232,7 +248,7 @@ export async function bindKibitzerInputs(ctx: CaptureHost, events: KibitzerEvent
     const content = event.status === "completed" ? event.result.content : event.error?.message
     await events.emit("tool_result", { toolName: event.tool, toolCallId: event.id, content, isError: event.status === "error" }, context(id))
   }))
-  function forget(id: string) { inputs.delete(id); seen.delete(id); running.delete(id) }
+  function forget(id: string) { inputs.delete(id); seen.delete(id); running.delete(id); started.delete(id) }
   const source = ctx.event.subscribe({ types: ["session.inbox.enqueued", "session.inbox.delivered", "session.inbox.cancelled",
     "session.execution.started", "session.execution.failed", "session.execution.interrupted", "session.execution.succeeded", "session.deleted"] })
   const observe = safeHook(deps.warn, async (item: typeof source extends AsyncIterable<infer E> ? E : never) => {
@@ -240,11 +256,7 @@ export async function bindKibitzerInputs(ctx: CaptureHost, events: KibitzerEvent
     switch (item.type) {
       case "session.inbox.enqueued": {
         const input = item.data.item
-        if (input.type === "user" || input.type === "synthetic") {
-          const queue = inputs.get(id) ?? new Map<string, string>()
-          queue.set(item.data.inboxID, input.payload.text)
-          inputs.set(id, queue)
-        }
+        if (input.type === "user" || input.type === "synthetic") remember(id, item.data.inboxID, input.payload.text)
         return
       }
       case "session.inbox.cancelled":
@@ -257,7 +269,7 @@ export async function bindKibitzerInputs(ctx: CaptureHost, events: KibitzerEvent
         const key = item.data.inboxID
         const text = inputs.get(id)?.get(key)
         inputs.get(id)?.delete(key)
-        if (seen.get(id)?.has("input:" + key) || !await deps.allow(id)) return
+        if (started.get(id)?.has(key) || !await deps.allow(id)) return
         // 재시작 전에 접수한 입력이면 보관된 메시지 ID로 복원한다. move와 수동 압축은 제외한다.
         if (text !== undefined) return prompt(id, key, text)
         const input = (await ctx.session.context({ sessionID: id })).find((m) => m.id === key)

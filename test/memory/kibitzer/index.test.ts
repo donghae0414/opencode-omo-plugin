@@ -122,6 +122,33 @@ describe("createKibitzerComposition", () => {
     expect(f.warnings).toEqual([])
   })
 
+  // omo index.ts:207-208은 sidecar를 만들 때 디렉터리를 소유한다. 후보가 아직 없어도 다른 sweep이 그 디렉터리를 가져가지 않는다.
+  test("#given a bound session with no candidates yet #when its first hook creates the sidecar #then the sidecar directory is owned at once", async () => {
+    const f = await harness()
+    f.script(SESSION_A, [])
+
+    await f.dispatch("before_agent_start", prompt("hello"), SESSION_A, 1)
+    await f.composition.whenIdle()
+
+    expect(f.specs).toEqual([])
+    expect(existsSync(kibitzerSidecarOwnerLockPath(f.context.identityPaths.locks, SESSION_A))).toBe(true)
+  })
+
+  // omo index.ts:314-318은 압축에서 held 힌트만 지우고 도구 인자 창은 세션 종료에서만 지운다.
+  test("#given tool arguments seen before a compaction #when the next tool call is collected #then the argument window still carries them", async () => {
+    const f = await harness()
+    f.script(SESSION_A, [])
+
+    await f.dispatch("tool_call", { toolName: "read", input: { path: "deploy/rollout.yaml" } }, SESSION_A, 2)
+    await f.composition.whenIdle()
+    await f.composition.onCompactionAccepted(SESSION_A, f.context)
+    await f.dispatch("tool_call", { toolName: "read", input: { path: "charts/values.yaml" } }, SESSION_A, 3)
+    await f.composition.whenIdle()
+
+    expect(f.collections.at(-1)?.extraTexts).toContain("rollout.yaml")
+    expect(f.collections.at(-1)?.extraTexts).toContain("values.yaml")
+  })
+
   test("#given recall disabled or an unbound session #when hooks fire #then no sidecar is created and nothing is collected", async () => {
     const f = await harness({ recall: { ...memorySettings().recall, enabled: false } })
     f.script(SESSION_A, [K8S])

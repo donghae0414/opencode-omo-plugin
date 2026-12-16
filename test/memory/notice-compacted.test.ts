@@ -67,9 +67,10 @@ function harness() {
     set(before, sessionID)
     await counts.compacting(sessionID)
     set(after, sessionID)
-    await counts.compacted(sessionID)
+    return counts.observe(sessionID)
   }
-  return { host, counts, set, compact }
+  const count = async (sessionID = SESSION) => (await counts.observe(sessionID)).count
+  return { host, counts, set, compact, count }
 }
 
 function noticeFor(nudgeTurns?: number) {
@@ -90,7 +91,7 @@ function noticeFor(nudgeTurns?: number) {
 }
 
 async function prompt(
-  counts: { count: (sessionID: string) => Promise<number | undefined> },
+  counts: { count: (sessionID?: string) => Promise<number | undefined> },
   sessionID = SESSION,
   nudgeTurns?: number,
 ) {
@@ -115,7 +116,7 @@ describe("compacted-message-count notice line", () => {
     )
 
     // when
-    const notice = await prompt(h.counts)
+    const notice = await prompt(h)
 
     // then
     expect(notice).toContain(COMPACTED_LINE(3))
@@ -127,10 +128,10 @@ describe("compacted-message-count notice line", () => {
     h.set(Array.from({ length: 15 }, (_, index) => message(`m${index}`, index % 2 === 0 ? "user" : "assistant")))
 
     // when
-    const notice = await prompt(h.counts)
+    const notice = await prompt(h)
 
     // then
-    expect(await h.counts.count(SESSION)).toBe(0)
+    expect(await h.count()).toBe(0)
     expect(notice).toBeUndefined()
   })
 
@@ -152,7 +153,7 @@ describe("compacted-message-count notice line", () => {
     await h.compact(before, [compaction("c1", "kept-1")])
 
     // when
-    const notice = await prompt(h.counts)
+    const notice = await prompt(h)
 
     // then
     expect(notice).toContain(COMPACTED_LINE(5))
@@ -164,7 +165,7 @@ describe("compacted-message-count notice line", () => {
     await h.compact([message("m1"), message("m2", "assistant"), message("m3")], [compaction("c1"), message("m4")])
 
     // when
-    const notice = await prompt(h.counts)
+    const notice = await prompt(h)
 
     // then
     expect(notice).toContain(COMPACTED_LINE(3))
@@ -181,8 +182,8 @@ describe("compacted-message-count notice line", () => {
     )
 
     // when
-    const before = await prompt(h.counts, "session-before-threshold")
-    const after = await prompt(h.counts, "session-after-threshold", 12)
+    const before = await prompt(h, "session-before-threshold")
+    const after = await prompt(h, "session-after-threshold", 12)
     const rendered = renderMemoryNotice({
       compactedMessageCount: 12,
       nudgeTurns: 12,
@@ -237,7 +238,7 @@ describe("createCompactedMessageCount", () => {
     await h.compact([message("m1"), withTools, message("kept-1")], [compaction("c1", "kept-1")])
 
     // then: m1 + m2 + t1 + t2
-    expect(await h.counts.count(SESSION)).toBe(4)
+    expect(await h.count()).toBe(4)
   })
 
   test("#given a second compaction #when it lands #then the messages the first one kept are counted with the new ones", async () => {
@@ -252,7 +253,7 @@ describe("createCompactedMessageCount", () => {
     )
 
     // then: m1, m2 (first), k1, k2 (kept by the first), m3, m4 (second)
-    expect(await h.counts.count(SESSION)).toBe(6)
+    expect(await h.count()).toBe(6)
   })
 
   test("#given a session whose earlier compaction the plugin never saw #when it compacts again #then the count is not established and the line is omitted", async () => {
@@ -263,8 +264,8 @@ describe("createCompactedMessageCount", () => {
     await h.compact([compaction("old", "x"), message("m1"), message("m2")], [compaction("c1", "m2")])
 
     // then
-    expect(await h.counts.count(SESSION)).toBeUndefined()
-    expect(await prompt(h.counts)).toBeUndefined()
+    expect(await h.count()).toBeUndefined()
+    expect(await prompt(h)).toBeUndefined()
   })
 
   test("#given a resumed session whose context already starts with an unseen compaction #when counted #then it is not established", async () => {
@@ -273,7 +274,7 @@ describe("createCompactedMessageCount", () => {
     h.set([compaction("old"), message("m1")])
 
     // when / then
-    expect(await h.counts.count(SESSION)).toBeUndefined()
+    expect(await h.count()).toBeUndefined()
   })
 
   test("#given no pre-compaction snapshot #when a compaction lands #then the count is not established", async () => {
@@ -282,10 +283,11 @@ describe("createCompactedMessageCount", () => {
     h.set([compaction("c1"), message("m1")])
 
     // when
-    await h.counts.compacted(SESSION)
+    const seen = await h.counts.observe(SESSION)
 
     // then
-    expect(await h.counts.count(SESSION)).toBeUndefined()
+    expect(seen).toEqual({ fresh: false, count: undefined })
+    expect(await h.count()).toBeUndefined()
   })
 
   test("#given a snapshot read after the compaction landed #when the compaction ends #then the count is not established", async () => {
@@ -297,7 +299,7 @@ describe("createCompactedMessageCount", () => {
     await h.compact([compaction("c2"), message("m2")], [compaction("c2"), message("m2")])
 
     // then
-    expect(await h.counts.count(SESSION)).toBeUndefined()
+    expect(await h.count()).toBeUndefined()
   })
 
   test("#given a keepID outside the observed context #when the compaction ends #then the count is not established", async () => {
@@ -308,22 +310,36 @@ describe("createCompactedMessageCount", () => {
     await h.compact([message("m1"), message("m2")], [compaction("c1", "not-seen")])
 
     // then
-    expect(await h.counts.count(SESSION)).toBeUndefined()
+    expect(await h.count()).toBeUndefined()
   })
 
   test("#given a recorded compaction #when the live context no longer starts with it #then the count follows the live context", async () => {
     // given
     const h = harness()
     await h.compact([message("m1"), message("m2")], [compaction("c1", "m2")])
-    expect(await h.counts.count(SESSION)).toBe(1)
+    expect(await h.count()).toBe(1)
 
     // when / then: a revert removed the compaction, so nothing is compacted out
     h.set([message("m1"), message("m2")])
-    expect(await h.counts.count(SESSION)).toBe(0)
+    expect(await h.count()).toBe(0)
 
     // when / then: another compaction the plugin did not observe now leads the context
     h.set([compaction("c9"), message("m3")])
-    expect(await h.counts.count(SESSION)).toBeUndefined()
+    expect(await h.count()).toBeUndefined()
+  })
+
+  // 압축 끝 사건은 구독으로 늦게 올 수 있어 다음 주 요청도 같은 확인을 한다. 먼저 온 쪽만 새 압축으로 처리한다.
+  test("#given an observed compaction #when both the ended event and the next request observe it #then only the first is fresh and the count stays", async () => {
+    // given
+    const h = harness()
+
+    // when
+    const first = await h.compact([message("m1"), message("m2")], [compaction("c1", "m2")])
+    const second = await h.counts.observe(SESSION)
+
+    // then
+    expect(first).toEqual({ fresh: true, count: 1 })
+    expect(second).toEqual({ fresh: false, count: 1 })
   })
 
   test("#given a recorded count #when the session is forgotten #then the plugin storage key is removed", async () => {

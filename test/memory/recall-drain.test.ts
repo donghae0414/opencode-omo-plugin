@@ -64,7 +64,7 @@ function wiringFor(input: WiringInput) {
 }
 
 /** omo `dispatch(pi, ctx)`이다. 사용자 메시지 하나를 받아들이고 그 metadata의 recall 블록을 돌려준다. */
-async function prompt(drain: { prompt(event: Pick<SessionPrompt, "sessionID" | "metadata">): Promise<void> }) {
+async function prompt(drain: { prompt(event: Pick<SessionPrompt, "sessionID" | "metadata">): Promise<unknown> }) {
   const event: Pick<SessionPrompt, "sessionID" | "metadata"> = { sessionID: SESSION_ID as SessionPrompt["sessionID"] }
   await drain.prompt(event)
   return event.metadata?.[RECALL_CUSTOM_TYPE]

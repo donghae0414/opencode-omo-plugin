@@ -16,7 +16,7 @@ import { RECALL_CUSTOM_TYPE } from "../recall-session-read"
 
 export interface KibitzerDeliveryOptions {
   readonly ledgerFor: (context: MemoryIdentityContext) => RecallLedger
-  readonly pendingFor: (context: MemoryIdentityContext) => Pick<PendingNudges, "write" | "delete">
+  readonly pendingFor: (context: MemoryIdentityContext) => Pick<PendingNudges, "write" | "delete" | "take">
   readonly coordinator?: {
     enqueue(entry: { key: string; source: string; passive: true; customType: string; content: string; details: { path: string }; onFlushed(): void }): void
     remove(key: string): boolean
@@ -31,7 +31,7 @@ export interface KibitzerDeliveryOptions {
 }
 
 export interface KibitzerDelivery {
-  prompt(event: Pick<SessionPrompt, "sessionID" | "metadata">, drain: RecallDrain): Promise<void>
+  prompt(event: Pick<SessionPrompt, "sessionID" | "metadata">, context: MemoryIdentityContext): Promise<void>
   context(event: Pick<SessionContext, "sessionID" | "messages">, drain: RecallDrain, storage: SteerStorage): Promise<RequestRecall>
   forgetSteers(sessionId: string, storage: SteerStorage): Promise<void>
   via(sessionId: string): "prompt" | "steer" | "wake"
@@ -54,11 +54,32 @@ export interface KibitzerDelivery {
 }
 
 type RequestMessage = SessionContext["messages"][number]
-export type RequestRecall = ReadonlyMap<RequestMessage, readonly string[]>
+export interface RequestRecall {
+  /** 도구 경계와 요청 경계에서 꺼낸 블록이다. 기준 메시지 바로 뒤에 넣는다. */
+  readonly blocks: ReadonlyMap<RequestMessage, readonly string[]>
+  /** 입력 블록을 넣지 않을 사용자 메시지이다. 그 입력이 시작할 때 블록의 힌트가 이미 대기열에 없었다. */
+  readonly withheld: ReadonlySet<RequestMessage>
+}
+/** 접수 때 엿본 힌트의 경로이다. 그 입력의 첫 주 요청에서 대기열에서 꺼내 확정한다. */
+export const RECALL_PATHS_KEY = "omo-kibitzer:recall-paths"
 type SteerStorage = Pick<Plugin.Context["storage"], "get" | "set" | "remove">
 type Steer = { readonly anchor: string; readonly text: string }
 
 const steerKey = (sessionId: string) => `recall-steer:${sessionId}`
+const inputKey = (sessionId: string) => `recall-input:${sessionId}`
+type InputDecision = "taken" | "withheld"
+
+function pathsOf(message: RequestMessage): readonly string[] | undefined {
+  const paths = message.metadata?.[RECALL_PATHS_KEY]
+  return Array.isArray(paths) && paths.every((path) => typeof path === "string") ? paths : undefined
+}
+
+/** 이번 요청으로 시작한 입력이다. 마지막 사용자 외 메시지 뒤의 사용자 메시지들이다. */
+function startingInputs(messages: readonly RequestMessage[]): RequestMessage[] {
+  const tail: RequestMessage[] = []
+  for (let index = messages.length - 1; index >= 0 && messages[index]!.role === "user"; index--) tail.unshift(messages[index]!)
+  return tail
+}
 
 function isSteer(value: unknown): value is Steer {
   return value !== null && typeof value === "object" && "anchor" in value && typeof value.anchor === "string" &&
@@ -96,6 +117,19 @@ export function createKibitzerDelivery(options: KibitzerDeliveryOptions): Kibitz
   }
   const sessions = new Map<string, DeliveryState>()
   const runningSessions = new Set<string>()
+  // 이 인스턴스가 디스크의 대기 힌트를 읽어 합친 세션이다. 재시작 뒤의 첫 쓰기가 이전 힌트를 덮어쓰지 않게 한다.
+  const loaded = new Set<string>()
+
+  async function load(sessionId: string, context: MemoryIdentityContext): Promise<DeliveryState> {
+    const state = stateFor(sessionId)
+    if (loaded.has(sessionId)) return state
+    loaded.add(sessionId)
+    const pending = options.pendingFor(context)
+    const stored = await pending.take(sessionId)
+    for (const nudge of stored) if (!state.nudges.has(nudge.path)) state.nudges.set(nudge.path, nudge)
+    if (state.nudges.size > 0) await pending.write(sessionId, [...state.nudges.values()])
+    return state
+  }
 
   const toolsInFlight = new Map<string, Set<string>>()
 
@@ -127,7 +161,13 @@ export function createKibitzerDelivery(options: KibitzerDeliveryOptions): Kibitz
       warn("omo-senpi kibitzer delivery ledger mark skipped", { sessionId, error })
     }
 
-    const state = stateFor(sessionId)
+    let state: DeliveryState
+    try {
+      state = await load(sessionId, context)
+    } catch (error) {
+      warn("omo-senpi kibitzer pending merge skipped", { sessionId, error })
+      state = stateFor(sessionId)
+    }
     for (const accepted of nudges) {
       const source = options.resolveSource?.(sessionId, accepted.path)
       const nudge: RecallNudge = source === undefined ? accepted : { ...accepted, source }
@@ -235,6 +275,7 @@ export function createKibitzerDelivery(options: KibitzerDeliveryOptions): Kibitz
   }
 
   function onSessionShutdown(sessionId: string): void {
+    loaded.delete(sessionId)
     channel.delete(sessionId)
     ready.delete(sessionId)
     runningSessions.delete(sessionId)
@@ -294,11 +335,16 @@ export function createKibitzerDelivery(options: KibitzerDeliveryOptions): Kibitz
     // 직접 전송 경로는 전송 중에도 다음 판정을 받는다. opencode는 파일과 문맥의 교체만 직렬화한다.
     accept: options.sendMessage ? accept : (id, context, nudges) => ordered(id, () => accept(id, context, nudges)),
     via: (id) => channel.get(id) ?? "prompt",
-    prompt: (event, drain) => ordered(event.sessionID, async () => {
-      const id = event.sessionID
-      channel.set(id, "prompt")
-      ready.delete(id)
-      await drain.prompt(event)
+    // 접수 준비 훅이다. 입력이 시작할지 아직 모르므로 대기 힌트를 엿보기만 하고 지우지 않는다(ledger도 쓰지 않는다).
+    // 블록은 사용자 메시지 metadata에 남아 fork가 같이 복사한다. 그 입력의 첫 주 요청이 대기열에서 꺼내 확정한다.
+    prompt: (event, context) => ordered(event.sessionID, async () => {
+      const nudges = [...(await load(event.sessionID, context)).nudges.values()]
+      if (nudges.length === 0) return
+      event.metadata = {
+        ...event.metadata,
+        [RECALL_CUSTOM_TYPE]: nudges.map(renderNudgeBlock).join("\n"),
+        [RECALL_PATHS_KEY]: nudges.map((nudge) => nudge.path),
+      }
     }),
     context: (event, drain, storage) => ordered(event.sessionID, async () => {
       const id = event.sessionID
@@ -309,14 +355,36 @@ export function createKibitzerDelivery(options: KibitzerDeliveryOptions): Kibitz
         (error: unknown) => { warn("omo-senpi kibitzer steer storage read skipped", { sessionId: id, error }); return undefined },
       )
       const steers = (stored ?? []).filter(({ anchor }) => anchors.has(anchor))
+      const recorded = await storage.get(inputKey(id)).then(
+        (value) => (value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, InputDecision> : {}),
+        (error: unknown) => { warn("omo-senpi kibitzer input storage read skipped", { sessionId: id, error }); return undefined },
+      )
+      const decisions: Record<string, InputDecision> = {}
+      for (const [message, decision] of Object.entries(recorded ?? {})) if (anchors.has(message)) decisions[message] = decision
+      const starting = recorded === undefined ? [] : startingInputs(event.messages).filter((message) =>
+        message.id !== undefined && pathsOf(message) !== undefined && decisions[message.id] === undefined)
       const anchor = [...anchors.keys()].at(-1)
       if (anchor !== undefined) {
-        channel.set(id, ready.delete(id) ? "steer" : "wake")
-        const carrier: Pick<SessionPrompt, "sessionID" | "metadata"> = { sessionID: id }
-        await drain.prompt(carrier)
-        const text = carrier.metadata?.[RECALL_CUSTOM_TYPE]
-        if (typeof text === "string" && !steers.some((steer) => steer.anchor === anchor && steer.text === text)) {
+        const steered = ready.delete(id)
+        channel.set(id, starting.length > 0 ? "prompt" : steered ? "steer" : "wake")
+        let rest = await drain.prompt({ sessionID: id })
+        // 접수 때 엿본 힌트가 아직 대기 중이면 그 입력이 꺼낸다. 없으면(압축 폐기, 앞 입력이 이미 꺼냄) 블록을 넣지 않는다.
+        for (const message of starting) {
+          const paths = new Set(pathsOf(message))
+          decisions[message.id!] = rest.some((nudge) => paths.has(nudge.path)) ? "taken" : "withheld"
+          rest = rest.filter((nudge) => !paths.has(nudge.path))
+        }
+        const text = rest.map(renderNudgeBlock).join("\n")
+        if (text !== "" && !steers.some((steer) => steer.anchor === anchor && steer.text === text)) {
           steers.push({ anchor, text })
+        }
+      }
+      if (recorded !== undefined && JSON.stringify(decisions) !== JSON.stringify(recorded)) {
+        try {
+          if (Object.keys(decisions).length === 0) await storage.remove(inputKey(id))
+          else await storage.set(inputKey(id), decisions)
+        } catch (error) {
+          warn("omo-senpi kibitzer input storage write skipped", { sessionId: id, error })
         }
       }
       if (stored !== undefined && (steers.length !== stored.length || steers.some((steer, index) => steer !== stored[index]))) {
@@ -327,16 +395,18 @@ export function createKibitzerDelivery(options: KibitzerDeliveryOptions): Kibitz
           warn("omo-senpi kibitzer steer storage write skipped", { sessionId: id, error })
         }
       }
-      const projection = new Map<RequestMessage, string[]>()
+      const blocks = new Map<RequestMessage, string[]>()
       for (const steer of steers) {
         const message = anchors.get(steer.anchor)!
-        const blocks = projection.get(message) ?? []
-        blocks.push(steer.text)
-        projection.set(message, blocks)
+        blocks.set(message, [...blocks.get(message) ?? [], steer.text])
       }
-      return projection
+      const withheld = new Set(event.messages.filter((message) => message.id !== undefined && decisions[message.id] === "withheld"))
+      return { blocks, withheld }
     }),
-    forgetSteers: (id, storage) => ordered(id, () => storage.remove(steerKey(id))),
+    forgetSteers: (id, storage) => ordered(id, async () => {
+      await storage.remove(steerKey(id))
+      await storage.remove(inputKey(id))
+    }),
     onToolResult,
     drainForPrompt,
     onCompactionAccepted: (id, context) => ordered(id, () => onCompactionAccepted(id, context)),

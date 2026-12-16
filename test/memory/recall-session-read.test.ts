@@ -58,7 +58,7 @@ function wiringFor(input: { readonly repo: GitMemoryRepo; readonly identity: Mem
   return { wiring, sessions }
 }
 
-async function prompt(drain: { prompt(event: Pick<SessionPrompt, "sessionID" | "metadata">): Promise<void> }) {
+async function prompt(drain: { prompt(event: Pick<SessionPrompt, "sessionID" | "metadata">): Promise<unknown> }) {
   const event: Pick<SessionPrompt, "sessionID" | "metadata"> = { sessionID: SESSION_ID as SessionPrompt["sessionID"] }
   await drain.prompt(event)
   return event
@@ -119,8 +119,8 @@ describe("createMemoryRecallWiring prompt hook", () => {
     const replay = { messages: [{ ...request.messages[0]!, id: "m2" }] }
     const block = event.metadata?.[RECALL_CUSTOM_TYPE]
     expect(block).toBe(renderNudgeBlock(nudge))
-    notice.context(request, new Map())
-    notice.context(replay, new Map())
+    notice.context(request, { blocks: new Map(), withheld: new Set() })
+    notice.context(replay, { blocks: new Map(), withheld: new Set() })
     sessions.set([userMessage("m1", KUBERNETES_PROMPT, event.metadata)])
     const session = await readSession(sessions.reader, SESSION_ID)
 

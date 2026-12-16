@@ -5,7 +5,10 @@
 // sidecar already paid for.
 //
 // 바꾼 점:
-// - `session.prompt`에서 대기열을 비우고 사용자 메시지 metadata에 블록을 남긴다. 도구 경계의 힌트는 주 요청을 준비할 때 꺼낸다.
+// - omo는 `before_agent_start`(입력이 실제로 시작할 때)에서 대기열을 비운다. opencode `session.prompt` 훅은 입력 접수 전이라
+//   그 입력이 시작하지 않을 수 있다. 그래서 그 훅은 대기 힌트를 엿보기만 하고(`kibitzer/delivery.ts` `prompt`) 사용자 메시지 metadata에
+//   블록과 경로를 남긴다. 대기열은 이 drain이 주 요청을 준비할 때만 비운다. 그 요청으로 시작한 입력이 엿본 힌트를 꺼내면 그 블록을
+//   쓰고, 꺼낼 힌트가 없으면 블록을 넣지 않는다. 남은 힌트는 요청의 마지막 메시지 뒤에 넣는다.
 // - `notice.ts`는 주 요청마다 저장된 블록을 원래 위치에 숨은 사용자 메시지로 넣는다.
 //   preview, title, generate, compaction 요청은 대기열을 읽거나 비우지 않는다(오너 결정 Q7).
 // - 시점은 omo와 같다. pending 파일은 블록을 만들기 전에 읽으면서 지우고(`take`), ledger는 블록을 만든 뒤, provider가 받기 전에
@@ -50,8 +53,8 @@ export interface RecallDrainOptions {
 }
 
 export interface RecallDrain {
-  /** 조합 전에 대기열을 비운다. 그 블록을 사용자 메시지 또는 도구 경계의 임시 metadata에 남긴다. */
-  prompt(event: Pick<SessionPrompt, "sessionID" | "metadata">): Promise<void>
+  /** 주 요청을 조합하기 전에 대기열을 비운다. 꺼낸 힌트를 돌려주고 블록을 임시 metadata에 남긴다. */
+  prompt(event: Pick<SessionPrompt, "sessionID" | "metadata">): Promise<readonly RecallNudge[]>
 }
 
 // A memory worker child must never receive recall hints: it reasons ABOUT memory, and an injected
@@ -120,10 +123,10 @@ export function createRecallDrain(options: RecallDrainOptions): RecallDrain {
   }
 
   return {
-    async prompt(event): Promise<void> {
+    async prompt(event): Promise<readonly RecallNudge[]> {
       try {
         const injection = await inject(event.sessionID)
-        if (injection === undefined) return
+        if (injection === undefined) return []
         event.metadata = { ...event.metadata, [RECALL_CUSTOM_TYPE]: injection.content }
         try {
           // Visible half: the model-facing message is display:false, so without this entry the
@@ -138,9 +141,11 @@ export function createRecallDrain(options: RecallDrainOptions): RecallDrain {
           // nudge the ledger already recorded as delivered.
           options.logger?.warn("omo-senpi memory recall trace entry skipped", { error: describe(error) })
         }
+        return injection.nudges
       } catch (error) {
         // Read-only advice: any failure skips the injection and leaves the turn untouched.
         options.logger?.warn("omo-senpi memory recall skipped", { error: describe(error) })
+        return []
       }
     },
   }

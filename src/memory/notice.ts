@@ -134,11 +134,11 @@ export function createMemoryNotice(deps: {
       const latestUser = event.messages.findLast(message => message.role === "user")
       for (let index = 0; index < event.messages.length; index++) {
         const message = event.messages[index]!
-        const block = recall !== undefined && message.role === "user" ? message.metadata?.[RECALL_CUSTOM_TYPE] : undefined
+        const block = recall !== undefined && message.role === "user" && !recall.withheld.has(message) ? message.metadata?.[RECALL_CUSTOM_TYPE] : undefined
         if (typeof block === "string") event.messages.splice(++index, 0, hiddenUser(block))
         const notice = contextNotice(message.metadata?.[MEMORY_NOTICE_MARK], message === latestUser ? compactedLine(count) : undefined)
         if (notice !== undefined) event.messages.splice(++index, 0, hiddenUser(notice))
-        for (const text of recall?.get(message) ?? []) event.messages.splice(++index, 0, hiddenUser(text))
+        for (const text of recall?.blocks.get(message) ?? []) event.messages.splice(++index, 0, hiddenUser(text))
       }
     },
   }

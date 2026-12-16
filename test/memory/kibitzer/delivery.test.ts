@@ -71,6 +71,16 @@ describe("createKibitzerDelivery", () => {
     expect(file).not.toHaveProperty("compactionEpoch")
   })
 
+  // 재시작한 프로세스의 새 delivery는 디스크에 남은 대기 힌트를 모른다. 첫 쓰기가 그 힌트를 덮어쓰면 안 된다(오너 결정 Q7).
+  test("#given hints a previous delivery left pending #when a fresh delivery accepts another path #then the file keeps both", async () => {
+    const f = await fixture()
+    const options = { ledgerFor: () => f.ledger, pendingFor: () => f.pending, appendEntry: () => undefined }
+    const second = { path: "notes/checklist.md", hint: "Check the deployment." }
+    await createKibitzerDelivery(options).accept(SESSION_ID, f.context, [NUDGE])
+    await createKibitzerDelivery(options).accept(SESSION_ID, f.context, [second])
+    expect(await f.pending.take(SESSION_ID)).toEqual([NUDGE, second])
+  })
+
   test("#given a quiet tool boundary #when a nudge is pending #then one steer delivers and clears all mirrors", async () => {
     const f = await fixture()
     const calls: unknown[] = []
@@ -157,6 +167,7 @@ describe("createKibitzerDelivery", () => {
           throw new Error("disk")
         },
         delete: async () => undefined,
+        take: async () => [],
       }),
       sendMessage: () => undefined,
       appendEntry: () => undefined,

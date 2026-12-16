@@ -162,7 +162,8 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
       eventCaps: settings.eventCaps,
       ...(logger === undefined ? {} : { logger }),
     })
-
+    // The directory is owned from this moment: no sweep, from this process or another, may take it.
+    observe.own(sessionId, context)
     return { sessionId, context, sidecar, captured }
   }
 
@@ -216,8 +217,6 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
     const collected = await options.recall.collectCandidatesFromSnapshot(snapshot, extraTexts)
     if (collected === undefined || collected.sessionId !== record.sessionId) return
     if (sidecars.get(record.sessionId) !== record) return
-    // 비어 있는 세션은 소유권을 요구하지 않는다. 같은 디렉터리의 다른 서버를 막지 않는다.
-    if (collected.candidates.length) observe.own(record.sessionId, record.context)
     await record.sidecar.offer({
       candidates: collected.candidates,
       surfaced: collected.surfaced,
@@ -265,7 +264,6 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
     },
     async onCompactionAccepted(sessionId, context) {
       sidecars.get(sessionId)?.captured.narrow()
-      argWindow.clear(sessionId)
       if (context !== undefined) await delivery.onCompactionAccepted(sessionId, context)
     },
     async onSessionShutdown(sessionId): Promise<void> {
