@@ -111,7 +111,7 @@ function world(options: { recall?: boolean; large?: boolean } = {}) {
     projectSource: scope.sourceFor,
   })
   const touch = (path: string) =>
-    scope.after({ tool: "read", codemode: false, sessionID: SESSION, input: { path }, status: "completed", result: { content: [] } })
+    scope.after({ tool: "read", codemode: false, sessionID: SESSION, messageID: "msg_1", input: { path }, status: "completed", result: { content: [] } })
   const collect = (messages: readonly SessionMessage[] = ASK) => {
     sessions.set(messages, SESSION)
     return recall.collectCandidates(SESSION)

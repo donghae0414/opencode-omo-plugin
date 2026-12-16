@@ -6,7 +6,13 @@
 //   (`ctx.location.directory`)이다(오너 결정 Q1).
 // - Code Mode 안쪽 호출(`codemode: true`)도 손댐이다(resolver, grant, touched, recall 입력). 안쪽 결과는 스크립트가 받고 모델은 보지
 //   못한다. 그래서 nudge는 바깥 결과에만 붙인다. 안쪽 호출에서 생긴 nudge는 그 호출을 담은 바깥 `execute` 결과에 붙인다(오너 결정
-//   Q2, d50). `full_codemode`에서는 read/edit/write가 execute 안쪽에서만 불리기 때문이다. 바깥 read/edit/write 결과가 먼저 오면 거기에 붙는다.
+//   Q2, d50). `full_codemode`에서는 read/edit/write가 execute 안쪽에서만 불리기 때문이다. opencode 훅 입력에는 안쪽 호출의
+//   부모 호출 id가 없다(안쪽 호출은 자기 id와 바깥 `execute`의 `messageID`를 가진다, opencode `core/src/tool.ts`의 `hookEvent`).
+//   그래서 안쪽 손댄을 메시지와 경로로 모으고, 바깥 `execute`의 완료된 결과가 가진 안쪽 호출 목록(`metadata.toolCalls`, opencode
+//   `core/src/codemode/tool.ts`)에 그 경로가 있을 때만 그 결과에 붙인다. 같은 메시지의 병렬 `execute`는 각자 자기 안쪽 손댄만 받는다.
+//   스크립트가 실패한 `execute`도 완료된 결과(`error: true`)이므로 거기에 붙는다. 도구 오류로 끝난 `execute`의 몸은 다른 결과에
+//   붙이지 않고, 그 세션에 다른 메시지의 결과가 오면 버린다. nudge를 예약하지 않았으므로 그 프로젝트의 다음 손댄이 nudge를 낸다.
+//   바깥 read/edit/write 결과는 자기가 손댄 프로젝트의 nudge만 받는다.
 // - nudge는 결과 `content`의 별도 text 블록이다. opencode에는 모델 전용(`audience: "model"`) 블록이 없어서 TUI에도 보인다(오너 결정 Q3).
 // - senpi `session_compact`(accepted) 대신 opencode `session.compaction.ended`(`compacted`), `session_shutdown` 대신 세션 삭제와
 //   서버 중지(`forget`)이다.
@@ -40,8 +46,12 @@ export type ProjectMemoryToolEvent = {
   readonly tool: string
   readonly codemode: boolean
   readonly sessionID: string
+  readonly messageID: string
   readonly input: unknown
-} & ({ readonly status: "completed"; result: { content?: Content } } | { readonly status: "error" })
+} & (
+  | { readonly status: "completed"; result: { content?: Content; readonly metadata?: { readonly [key: string]: unknown } } }
+  | { readonly status: "error" }
+)
 
 export interface ProjectMemoryNudgeOptions {
   readonly resolveContext: (sessionId: string) => MemoryIdentityContext | undefined
@@ -60,8 +70,8 @@ interface SessionScope {
   readonly nudged: Map<string, symbol>
   readonly touched: ProjectIdentity[]
   readonly touchedPaths: Map<string, string>
-  /** Code Mode 안쪽 호출이 손댄, 아직 nudge를 받지 않은 프로젝트이다. 바깥 execute 결과나 바깥 손댐 결과에 붙인다. */
-  readonly deferred: Map<string, ProjectIdentity>
+  /** Code Mode 안쪽 호출이 손댄 프로젝트이다. 메시지 id → 안쪽 호출의 경로 인자 → 프로젝트. 그 호출을 담은 바깥 execute 결과에 붙인다. */
+  readonly deferred: Map<string, Map<string, ProjectIdentity>>
   corpora?: { readonly key: string; readonly list: readonly ProjectRecallCorpus[] }
 }
 
@@ -179,6 +189,9 @@ export function createProjectMemoryScope(options: ProjectMemoryNudgeOptions): Pr
 
   // Every await below is asynchronous filesystem or git work: the tool-result path never blocks.
   async function after(event: ProjectMemoryToolEvent): Promise<void> {
+    const current = sessions.get(event.sessionID)
+    // 다른 메시지의 몸은 그 메시지의 execute가 도구 오류로 끝나서 남은 것이다. 관계없는 결과에 붙이지 않고 버린다.
+    if (current !== undefined) for (const messageID of current.deferred.keys()) if (messageID !== event.messageID) current.deferred.delete(messageID)
     if (event.status !== "completed") return
     if (!event.codemode && event.tool.trim().toLowerCase() === "execute") return await attachDeferred(event)
     const touchedPath = touchedPathOf(event.tool, event.input)
@@ -212,23 +225,31 @@ export function createProjectMemoryScope(options: ProjectMemoryNudgeOptions): Pr
     }
 
     if (!switches.nudge) return
+    if (project === undefined) return
     if (event.codemode) {
-      if (project !== undefined && !scope.nudged.has(project.identity.id)) scope.deferred.set(project.identity.id, project)
+      if (scope.nudged.has(project.identity.id)) return
+      const bucket = scope.deferred.get(event.messageID) ?? new Map<string, ProjectIdentity>()
+      bucket.set(touchedPath, project)
+      scope.deferred.set(event.messageID, bucket)
       return
     }
-    const pending = [...scope.deferred.values()]
-    scope.deferred.clear()
-    if (project !== undefined && !pending.some((entry) => entry.identity.id === project.identity.id)) pending.push(project)
-    await appendNudges(event, scope, pending, live)
+    await appendNudges(event, scope, [project], live)
   }
 
-  // 바깥 `execute` 결과이다. 그 안쪽 호출이 손댄 프로젝트의 nudge를 이 결과에 붙인다. 모델이 보는 바깥 결과이다.
+  // 바깥 `execute` 결과이다. 이 execute의 안쪽 호출(`metadata.toolCalls`)이 손댄 프로젝트의 nudge를 이 결과에 붙인다. 모델이 보는 바깥 결과이다.
   async function attachDeferred(event: Extract<ProjectMemoryToolEvent, { readonly status: "completed" }>): Promise<void> {
     const scope = sessions.get(event.sessionID)
-    if (scope === undefined || scope.deferred.size === 0 || !switchesFor(event.sessionID).nudge) return
-    const pending = [...scope.deferred.values()]
-    scope.deferred.clear()
-    await appendNudges(event, scope, pending, () => sessions.get(event.sessionID) === scope)
+    const bucket = scope?.deferred.get(event.messageID)
+    if (scope === undefined || bucket === undefined || !switchesFor(event.sessionID).nudge) return
+    const pending = new Map<string, ProjectIdentity>()
+    for (const path of innerTouchedPaths(event.result.metadata)) {
+      const project = bucket.get(path)
+      if (project === undefined) continue
+      bucket.delete(path)
+      pending.set(project.identity.id, project)
+    }
+    if (bucket.size === 0) scope.deferred.delete(event.messageID)
+    await appendNudges(event, scope, [...pending.values()], () => sessions.get(event.sessionID) === scope)
   }
 
   async function appendNudges(
@@ -290,6 +311,18 @@ async function projectRelativePath(
   const rel = relative(projectDir, join(realDir, filePath.slice(dirname(filePath).length + 1)))
   if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return undefined
   return rel
+}
+
+/** 바깥 `execute` 결과의 `metadata.toolCalls`(안쪽 호출마다 `{ tool, status, input }`)에서 손댄 경로 인자를 읽는다. */
+function innerTouchedPaths(metadata: { readonly [key: string]: unknown } | undefined): string[] {
+  const calls = metadata?.["toolCalls"]
+  if (!Array.isArray(calls)) return []
+  return calls.flatMap((call: unknown) => {
+    if (call === null || typeof call !== "object") return []
+    const entry = call as { readonly tool?: unknown; readonly input?: unknown }
+    const path = typeof entry.tool === "string" ? touchedPathOf(entry.tool, entry.input) : undefined
+    return path === undefined ? [] : [path]
+  })
 }
 
 function touchedPathOf(toolName: string, input: unknown): string | undefined {

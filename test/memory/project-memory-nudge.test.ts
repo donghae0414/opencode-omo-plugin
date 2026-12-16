@@ -147,10 +147,23 @@ function holdCorpusReads(cache: ReturnType<typeof createSharedRecallCorpusCache>
   }
 }
 
+const MESSAGE = "msg_1"
+
 // opencode `execute.after`의 완료된 결과이다(모양은 `guard.test.ts` 머리의 실측 기록 E40과 같다). 붙은 블록의 텍스트를 돌려준다.
-async function readResult(w: World, path: string, toolName = "read", codemode = false): Promise<string> {
+// Code Mode 안쪽 호출은 바깥 `execute`와 같은 `messageID`를 가진다(opencode `core/src/tool.ts`의 `hookEvent`). 바깥 `execute`의 완료된
+// 결과는 `metadata.toolCalls`에 안쪽 호출마다 `{ tool, status, input }`을 가진다(opencode `core/src/codemode/tool.ts`, E64 프로브 기록).
+async function readResult(
+  w: World,
+  path: string,
+  toolName = "read",
+  codemode = false,
+  call: { readonly messageID?: string; readonly inner?: readonly string[] } = {},
+): Promise<string> {
   const original = [{ type: "text", text: "file body" }]
-  const event: ProjectMemoryToolEvent = { tool: toolName, codemode, sessionID: SESSION, input: { path }, status: "completed", result: { content: original } }
+  const metadata = call.inner === undefined ? {} : { metadata: { toolCalls: call.inner.map((inner) => ({ tool: "read", status: "completed", input: { path: inner } })) } }
+  const event: ProjectMemoryToolEvent = {
+    tool: toolName, codemode, sessionID: SESSION, messageID: call.messageID ?? MESSAGE, input: { path }, status: "completed", result: { content: original, ...metadata },
+  }
   await w.scope.after(event)
   const content = event.status === "completed" ? event.result.content : undefined
   return Array.isArray(content) ? content.slice(original.length).map((block) => block.text ?? "").join("\n") : ""
@@ -422,7 +435,7 @@ describe("project memory nudge (#10044)", () => {
     const w = world()
 
     // when
-    await w.scope.after({ tool: "read", codemode: false, sessionID: SESSION, input: { path: join(w.child, "x.ts") }, status: "error" })
+    await w.scope.after({ tool: "read", codemode: false, sessionID: SESSION, messageID: MESSAGE, input: { path: join(w.child, "x.ts") }, status: "error" })
 
     // then
     expect(isGrantedProjectMemoryRead(w.own, join(w.childRepo, "reference", "deploy.md"))).toBe(false)
@@ -448,7 +461,7 @@ describe("project memory nudge (#10044)", () => {
     await readResult(w, join(w.child, "a.ts"), "read", true)
 
     // when
-    const execute = await readResult(w, join(w.workspace, "script.ts"), "execute")
+    const execute = await readResult(w, join(w.workspace, "script.ts"), "execute", false, { inner: [join(w.child, "a.ts")] })
     const next = await readResult(w, join(w.workspace, "README.md"))
 
     // then
@@ -456,32 +469,37 @@ describe("project memory nudge (#10044)", () => {
     expect(next).toBe("")
   })
 
-  test("#given a Code Mode read nudged nothing #when the next outer read touches a file outside any project #then that result carries the deferred nudge once", async () => {
-    // given
+  test("#given Code Mode reads in two parallel execute calls of one message #when each execute completes #then each result carries only its own inner read's nudge", async () => {
+    // given - review 6364695502 minor: the nudge goes to the execute that holds the inner call, not to whichever outer result comes first.
     const w = world()
     await readResult(w, join(w.child, "a.ts"), "read", true)
+    await readResult(w, join(w.other, "b.ts"), "read", true)
 
     // when
-    const outer = await readResult(w, join(w.workspace, "README.md"))
-    const again = await readResult(w, join(w.workspace, "NOTES.md"))
+    const second = await readResult(w, join(w.workspace, "second.ts"), "execute", false, { inner: [join(w.other, "b.ts")] })
+    const first = await readResult(w, join(w.workspace, "first.ts"), "execute", false, { inner: [join(w.child, "a.ts")] })
 
     // then
-    expect(outer).toContain(`[Project memory: ${w.child}]`)
-    expect(outer).toContain("reference/deploy.md")
-    expect(again).toBe("")
+    expect(second).toContain(`[Project memory: ${w.other}]`)
+    expect(second).not.toContain(`[Project memory: ${w.child}]`)
+    expect(first).toContain(`[Project memory: ${w.child}]`)
+    expect(first).not.toContain(`[Project memory: ${w.other}]`)
   })
 
-  test("#given a Code Mode read of one project #when the next outer read touches another project #then both nudges are added in touch order", async () => {
+  test("#given a Code Mode read whose execute ended in a tool error #when a later message's outer read touches no project #then it gets no nudge and the project's next touch nudges", async () => {
     // given
     const w = world()
     await readResult(w, join(w.child, "a.ts"), "read", true)
+    await w.scope.after({ tool: "execute", codemode: false, sessionID: SESSION, messageID: MESSAGE, input: {}, status: "error" })
 
     // when
-    const outer = await readResult(w, join(w.other, "b.ts"))
+    const unrelated = await readResult(w, join(w.workspace, "README.md"), "read", false, { messageID: "msg_2" })
+    await readResult(w, join(w.child, "a.ts"), "read", true, { messageID: "msg_2" })
+    const execute = await readResult(w, join(w.workspace, "script.ts"), "execute", false, { messageID: "msg_2", inner: [join(w.child, "a.ts")] })
 
     // then
-    expect(outer.indexOf(`[Project memory: ${w.child}]`)).toBeGreaterThanOrEqual(0)
-    expect(outer.indexOf(`[Project memory: ${w.other}]`)).toBeGreaterThan(outer.indexOf(`[Project memory: ${w.child}]`))
+    expect(unrelated).toBe("")
+    expect(execute).toContain(`[Project memory: ${w.child}]`)
   })
 
   test("#given an outer read already nudged a project #when a Code Mode read touches it again #then no nudge is deferred to the next outer read", async () => {
@@ -500,7 +518,7 @@ describe("project memory nudge (#10044)", () => {
     // given - owner decision Q3: the nudge is its own text block of the tool result.
     const w = world()
     const event: ProjectMemoryToolEvent = {
-      tool: "read", codemode: false, sessionID: SESSION, input: { path: join(w.child, "x.ts") }, status: "completed", result: { content: "file body" },
+      tool: "read", codemode: false, sessionID: SESSION, messageID: MESSAGE, input: { path: join(w.child, "x.ts") }, status: "completed", result: { content: "file body" },
     }
 
     // when

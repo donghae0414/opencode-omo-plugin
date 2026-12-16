@@ -107,17 +107,20 @@ export default Plugin.define({
     const toolEvents = new Map<string, unknown[]>()
     const recordTool = (sessionID: string, entry: unknown) => toolEvents.set(sessionID, [...toolEvents.get(sessionID) ?? [], entry])
     await ctx.tool.hook("execute.before", async (event) => {
-      recordTool(event.sessionID, { hook: "before", tool: event.tool, id: event.id, codemode: event.codemode, info: event.info !== undefined, input: event.input })
+      recordTool(event.sessionID, { hook: "before", tool: event.tool, id: event.id, messageID: event.messageID, codemode: event.codemode, info: event.info !== undefined, input: event.input })
       await e58.tool(event)
     })
     await ctx.tool.hook("execute.after", (event) => {
       recordTool(event.sessionID, {
-        hook: "after", tool: event.tool, id: event.id, codemode: event.codemode, info: event.info !== undefined, status: event.status, input: event.input,
+        hook: "after", tool: event.tool, id: event.id, messageID: event.messageID, codemode: event.codemode, info: event.info !== undefined, status: event.status, input: event.input,
         ...(event.status === "completed"
           ? {
               content: typeof event.result.content === "string" ? event.result.content.slice(-2000) : event.result.content?.map((part) => (part.type === "text" ? { type: "text", text: part.text.slice(-2000) } : { type: part.type })),
               // Code Mode 스크립트가 받는 값이다(영수증 알림 확인).
               ...(event.result.output === undefined ? {} : { output: event.result.output }),
+              // 바깥 execute 결과의 안쪽 호출 목록과 스크립트 실패 표시이다(project memory nudge의 가짜 입력 확인).
+              ...(Array.isArray(event.result.metadata?.["toolCalls"]) ? { toolCalls: event.result.metadata["toolCalls"] } : {}),
+              ...(event.result.metadata?.["error"] === true ? { metadataError: true } : {}),
             }
           : { error: event.error.message }),
       })

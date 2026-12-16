@@ -248,8 +248,9 @@ export type ProbedMessage = {
   readonly results: readonly { readonly name: string; readonly type: string; readonly blocks: readonly string[] }[]
 }
 export type ProbedToolEvent = {
-  readonly hook: "before" | "after"; readonly tool: string; readonly id: string; readonly codemode: boolean; readonly info: boolean
+  readonly hook: "before" | "after"; readonly tool: string; readonly id: string; readonly messageID?: string; readonly codemode: boolean; readonly info: boolean
   readonly input?: unknown; readonly status?: string; readonly content?: unknown; readonly output?: unknown; readonly error?: string
+  readonly toolCalls?: unknown; readonly metadataError?: boolean
 }
 export type ProbedSystemPart = { readonly type: string; readonly head: string; readonly tail: string; readonly length: number; readonly sha256: string }
 export type ProbedRequest = {
