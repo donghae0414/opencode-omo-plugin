@@ -19,10 +19,10 @@ export class EventReceipt {
       try {
         for await (const event of client.event.subscribe({
           types: [
-            "plugin.updated", "session.created", "session.deleted", "session.inbox.enqueued", "session.inbox.delivered", "session.step.started", "session.step.ended",
+            "plugin.updated", "session.created", "session.deleted", "session.inbox.enqueued", "session.inbox.delivered", "session.inbox.cancelled", "session.step.started", "session.step.ended",
             "session.execution.started", "session.execution.succeeded", "session.execution.failed",
             "session.execution.interrupted", "session.revert.staged", "session.revert.committed",
-            "session.compaction.ended",
+            "session.compaction.started", "session.compaction.ended", "session.compaction.failed",
             "rpc.opencode-omo-plugin.changed", "rpc.opencode-omo-plugin.notice", "rpc.opencode.goal.changed",
           ],
           signal: subscription,
@@ -42,15 +42,17 @@ export class EventReceipt {
     })()
   }
 
-  async wait<Type extends OpenCodeEvent["type"]>(type: Type, options: {
+  /** `type`(하나 또는 여럿) 중 하나의 사건을 기다린다. */
+  async wait<Type extends OpenCodeEvent["type"]>(type: Type | readonly Type[], options: {
     readonly after?: number
     readonly match?: (event: OpenCodeEvent) => boolean
   } = {}): Promise<OpenCodeEvent> {
+    const types: readonly string[] = typeof type === "string" ? [type] : type
     let cursor = options.after ?? 0
     for (;;) {
       while (cursor < this.events.length) {
         const event = this.events[cursor++]
-        if (event?.type === type && (!options.match || options.match(event))) return event
+        if (event !== undefined && types.includes(event.type) && (!options.match || options.match(event))) return event
       }
       if (this.#ended) throw this.#ended
       await this.#next.promise

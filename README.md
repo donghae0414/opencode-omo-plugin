@@ -8,7 +8,7 @@ An [opencode](https://github.com/anomalyco/opencode) v2 plugin that brings omo-s
 
 ## Status
 
-Built for opencode 2.5.1. Eleven features so far, all following senpi:
+Built for opencode 2.5.1. Twelve features so far, all following senpi:
 
 - **todo**: a phased `todo` tool for the agent, plus a `/todo` command for you.
 - **goal**: a goal the agent keeps working on until it is really done, with `/goal`.
@@ -20,6 +20,7 @@ Built for opencode 2.5.1. Eleven features so far, all following senpi:
 - **gate-reviewer**: a `gate-reviewer` subagent that audits finished work against its success criteria and writes a report.
 - **bundled skills**: the `ast-grep` and `ultrawork` skills, and draft `ulw-loop` and `ulw-execute` skills, loaded with opencode's `skill` tool.
 - **loop guard**: when the agent repeats the same tool call, it gets senpi's loop-guard reminder; when it keeps going, the call is blocked and then the turn is stopped.
+- **compaction**: senpi's compaction policy: the summary prompt, the kept tail, the adaptive auto-compaction threshold, `/compact <instructions>`, and the tool-result reductions. opencode's own auto compaction stays as a safety net.
 - **plan gate**: the `plan-consultant` and `plan-reviewer` subagents (not shipped yet) can start only after you ask for the `ulw-plan` workflow yourself and the session touched a `.omo/plans/*.md` file, and never after the `ulw-execute` skill was loaded.
 
 The todo and goal code started from [opencode-todo-goal](https://github.com/donghae0414/opencode-todo-goal) v0.2.0 and was then brought up to senpi's latest behavior. [docs/senpi-parity.md](docs/senpi-parity.md) (Korean) lists, item by item, what matches senpi, what was adapted for opencode, and what was left out and why. [docs/harness-status.md](docs/harness-status.md) (Korean) tracks every hook, subagent, tool, command, option and TUI piece: done, in progress, planned or undecided.
@@ -350,6 +351,19 @@ The TUI after 10 identical parallel `read` calls in one response (captured with 
 A different call starts the count again. Your next prompt clears the history of the session. Calls inside Code Mode scripts are not counted; the Code Mode `execute` call itself is.
 
 The plugin does not add nested `AGENTS.md` files to `read` results: opencode 2.5.1 already loads the `AGENTS.md` (or `CLAUDE.md`) of the directory of a file that the agent reads, as a separate message.
+
+## Compaction
+
+The plugin applies senpi's compaction policy to opencode's compaction:
+
+- **Summary.** Every compaction gets senpi's seven-section summary (user requests verbatim, goal, constraints, work done, working context, remaining tasks, next steps), written by the session's model (or the model of opencode's `compaction` agent, when you set one). When the kept messages start in the middle of a turn, the start of that turn is summarized separately and added below as a short turn context. A later compaction updates the earlier summary and keeps the original task intent. The newest messages (about 20,000 tokens, up to 5% of a very large window) stay as they are beside the summary.
+- **When.** The plugin compacts before your next prompt reaches the model, or when the session goes idle, once the context passes senpi's threshold for the model's window (45% for small windows up to 80% for very large ones). opencode's own auto compaction stays on as a safety net for a long turn that grows past opencode's limit.
+- **`/compact <instructions>`.** Type `/compact` with instructions for the summary, for example `/compact keep the failing test names`. The instructions apply to that compaction only. Choosing opencode's built-in `Compact session` entry from the autocomplete list compacts without instructions.
+- **Failures.** A failed summary is retried. If it still fails, opencode writes the summary itself. After three failures in a row, automatic compactions use opencode's summary for 60 seconds.
+- **Tool results.** A very large tool result is cut to its start and end when it arrives (`[tool result projected: ...]`). Once the context passes half the window (or nears the compaction ceiling) before a compaction can run (for example, inside one long turn), old tool results are cleared in an early part of the conversation. That part stays byte-identical until it must grow, so the provider can cache it. The recent tail after it is sent again in full each time the boundary moves. Close to the window limit, large results are truncated and the plugin asks for a compaction.
+- **After a compaction.** The next prompt also tells the model which files it read or changed, and which skills it used, before the compaction.
+
+The plugin adds no settings for this. The opencode `compaction` settings (`auto`, `keep`, `buffer`) still control opencode's own compaction.
 
 ## Memory
 

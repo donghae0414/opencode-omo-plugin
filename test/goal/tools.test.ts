@@ -364,6 +364,7 @@ test("QA: a refused compat RPC registration still sets up the tools and the comm
   expect(host.commands().map(({ name }) => name)).toEqual([
     "todo", "goal", "agreements",
     "memory", "memfs", "remember", "memory-init", "doctor", "recompile", "memory-repository", "sleeptime", "reflect", "dream", "people", "palace", "facts", "search",
+    "compact",
   ])
   expect(host.warnings.map((error) => error instanceof Error && error.message)).toEqual(["rpc id already registered"])
 })

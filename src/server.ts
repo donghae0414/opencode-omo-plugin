@@ -1,6 +1,7 @@
 import { Plugin } from "@opencode/plugin"
 import { READ_ONLY_AST_GREP_TOOL, enabledAstGrepTools, registerAstGrepTools } from "./ast-grep/register.ts"
 import { registerCategoryAgents } from "./category/register.ts"
+import { registerCompaction } from "./compaction/register.ts"
 import { createCommentChecker } from "./comment-checker/hook.ts"
 import { registerExploreAgent } from "./explore/agent.ts"
 import { createBuiltinGoalDetector } from "./goal/builtin.ts"
@@ -56,7 +57,7 @@ type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick
   readonly agent: Pick<Plugin.Context["agent"], "transform">
   readonly permission: Pick<Plugin.Context["permission"], "assert" | "hook">
   readonly location: { readonly directory: string }
-  readonly session: Pick<Plugin.Context["session"], "interrupt" | "wait" | "list" | "create" | "prompt" | "remove">
+  readonly session: Pick<Plugin.Context["session"], "interrupt" | "wait" | "list" | "create" | "prompt" | "remove" | "generate" | "compact">
   readonly model: Pick<Plugin.Context["model"], "list">
   readonly experimental: { readonly push: Pick<Plugin.Context["experimental"]["push"], "hook"> }
 }
@@ -156,6 +157,9 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
     await hideRemoteResearch(ctx.agent)
   }
   await removeDisabledTools(ctx.tool, settings.disabledTools)
+  // omo 원본 압축 정책이다. 결정적 축소는 다른 모든 `context` 훅이 바꾼 메시지를 보도록 마지막에 등록한다.
+  const compaction = await registerCompaction(ctx, { warn: options.warn, log: options.log ?? log, now: options.clock.now })
+  await ctx.session.hook("context", safeHook(options.warn, compaction.reduceContext))
   // 종료 때 memory가 senpi 종료 drain을 실행한 뒤(실행 중인 facts 추출 취소, shutdown dream 포함) LSP를 끈다.
   const stop = async () => {
     await memory?.stop()
