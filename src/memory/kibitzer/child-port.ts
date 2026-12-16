@@ -2,9 +2,9 @@
 // 쓰는 모양만 둔다. 연결 코드는 이 패키지의 MIT 코드이다.
 // 바꾼 점:
 // - senpi는 kibitzer 자식을 프로세스 안 senpi-task 자식으로 실행한다. opencode에서는 main 세션마다 parentID 없는 내부 opencode
-//   세션 하나를 다시 쓴다(오너 결정 Q1). 그 세션 위의 핸들은 sidecar 노드가 만든다. 그래서 senpi-task 패키지 타입 대신 이 포트를 둔다.
+//   세션 하나를 다시 쓴다(오너 결정 Q1). 그 세션 위의 핸들은 `task-runtime.ts`가 만든다. 그래서 senpi-task 패키지 타입 대신 이 포트를 둔다.
 // - `RunnerFailure`는 kibitzer가 읽는 `message`만 필수이다. `kind`·`reason`은 opencode 오류 이름을 담을 수 있도록 문자열이다.
-// - `ChildHandle.subscribe`의 이벤트 타입은 형식 인자이다. senpi `ChildSessionEvent` 대신 sidecar 노드가 opencode 이벤트 모양을 정한다.
+// - `ChildHandle.subscribe`의 이벤트 타입은 형식 인자이다. senpi `ChildSessionEvent` 대신 `task-runtime.ts`가 opencode 이벤트 모양을 정한다.
 //   senpi의 `task_id`, `runPause`, `effectiveModel`, `markStopping`과 입력 identity 인자는 kibitzer가 쓰지 않으므로 두지 않는다.
 
 export interface RunnerFailure {

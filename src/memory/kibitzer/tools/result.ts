@@ -3,7 +3,7 @@
 // - senpi `ToolDefinition`과 TypeBox 대신 JSON Schema 매개변수와 이 파일의 도구 타입을 쓴다(precedent: `../../facts/facts-record-tool.ts`).
 //   스키마는 TypeBox가 만드는 JSON Schema와 같다. opencode는 도구를 실행하기 전에 그 스키마로 인자를 검사한다
 //   (`packages/core/src/tool/runtime.ts` `decodeInput`). senpi도 실행 전에 검사한다. 그래서 검사 시점이 같다.
-// - 결과 모양(`content`, `details`, `isError`, `terminate`)은 omo와 같다. opencode 도구 결과로 바꾸는 것은 sidecar 노드의 도구
+// - 결과 모양(`content`, `details`, `isError`, `terminate`)은 omo와 같다. opencode 도구 결과로 바꾸는 것은 `../task-runtime.ts`의 도구
 //   등록이 한다. opencode는 `terminate`를 모르므로 등록 코드가 그 표시를 보고 turn을 중단한다(`../sidecar-outcome.ts` `max_items`).
 import { redactUrl } from "../../core/sync/redact"
 

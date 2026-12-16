@@ -5,7 +5,7 @@
 //   `createSessionBranchSnapshot`은 `KibitzerTranscriptCursor` 포트를 받는다. 포트는 opencode 메시지·part를 senpi 항목 모양으로
 //   정규화한 세션을 돌려준다(`../../recall-session-read.ts` `readSession`·`recallEntries`). 항목 위치가 cursor이다. 그 위치는 세션 ID와
 //   메시지·part ID에 단조롭게 대응해야 하고, 압축·되돌리기·fork로 대응이 끊기면 포트가 다시 시드하거나 범위를 명시적으로 좁힌다.
-//   포트의 opencode 구현은 sidecar 노드가 만든다. 도구 스키마, cursor 규칙, 숨김 규칙, 출력 텍스트는 omo와 같다(오너 결정 Q6).
+//   포트의 opencode 구현은 `../hooks.ts`의 `createTranscriptWindow`이다. 도구 스키마, cursor 규칙, 숨김 규칙, 출력 텍스트는 omo와 같다(오너 결정 Q6).
 
 import { EXCLUDED_CUSTOM_TYPES, textOf, type RecallSession } from "../../recall-session-read"
 import { GATE_ENTRY_TYPE, NUDGED_ENTRY_TYPE, UNAVAILABLE_ENTRY_TYPE } from "../notice"
