@@ -226,7 +226,9 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
     return child
   }
   const start = async () => {
-    await using log = await open(serverLog, "w", 0o600)
+    // stderr도 끝에 덧붙인다. "w"로 열면 stderr가 자기 위치에 써서, 끝에 덧붙인 stdout 줄(플러그인 info 로그)을 덮어쓴다.
+    await writeFile(serverLog, "", { mode: 0o600 })
+    await using log = await open(serverLog, "a", 0o600)
     server = track(Bun.spawn(["opencode", "serve", "--hostname", "127.0.0.1", "--port", "0", "--print-logs"], {
       cwd: work, env, stdin: "ignore", stdout: "pipe", stderr: log.fd,
     }))

@@ -40,6 +40,10 @@ export const toolProbeRpc = Rpc.define({
       input: { type: "object", properties: { cursor: { type: "string" } } },
       output: { type: "object", required: ["page"], properties: { page: { type: "object" } } },
     },
+    generateFailure: {
+      input: { type: "object", properties: { fail: { type: "boolean" } } },
+      output: { type: "object", required: ["attempts"], properties: { attempts: { type: "number" } } },
+    },
   },
   events: {},
 } as const)
@@ -88,6 +92,18 @@ export default Plugin.define({
       capture("primary", event, event.tools)
       await e58.child(event)
     })
+    // 켜 두면 `generate` 요청(플러그인의 압축 요약)의 HTTP 호출을 보내지 않고 400 오류로 답한다. opencode는 훅이 준 `response`를
+    // 그대로 쓴다(`packages/core/src/session/model-request.ts:557-562`). 시도 수를 센다.
+    let failGenerate = false
+    let generateAttempts = 0
+    await ctx.session.hook("http.request", (event) => {
+      if (event.kind !== "generate") return
+      generateAttempts++
+      if (!failGenerate) return
+      event.response = new Response(JSON.stringify({ error: { message: "Invalid request: tools.0.function.parameters must be an object", type: "invalid_request_error" } }), {
+        status: 400, headers: { "content-type": "application/json" },
+      })
+    })
     await ctx.session.hook("title", (event) => capture("title", event))
     await ctx.session.hook("generate", (event) => capture("generate", event, event.tools))
     await ctx.session.hook("compaction", async (event) => {
@@ -116,6 +132,8 @@ export default Plugin.define({
         ...(event.status === "completed"
           ? {
               content: typeof event.result.content === "string" ? event.result.content.slice(-2000) : event.result.content?.map((part) => (part.type === "text" ? { type: "text", text: part.text.slice(-2000) } : { type: part.type })),
+              // 앞의 훅이 결과를 줄였는지(압축 입구 상한) 보도록 텍스트 전체 길이를 남긴다.
+              contentLength: typeof event.result.content === "string" ? event.result.content.length : (event.result.content ?? []).reduce((total, part) => total + (part.type === "text" ? part.text.length : 0), 0),
               // Code Mode 스크립트가 받는 값이다(영수증 알림 확인).
               ...(event.result.output === undefined ? {} : { output: event.result.output }),
               // 바깥 execute 결과의 안쪽 호출 목록과 스크립트 실패 표시이다(project memory nudge의 가짜 입력 확인).
@@ -145,6 +163,11 @@ export default Plugin.define({
       },
       async tools() {
         return { names: (await ctx.tool.list()).map((tool) => tool.id) }
+      },
+      async generateFailure(input) {
+        const { fail } = input as { readonly fail?: boolean }
+        if (fail !== undefined) failGenerate = fail
+        return { attempts: generateAttempts }
       },
       async permissions(input) {
         const { sessionID } = input as { readonly sessionID: string }
