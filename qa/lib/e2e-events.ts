@@ -19,7 +19,7 @@ export class EventReceipt {
       try {
         for await (const event of client.event.subscribe({
           types: [
-            "plugin.updated", "session.created", "session.deleted", "session.inbox.enqueued", "session.inbox.delivered", "session.step.started", "session.step.ended",
+            "plugin.updated", "session.created", "session.deleted", "session.inbox.enqueued", "session.inbox.delivered", "session.inbox.cancelled", "session.step.started", "session.step.ended",
             "session.execution.started", "session.execution.succeeded", "session.execution.failed",
             "session.execution.interrupted", "session.revert.staged", "session.revert.committed",
             "session.compaction.started", "session.compaction.ended", "session.compaction.failed",

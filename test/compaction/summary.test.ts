@@ -7,7 +7,8 @@ import type { FakeServerHarness, ServerEvent, SessionGenerateInput, SessionGener
 // 훅과 API 모양은 opencode 2.5.1에서 본 것이다(1단계 실측 M1-M4): `compaction` 훅 메시지는 저장 메시지 `id`를 갖고, 첫 메시지가
 // 앞 압축의 checkpoint이면 그 `metadata`에 앞 `result.metadata`가 있다. `session.generate`는 세션 system·도구·기록 뒤에 프롬프트를
 // 붙인 요청으로 `generate` 훅을 부르고 `{ text, tokens, cost }`를 돌려준다. `session.compact`의 압축은 control 항목이라 훅 전에
-// `session.compaction.started`를 `reason: "manual"`로 낸다(opencode `core/src/session/runner/llm.ts`, QA E70·E77 실측). 자동 압축은 훅 전에
+// `session.compaction.started`를 `reason: "manual"`과 그 inbox 항목의 `inputID`로 낸다(opencode `core/src/session/runner/llm.ts:123`, QA E70·E77·E78 실측).
+// 가짜 호스트의 `session.compact`는 n번째 호출에 `msg_compact<n>` 항목을 돌려준다. 자동 압축은 훅 전에
 // `reason: "auto"`를 낸다(`core/src/session/compaction.ts:334-335`).
 const MODEL = { id: "gpt-6-luna", providerID: "openai" }
 const TOOL = { description: "tool", input: {} }
@@ -54,7 +55,8 @@ async function plugin(models: object[] = [{ ...MODEL, limit: { context: 400_000,
 const compaction = (messages: object[] = history(), model = MODEL) =>
   ({ sessionID: "top", agent: "build", model, system: [], messages, tools: {}, options: {} }) as unknown as Compaction
 const promptOf = (request: Generate | undefined) => request?.messages.at(-1)?.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("") ?? ""
-const started = (reason: string) => ({ type: "session.compaction.started", id: "evt", created: 0, data: { sessionID: "top", reason } }) as unknown as ServerEvent
+const started = (reason: string, inputID?: string) =>
+  ({ type: "session.compaction.started", id: "evt", created: 0, data: { sessionID: "top", reason, ...(inputID ? { inputID } : {}) } }) as unknown as ServerEvent
 const compactCommand = (host: FakeServerHarness) => host.commands().find((command) => command.name === "compact")!
 
 describe("compaction summary", () => {
@@ -90,7 +92,7 @@ describe("compaction summary", () => {
 
     // when
     await compactCommand(host).execute({ sessionID: "top", prompt: { text: "keep ZULU-5521" } } as never)
-    await host.deliver(started("manual"))
+    await host.deliver(started("manual", "msg_compact1"))
     await host.fire("compaction", compaction(messages))
     await host.fire("compaction", compaction(messages))
 
@@ -162,7 +164,7 @@ describe("compaction summary", () => {
     for (let attempt = 0; attempt < 4; attempt++) await failing.host.fire("compaction", compaction())
     const automatic = failing.host.generates.length
     await compactCommand(failing.host).execute({ sessionID: "top", prompt: { text: "" } } as never)
-    await failing.host.deliver(started("manual"))
+    await failing.host.deliver(started("manual", "msg_compact1"))
     await failing.host.fire("compaction", compaction(longHistory()))
 
     // then
@@ -182,13 +184,33 @@ describe("compaction summary", () => {
     await host.fire("compaction", compaction(longHistory()))
     const automatic = generated.length
     await host.deliver({ type: "session.compaction.ended", id: "evt", created: 0, data: { sessionID: "top", reason: "auto" } } as unknown as ServerEvent)
-    await host.deliver(started("manual"))
+    await host.deliver(started("manual", "msg_compact1"))
     await host.fire("compaction", compaction(longHistory()))
 
     // then
     const prompts = generated.map(promptOf)
     expect(prompts.slice(0, automatic).some((prompt) => prompt.includes("<custom-instructions>"))).toBe(false)
     expect(prompts.slice(automatic).some((prompt) => prompt.includes("<custom-instructions>\nkeep ZULU-5521\n</custom-instructions>"))).toBe(true)
+  })
+
+  test("a failed manual compaction drops only its own request: /compact typed while it ran still reaches the next one", async () => {
+    // given: 첫 `/compact`의 압축이 도는 동안 사용자가 다른 지시문으로 `/compact`를 다시 입력한다
+    const { host, generated } = await plugin()
+    await compactCommand(host).execute({ sessionID: "top", prompt: { text: "keep ALPHA-1" } } as never)
+    await host.deliver(started("manual", "msg_compact1"))
+    await compactCommand(host).execute({ sessionID: "top", prompt: { text: "keep BRAVO-2" } } as never)
+
+    // when: 첫 압축이 실패하고(opencode는 그 항목의 `inputID`를 싣는다), 두 번째 항목이 돈다
+    await host.deliver({
+      type: "session.compaction.failed", id: "evt", created: 0,
+      data: { sessionID: "top", reason: "manual", inputID: "msg_compact1", error: { type: "compaction.failed", message: "boom" } },
+    } as unknown as ServerEvent)
+    await host.deliver(started("manual", "msg_compact2"))
+    await host.fire("compaction", compaction(longHistory()))
+
+    // then
+    expect(host.compacts).toHaveLength(2)
+    expect(generated.map(promptOf).some((prompt) => prompt.includes("<custom-instructions>\nkeep BRAVO-2\n</custom-instructions>"))).toBe(true)
   })
 
   test("an Anthropic Messages model keeps only the tools that the summarized messages called, as senpi summaryReplayTools does", async () => {

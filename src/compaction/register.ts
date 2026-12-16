@@ -3,8 +3,9 @@
 //   적응형 임계나 한계 직전 밸브를 보고, senpi idle 압축(idle.ts)처럼 idle 때 임계를 본다. 넘으면 `session.compact`를 부른다.
 //   입력 때 부른 압축은 그 입력의 모델 호출보다 먼저 돈다(1단계 실측 M4). opencode 자체 자동 압축은 뒤의 안전망으로 남는다.
 // - 수동 지시문(Q5): `/compact <지시문>`이 지시문을 세션별 메모리에 두고 압축을 요청한다. 플러그인 요청은 opencode control 항목이라
-//   늘 `reason: "manual"`로 시작한다. 그래서 `manual`로 시작한 압축만 요청을 가져가고, 그 압축의 `compaction` 훅이 쓰고 지운다.
-//   그 사이에 opencode 자체 압축(턴 안 자동, overflow, background)이 먼저 돌아도 요청은 남는다.
+//   늘 `reason: "manual"`로 시작한다. 요청은 `session.compact`가 돌려준 inbox 항목 ID로 기록한다. `started`의 `inputID`가 그 ID와
+//   같은 압축만 요청을 가져가고, 그 압축의 `compaction` 훅이 쓰고 지운다. 그 사이에 opencode 자체 압축(턴 안 자동, overflow,
+//   background)이 먼저 돌아도 요청은 남는다. 사용자가 큐의 항목을 취소하면(`session.inbox.cancelled`) 요청을 지운다.
 // - 입구 상한(Q8 a), 결정적 축소와 비상 가지치기(Q8 b, c): senpi `context-pipeline.ts:16-104`, `context-reduction-lifecycle.ts:104-171`.
 // - 압축 뒤 복원(Q7): senpi index.ts:1035-1051(받아들인 압축에서 준비), :1069-1073(다음 입력에서 한 번), :1323(기록).
 // 상태: 축소 상태는 senpi처럼 재시작 뒤에도 남는다(`ctx.storage`의 `compaction-reduction:<sessionID>`, 상태 규칙 2). 회로 차단,
@@ -58,8 +59,8 @@ export async function registerCompaction(ctx: Context, deps: CompactionDeps) {
   const modelInfo = createModelCatalog(ctx.model)
   const sessionModels = new Map<string, ModelRef>()
   const usage = new Map<string, number>()
-  const requests = new Map<string, SummaryRequest>()
-  /** `reason: "manual"`로 시작한 압축이 가져간 요청이다. */
+  const requests = new Map<string, PendingRequest>()
+  /** inbox ID가 같은 압축이 가져간 요청이다. */
   const startedRequests = new Map<string, SummaryRequest>()
   const startedManual = new Map<string, boolean>()
   const compacting = new Set<string>()
@@ -105,16 +106,26 @@ export async function registerCompaction(ctx: Context, deps: CompactionDeps) {
   const requestCompaction = async (sessionID: string, request: SummaryRequest, route: string) => {
     if (compacting.has(sessionID) && !request.manual) return
     compacting.add(sessionID)
-    requests.set(sessionID, request)
+    const pending: PendingRequest = { request }
+    requests.set(sessionID, pending)
     deps.log(`compaction ${route} ${JSON.stringify({ sessionID, tokens: usage.get(sessionID) ?? null })}`)
     try {
-      await ctx.session.compact({ sessionID })
+      // opencode는 기다리는 압축 항목이 이미 있으면 그 항목을 돌려준다(`core/src/session/inbox.ts` `admitCompaction`). 그래서 ID는 늘
+      // 이 요청을 실행할 항목의 ID이다.
+      const item = await ctx.session.compact({ sessionID })
+      pending.inboxID = item.id
+      deps.log(`compaction queued ${JSON.stringify({ sessionID, inboxID: item.id })}`)
     } catch (error) {
-      compacting.delete(sessionID)
-      requests.delete(sessionID)
+      if (requests.get(sessionID) === pending) {
+        compacting.delete(sessionID)
+        requests.delete(sessionID)
+      }
       throw error
     }
   }
+  /** 기다리는 요청이 이 inbox 항목의 요청인지이다. `session.compact`가 아직 답하지 않아 ID를 모르면, 그 사이에 시작한 수동 압축이 이 요청의 항목이다. */
+  const isRequestOf = (pending: PendingRequest | undefined, inboxID: string | undefined): pending is PendingRequest =>
+    pending !== undefined && inboxID !== undefined && (pending.inboxID === undefined || pending.inboxID === inboxID)
 
   // 받아들인 압축 뒤의 첫 입력이 복원 내용을 꺼내 그 메시지와 함께 저장한다. 자동 시점보다 먼저 등록한다.
   await ctx.session.hook("prompt", safeHook(deps.warn, (event: SessionPrompt) => {
@@ -231,7 +242,10 @@ export async function registerCompaction(ctx: Context, deps: CompactionDeps) {
   }
 
   const events = ctx.event.subscribe({
-    types: ["session.execution.started", "session.execution.succeeded", "session.step.ended", "session.compaction.started", "session.compaction.ended", "session.compaction.failed", "session.deleted"],
+    types: [
+      "session.execution.started", "session.execution.succeeded", "session.step.ended", "session.compaction.started", "session.compaction.ended",
+      "session.compaction.failed", "session.inbox.cancelled", "session.deleted",
+    ],
   })
   // 하나의 처리 실패가 구독을 멈추지 않도록 사건마다 safeHook으로 감싼다.
   const onEvent = safeHook(deps.warn, async (event: EventOf<typeof events>) => {
@@ -266,10 +280,11 @@ export async function registerCompaction(ctx: Context, deps: CompactionDeps) {
         compacting.add(sessionID)
         const manual = event.data.reason === "manual"
         startedManual.set(sessionID, manual)
-        const request = manual ? requests.get(sessionID) : undefined
-        if (request) {
+        // opencode control 압축은 `inputID`에 inbox 항목 ID를 싣는다(`core/src/session/runner/llm.ts:123`).
+        const pending = requests.get(sessionID)
+        if (manual && isRequestOf(pending, event.data.inputID)) {
           requests.delete(sessionID)
-          startedRequests.set(sessionID, request)
+          startedRequests.set(sessionID, pending.request)
         }
         return
       }
@@ -298,13 +313,20 @@ export async function registerCompaction(ctx: Context, deps: CompactionDeps) {
         return
       }
       case "session.compaction.failed":
-        // 실패한 수동 압축이 플러그인 요청이었을 수 있다. 그 요청을 남기지 않는다.
-        if (event.data.reason === "manual") requests.delete(sessionID)
+        // 시작 전에 실패한 항목이 플러그인 요청이면 그 요청을 남기지 않는다. 다른 항목의 실패는 뒤에 들어온 요청을 지우지 않는다.
+        if (isRequestOf(requests.get(sessionID), event.data.inputID)) requests.delete(sessionID)
         if (!requests.has(sessionID)) compacting.delete(sessionID)
         startedManual.delete(sessionID)
         startedRequests.delete(sessionID)
         handoffs.delete(sessionID)
         suppliedYields.delete(sessionID)
+        return
+      case "session.inbox.cancelled":
+        // 사용자가 큐의 압축 항목을 취소하면 opencode는 `started`나 `failed` 없이 이 사건만 낸다(`core/src/session/inbox.ts` `cancel`).
+        // 도는 압축이 없으면 플러그인 자동 시점을 다시 연다.
+        if (requests.get(sessionID)?.inboxID !== event.data.inboxID) return
+        requests.delete(sessionID)
+        if (!startedManual.has(sessionID)) compacting.delete(sessionID)
         return
       case "session.deleted":
         for (const map of [sessionModels, usage, requests, startedRequests, startedManual, breakers, yields, suppliedYields, latches, reductions, reductionRequests, trackers])
@@ -324,6 +346,8 @@ export async function registerCompaction(ctx: Context, deps: CompactionDeps) {
 }
 
 type EventOf<T> = T extends AsyncIterable<infer E> ? E : never
+/** 플러그인이 큐에 넣은 압축 요청이다. `inboxID`는 `session.compact`가 답한 뒤에 채운다. */
+type PendingRequest = { readonly request: SummaryRequest; inboxID?: string }
 
 /** 복원 내용이 있는 사용자 메시지마다 그 바로 뒤에 숨은 사용자 메시지로 넣는다. 없으면 undefined이다. */
 function withRestoration(messages: readonly HookMessage[]): HookMessage[] | undefined {

@@ -8,7 +8,8 @@ import type { ServerEvent, SessionGenerateInput, SessionGenerateResult, SessionH
 // 사건과 훅 모양은 opencode 2.5.1에서 본 것이다(1단계 실측): `session.step.ended`는 `tokens: { input, output, reasoning, cache: { read,
 // write } }`를 싣는다. 자동 압축의 사용량은 senpi `calculateContextTokens`처럼 직전 응답의 output과 reasoning까지 더한 값이다
 // (opencode는 reasoning을 다음 요청에 다시 보낸다: gpt-6-luna 실측에서 다음 턴 입력이 reasoning만큼 늘었다). 도구 결과는
-// `id` 없는 `tool` 메시지의 `tool-result` part이다. 플러그인 압축은 훅 전에 `session.compaction.started`를 `reason: "manual"`로 낸다.
+// `id` 없는 `tool` 메시지의 `tool-result` part이다. 플러그인 압축은 훅 전에 `session.compaction.started`를 `reason: "manual"`과 그 inbox
+// 항목의 `inputID`로 낸다. 큐의 항목을 취소하면 `session.inbox.cancelled`(`inboxID`)만 나온다(QA E78 실측).
 const MODEL = { id: "gpt-6-luna", providerID: "openai" }
 
 async function plugin(window: number, output: number) {
@@ -40,7 +41,9 @@ const stepEnded = (input: number, output = 10, reasoning = 0) =>
 const ended = { type: "session.compaction.ended", id: "evt", created: 0, data: { sessionID: "top", reason: "manual" } } as unknown as ServerEvent
 const prompt = (value: string) => ({ sessionID: "top", messageID: "m", prompt: { text: value }, delivery: "steer" }) as unknown as SessionHookInput<"prompt">
 const compactPrompt = async (host: Host, prompts: string[]) => {
-  await host.deliver({ type: "session.compaction.started", id: "evt", created: 0, data: { sessionID: "top", reason: "manual" } } as unknown as ServerEvent)
+  await host.deliver({
+    type: "session.compaction.started", id: "evt", created: 0, data: { sessionID: "top", reason: "manual", inputID: `msg_compact${host.compacts.length}` },
+  } as unknown as ServerEvent)
   await host.fire("compaction", { ...context([text("u1", "user", "hi"), text("a1", "assistant", "OK")]), result: undefined } as never)
   return prompts.at(-1) ?? ""
 }
@@ -94,6 +97,32 @@ describe("compaction triggers and context", () => {
     // then
     expect(host.compacts).toHaveLength(1)
     expect(await compactPrompt(host, prompts)).toContain("Proactively compact at idle before the next agent turn, while the user is not waiting.")
+  })
+
+  test("a queued plugin compaction that the user cancels no longer blocks the next automatic compaction", async () => {
+    // given: 입력 때 임계로 플러그인이 압축을 큐에 넣었다
+    const { host, prompts } = await plugin(128_000, 8_000)
+    const cancelled = (inboxID: string) =>
+      ({ type: "session.inbox.cancelled", id: "evt", created: 0, data: { sessionID: "top", inboxID } }) as unknown as ServerEvent
+    await host.fire("context", context([text("u0", "user", "hi")]))
+    await host.deliver(stepEnded(75_000))
+    await host.fire("prompt", prompt("word ".repeat(1_800)))
+
+    // when: 다른 항목(큐의 사용자 메시지)과 그 압축 항목을 취소하고, opencode 자체 자동 압축이 돈 뒤 다시 임계를 넘는다
+    await host.deliver(cancelled("msg_user1"))
+    await host.deliver(stepEnded(75_000))
+    await host.fire("prompt", prompt("word ".repeat(1_800)))
+    const whilePending = host.compacts.length
+    await host.deliver(cancelled("msg_compact1"))
+    await host.deliver({ type: "session.compaction.started", id: "evt", created: 0, data: { sessionID: "top", reason: "auto" } } as unknown as ServerEvent)
+    await host.deliver({ ...ended, data: { sessionID: "top", reason: "auto" } } as unknown as ServerEvent)
+    await host.deliver(stepEnded(75_000))
+    await host.fire("prompt", prompt("word ".repeat(1_800)))
+
+    // then: 기다리는 동안은 다시 요청하지 않고, 취소 뒤에는 플러그인 자동 압축이 다시 돈다
+    expect(whilePending).toBe(1)
+    expect(host.compacts).toHaveLength(2)
+    expect(await compactPrompt(host, prompts)).toContain("<custom-instructions>\nProactively compact before the next agent turn.\n</custom-instructions>")
   })
 
   test("an oversized tool result is projected when it is admitted, but a Code Mode inner call is left alone", async () => {
