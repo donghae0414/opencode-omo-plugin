@@ -208,7 +208,7 @@ omo 원본(senpi `c9c559e711`의 `builtin/compaction/`와 `packages/coding-agent
 | 훅 | 자동 시점(입력 때 적응형 임계, 한계 직전 밸브) | `builtin/compaction/policy.ts`, `builtin/compaction/index.ts` | 완료 | #30 | `src/compaction/register.ts`, `src/compaction/policy.ts` | `prompt` 훅에서 `session.compact`. 그 입력의 모델 호출보다 먼저 돈다. 사용량은 senpi처럼 직전 응답의 output과 reasoning을 포함한다 |
 | 훅 | idle 압축 | `builtin/compaction/idle.ts` | 완료 | #30 | `src/compaction/register.ts` | `experimental.idle` |
 | 명령 | `/compact <지시문>` | `builtin/compaction/prompts.ts`, `core/slash-commands.ts` | 완료 | #30 | `src/compaction/register.ts` | 지시문은 그 요청이 부른 수동 압축 하나에만 붙는다. opencode 자체 압축은 지시문을 가져가지 않는다. TUI 자동완성의 내장 항목은 지시문 없이 압축한다 |
-| 훅 | 요약 재시도와 회로 차단 | `builtin/compaction/summarization-retry.ts`, `builtin/compaction/circuit-breaker.ts` | 완료 | #30 | `src/compaction/retry.ts`, `src/compaction/breaker.ts` | 실패하거나 차단 중이면 opencode가 요약한다. 60초는 플러그인 시계로 쟴다 |
+| 훅 | 요약 재시도와 회로 차단 | `builtin/compaction/summarization-retry.ts`, `builtin/compaction/circuit-breaker.ts` | 완료 | #30 | `src/compaction/retry.ts`, `src/compaction/breaker.ts` | 실패하거나 차단 중이면 opencode가 요약한다. 60초는 플러그인 시계로 잰다 |
 | 훅 | 결정적 대체 요약 | `builtin/compaction/deterministic-fallback.ts` | 제외 | #30 | — | opencode 요약이 대신한다(오너 결정 Q6) |
 | 훅 | 도구 결과 입구 상한 | `builtin/compaction/tool-admission.ts` | 완료 | #30 | `src/compaction/admission.ts` | 도구 `execute.after`. Code Mode 안쪽 호출은 바꾸지 않는다 |
 | 훅 | 결정적 문맥 축소 | `builtin/compaction/context-reduction.ts`, `builtin/compaction/context-reduction-frontier.ts` | 완료 | #30 | `src/compaction/reduction.ts`, `src/compaction/frontier.ts`, `src/compaction/register.ts` | 매 주 요청의 `context` 훅. 상태는 `ctx.storage`의 `compaction-reduction:<sessionID>` |
