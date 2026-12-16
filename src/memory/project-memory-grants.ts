@@ -3,9 +3,12 @@
 // - `containedRelativePath`, `resolveSegmentwise`는 플러그인이 옮긴 `guard-path-resolution.ts`의 것을 쓴다.
 // - macOS automount 판정은 플러그인의 `read-path.ts` 함수를 쓴다. 그 함수는 `options.platform`이 아니라 `process.platform`을 본다.
 // - grant는 omo처럼 메모리의 WeakMap에 둔다(AGENTS.md 상태 저장 규칙 3). 키는 세션 바인딩마다 하나인 문맥 객체(`identityContext`)이다.
+// - `isGrantedProjectMemoryNoteRead`를 더했다. opencode `read`는 디렉터리를 받으면 항목 목록을 돌려준다(opencode
+//   `core/src/tool/plugin/read.ts`의 "Read directory"). senpi `read`는 파일 바이트만 읽는다. 그래서 omo에서는 grant가 목록을 열지 않는다.
+//   이 플러그인의 guard와 권한 훅은 이 판정을 써서 디렉터리 대상을 grant로 보지 않는다. 그래서 omo와 같게 노트 파일 읽기만 열린다.
 import * as path from "node:path"
 
-import { lstatSync, realpath, realpathSync } from "./core/fs/resilient"
+import { lstatSync, realpath, realpathSync, statSync } from "./core/fs/resilient"
 import type { MemoryIdentityContext } from "./context"
 import { containedRelativePath, resolveSegmentwise, type PathContainmentOptions } from "./guard-path-resolution.ts"
 import { isDarwinAutomountTriggerPath } from "./read-path.ts"
@@ -95,6 +98,26 @@ export function isGrantedProjectMemoryRead(
     }
   }
   return false
+}
+
+export interface ProjectMemoryNoteReadOptions extends ProjectMemoryReadCheckOptions {
+  /** 링크를 따라가는 stat이다. opencode `read`도 링크를 따라가서 연다. */
+  readonly stat?: (path: string) => { isDirectory(): boolean }
+}
+
+/** grant된 노트 파일의 읽기이다. 디렉터리 대상(목록)은 grant가 아니다. 아직 없는 노트는 `isGrantedProjectMemoryRead`처럼 허용한다. */
+export function isGrantedProjectMemoryNoteRead(
+  context: MemoryIdentityContext,
+  target: string,
+  options: ProjectMemoryNoteReadOptions = {},
+): boolean {
+  if (!isGrantedProjectMemoryRead(context, target, options)) return false
+  try {
+    return !(options.stat ?? statSync)(target).isDirectory()
+  } catch (error) {
+    // 없는 노트는 read가 없다고 알린다. 그 밖의 오류는 grant로 보지 않는다.
+    return error instanceof Error && "code" in error && error.code === "ENOENT"
+  }
 }
 
 function samePath(left: string, right: string, paths: typeof path.posix, windows: boolean): boolean {

@@ -404,6 +404,35 @@ describe("memory wiring", () => {
     expect(after).toBe("ask")
   })
 
+  // 리뷰 6364695502 major: opencode `read`는 디렉터리 목록을 돌려준다. grant는 노트 파일 읽기만 열고 디렉터리 read는 ask로 둔다.
+  it("denies a read of a directory inside a granted child project repo and leaves its ask", async () => {
+    // given
+    const { host } = await fixture()
+    const child = join(work, "child")
+    mkdirSync(child)
+    const childRepo = resolveAutoIdentity(child, memoryRoot).paths.repo
+    const reference = join(childRepo, "reference")
+    mkdirSync(reference, { recursive: true })
+    writeFileSync(join(reference, "deploy.md"), "---\ndescription: how the child deploys\n---\nShip on Fridays.\n")
+    git(childRepo, "init", "-q")
+    git(childRepo, "add", "-A")
+    git(childRepo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "seed")
+    const touch = { tool: "read", sessionID: "s1", messageID: "m1", id: "t1", codemode: false, input: { path: join(child, "a.ts") } }
+    await host.fireTool("execute.before", touch as never)
+    await host.fireTool("execute.after", { ...touch, status: "completed", result: { content: [{ type: "text", text: "file body" }] } } as never)
+    const evaluate = async (action: string, resources: string[]) =>
+      (await host.evaluate({ sessionID: "s1", action, resources, source: { type: "tool", id: "d1" }, effect: "ask" } as never)).effect
+
+    // when
+    const guarded = await host.fireTool("execute.before", { tool: "read", sessionID: "s1", messageID: "m2", id: "d1", codemode: false, input: { path: reference } } as never)
+      .then(() => "allowed", (error: unknown) => (error instanceof Error ? error.message : String(error)))
+    const results = [await evaluate("external_directory", [`${reference}/*`]), await evaluate("read", [reference])]
+
+    // then
+    expect(guarded).toBe(`cross-identity memory access denied: read to ${reference} belongs to another memory identity`)
+    expect(results).toEqual(["ask", "ask"])
+  })
+
   it("allows only paths whose real location is inside the repo it saw first, like senpi's project grants", async () => {
     // given
     const { host, run, identity } = await fixture()

@@ -12,7 +12,8 @@
 //   가지치기 없는 호스트에서 하는 대로 확인한다. 정책의 바인딩 없는 세션 처리(두 memory 영역 모두 거부)는 여기에서 한다.
 // - opencode `patch` 도구의 patch 문자열은 `patchText`이다(omo `apply_patch`는 `input`). bash 안내는 opencode `shell` 도구에 붙인다.
 // - project-memory-grants(`isGrantedProjectMemoryRead`) 분기는 omo 원본 12aa4f6e90 `guard.ts:116`, `policy-guard.ts:127`과 같다. grant된 프로젝트
-//   노트의 `read`는 다른 identity 판정을 건너뛴다. 열거 도구와 쓰기는 그대로 막는다.
+//   노트의 `read`는 다른 identity 판정을 건너뛴다. 열거 도구와 쓰기는 그대로 막는다. opencode `read`는 디렉터리 목록도 돌려주므로
+//   디렉터리 대상은 grant로 보지 않는다(`isGrantedProjectMemoryNoteRead`). 그 read는 원래 판정(다른 identity → 거부)으로 간다.
 // - omo는 senpi가 `~`를 푼 정규 경로로 정책에서 한 번 더 막는다. opencode에는 그 정책이 없다. 그래서 guard가 opencode 파일 도구와
 //   같은 규칙(`resolveToolPath`)으로 `~`와 Windows 드라이브 표기를 푼다.
 // - 바인딩 전에 도구 종류를 본다. 파일 도구가 아니면 바인딩하지 않는다. 파일 도구의 바인딩이 실패하면 바인딩 없는 세션처럼 두 memory
@@ -26,7 +27,7 @@ import { readdirSync } from "./core/fs/resilient"
 import { AGENTS_DIRNAME } from "./core/identity/layout"
 import { scanForeignRoots, type AreaEntry, type ForeignRootScan } from "./guard-foreign-roots.ts"
 import { identityContext } from "./context"
-import { isGrantedProjectMemoryRead } from "./project-memory-grants.ts"
+import { isGrantedProjectMemoryNoteRead } from "./project-memory-grants.ts"
 import { classifyTarget, NODE_PATH, resolveGuardRoots, stableRoots, unboundMemoryTarget, type AncestorCheck, type GuardRoots } from "./guard-target.ts"
 import { UNVERIFIED_RECEIPT_NOTICE, unverifiedReceiptNotice } from "./receipt-read-guard.ts"
 import type { MemorySession, MemorySessions } from "./sessions.ts"
@@ -93,7 +94,7 @@ export function createMemoryGuard(input: {
       let ancestor: PendingAncestorCheck | undefined
       for (const rawPath of extractTargetPaths(event.input, operation === "patch")) {
         const target = targetPath(event.tool, operation, rawPath)
-        if (operation === "read" && isGrantedProjectMemoryRead(identityContext(session), target)) continue
+        if (operation === "read" && isGrantedProjectMemoryNoteRead(identityContext(session), target)) continue
         const verdict = classifyTarget(target, roots, recursive)
         if (verdict === undefined) continue
         if (verdict.kind === "inside") {

@@ -17,15 +17,17 @@
 // `read`로 repo 안의 디렉터리를 읽으면(디렉터리 목록) 같은 규칙으로 허용한다. senpi는 자기 repo 읽기를 묻지 않기 때문이다.
 //
 // project-memory-grants(omo 원본 12aa4f6e90 `project-memory-grants.ts`)로 grant된 프로젝트 노트의 `read`도 같은 출처 규칙으로 허용한다
-// (오너 결정 Q4). 판정은 `isGrantedProjectMemoryRead` 그대로이다(루트 자신, `.git`, `system/` 제외). `read` 평가의 자원은 그 판정을
-// 지나야 한다. `external_directory` 평가의 자원(`<디렉터리>/*`, opencode `core/src/file-access.ts:322-324`)은 같은 호출이 읽는 grant된
-// 대상의 디렉터리(대상이 디렉터리이면 대상 자신)일 때만 허용한다. 그래서 grant보다 넓은 디렉터리 허용은 생기지 않는다.
-import { dirname, posix, win32 } from "node:path"
+// (오너 결정 Q4). 판정은 `isGrantedProjectMemoryNoteRead`이다. omo `isGrantedProjectMemoryRead`(루트 자신, `.git`, `system/` 제외)에
+// 디렉터리 대상 제외를 더한다. opencode `read`는 디렉터리 목록을 돌려주고 senpi `read`는 그렇지 않기 때문이다. 그래서 grant는 노트
+// 파일 읽기만 연다. `read` 평가의 자원은 그 판정을 지나야 한다. `external_directory` 평가의 자원(`<디렉터리>/*`, opencode
+// `core/src/file-access.ts:322-324`)은 같은 호출이 읽는 grant된 노트 파일의 디렉터리일 때만 허용한다. 그래서 grant보다 넓은 디렉터리 허용은
+// 생기지 않는다.
+import { posix, win32 } from "node:path"
 import { realpathSync } from "./core/fs/resilient"
 import { resolveSegmentwise } from "./guard-path-resolution.ts"
 import { isDarwinAutomountTriggerPath, readPath } from "./read-path.ts"
 import { identityContext } from "./context"
-import { isGrantedProjectMemoryRead } from "./project-memory-grants.ts"
+import { isGrantedProjectMemoryNoteRead, type ProjectMemoryNoteReadOptions } from "./project-memory-grants.ts"
 import type { MemorySessions } from "./sessions.ts"
 
 type Evaluation = {
@@ -41,7 +43,14 @@ type ToolEvent = {
 type Call = Omit<ToolEvent, "id" | "input"> & { readonly path?: string }
 type Paths = typeof posix
 
-export function createOwnRepoReadPermission(sessions: MemorySessions, directory: string, platform: NodeJS.Platform = process.platform) {
+/** 테스트만 넘긴다. `platform`은 경로 표기를, `fs`는 grant 판정의 파일시스템을 바꾼다. */
+export interface OwnRepoReadPermissionOptions {
+  readonly platform?: NodeJS.Platform
+  readonly fs?: Pick<ProjectMemoryNoteReadOptions, "realpath" | "lstat" | "stat">
+}
+
+export function createOwnRepoReadPermission(sessions: MemorySessions, directory: string, options: OwnRepoReadPermissionOptions = {}) {
+  const platform = options.platform ?? process.platform
   const windows = platform === "win32"
   const paths = windows ? win32 : posix
   const calls = new Map<string, Call>()
@@ -125,26 +134,26 @@ export function createOwnRepoReadPermission(sessions: MemorySessions, directory:
           return dir !== undefined && insideRoot(root, dir) !== undefined
         })
       : event.resources.every((resource) => {
-          const path = readPath(resource, directory)
+          const path = readPath(resource, directory, paths.resolve)
           const rel = path === undefined ? undefined : insideRoot(root, path)
           return rel !== undefined && rel !== ""
         })
   }
 
   function grantedProjectRead(event: Evaluation, context: ReturnType<typeof identityContext>, reads: readonly Call[]): boolean {
-    const granted = (path: string) => isGrantedProjectMemoryRead(context, path, { platform })
+    const granted = (path: string) => isGrantedProjectMemoryNoteRead(context, path, { ...options.fs, platform })
     if (event.action === "read")
       return event.resources.every((resource) => {
-        const path = readPath(resource, directory)
+        const path = readPath(resource, directory, paths.resolve)
         return path !== undefined && granted(path)
       })
     const targets = reads.flatMap((call) => {
-      const path = call.path === undefined ? undefined : readPath(call.path, directory)
+      const path = call.path === undefined ? undefined : readPath(call.path, directory, paths.resolve)
       return path !== undefined && granted(path) ? [path] : []
     })
     return event.resources.every((resource) => {
       const dir = directoryOfPattern(resource, paths)
-      return dir !== undefined && targets.some((target) => samePath(dir, dirname(target), paths, windows) || samePath(dir, target, paths, windows))
+      return dir !== undefined && targets.some((target) => samePath(dir, paths.dirname(target), paths, windows))
     })
   }
 }
