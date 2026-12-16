@@ -442,6 +442,20 @@ describe("project memory nudge (#10044)", () => {
     expect(w.scope.touchedMostRecentFirst(SESSION).map((project) => project.projectDir)).toEqual([w.child])
   })
 
+  test("#given a Code Mode read in a child project #when its enclosing execute call completes #then the execute result carries the nudge once", async () => {
+    // given - full_codemode: read/edit/write run only inside execute, so the model sees the execute result.
+    const w = world()
+    await readResult(w, join(w.child, "a.ts"), "read", true)
+
+    // when
+    const execute = await readResult(w, join(w.workspace, "script.ts"), "execute")
+    const next = await readResult(w, join(w.workspace, "README.md"))
+
+    // then
+    expect(execute).toContain(`[Project memory: ${w.child}]`)
+    expect(next).toBe("")
+  })
+
   test("#given a Code Mode read nudged nothing #when the next outer read touches a file outside any project #then that result carries the deferred nudge once", async () => {
     // given
     const w = world()

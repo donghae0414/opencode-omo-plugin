@@ -8,8 +8,8 @@ import { E42_CONFIG } from "./e42.ts"
 // E64는 Code Mode 안쪽 read의 프로젝트 손댐을 실제 서버에서 확인한다(오너 결정 Q2). opencode는 `full_codemode`일 때만 read를 Code
 // Mode 카탈로그에 넣는다(E42와 같은 설정). 안쪽 호출도 `execute.after`를 지나고 `codemode: true`와 `input`을 가진다(프로브 기록).
 // - 안쪽 read 결과(스크립트가 받는 값)에는 nudge가 없다.
-// - 안쪽 read로 grant가 생긴다: 그 뒤 바깥 read로 노트를 읽을 때 `external_directory` 묻기가 허용된다.
-// - 안쪽에서 생긴 nudge는 다음 바깥 read 결과(프로젝트 밖의 파일이어도)에 붙는다.
+// - 그 nudge는 안쪽 read를 담은 바깥 execute 결과에 붙는다(모델이 보는 결과).
+// - 안쪽 read로 grant가 생긴다: 그 뒤 execute 안의 read로 노트를 읽을 때 `external_directory` 묻기가 허용된다.
 export const E64_CONFIG = E42_CONFIG
 
 const TOPIC = "Inventory restock rules"
@@ -43,23 +43,19 @@ export async function e64(host: QaHost) {
   const inner = innerEvents.find((event) => event.hook === "after" && event.codemode && event.tool === "read")
   check(inner !== undefined && isRecord(inner.input) && inner.input["path"] === join(child, "stock.txt"), "the Code Mode read did not reach execute.after with its input")
   check(!JSON.stringify(inner).includes("[Project memory:"), "the Code Mode read result carried a nudge")
-  check(!JSON.stringify(tools(await host.transcript(session, "innerTranscript"), "execute")).includes("[Project memory:"), "the execute result carried a nudge")
+  check(JSON.stringify(tools(await host.transcript(session, "innerTranscript"), "execute")).includes(`[Project memory: ${child}]`), "the model-facing execute result has no nudge")
 
-  // when: 다음 바깥 read로 프로젝트 밖의 파일을 읽는다
-  // `full_codemode`에서 모델은 read를 execute 안에서 부르기도 한다(실측). 그래서 바깥 read를 직접 부르라고 지시한다.
-  await host.prompt(session, once(`Call the read tool directly, not through the execute tool, exactly once with path "${join(host.env.work, "plain.txt")}".`))
+  // then: 그 안쪽 read를 담은 바깥 execute 결과에 nudge가 별도 블록으로 붙는다. `full_codemode`에서는 read가 execute 안에서만
+  // 불리므로(opencode `codemode/catalog.ts:52-71`, 실측) 모델이 보는 바깥 결과는 execute 결과이다.
+  const execute = innerEvents.find((event) => event.hook === "after" && !event.codemode && event.tool === "execute")
+  check(execute !== undefined && Array.isArray(execute.content), "the enclosing execute result was not recorded")
+  const blocks = execute.content as Array<{ readonly type: string; readonly text?: string }>
+  check(blocks.some((block, index) => index > 0 && block.text?.includes(`[Project memory: ${child}]`) && block.text.includes(`- reference/restock.md: ${TOPIC}`)),
+    "the enclosing execute result did not carry the nudge")
 
-  // then: 그 결과에 미룬 nudge가 별도 블록으로 붙는다
-  const outerEvents = await host.toolEvents(session, "outerEvents")
-  const outer = outerEvents.filter((event) => event.hook === "after" && !event.codemode && event.tool === "read").at(-1)
-  check(outer !== undefined && Array.isArray(outer.content), "the outer read was not recorded")
-  const blocks = outer.content as Array<{ readonly type: string; readonly text?: string }>
-  check(blocks[0]?.text?.includes("E64_PLAIN_OK") && blocks.some((block, index) => index > 0 && block.text?.includes(`[Project memory: ${child}]`) &&
-    block.text.includes(`- reference/restock.md: ${TOPIC}`)), "the next outer read did not carry the deferred nudge")
-
-  // when / then: 안쪽 read로 생긴 grant로 노트를 묻지 않고 읽는다
-  await host.prompt(session, once(`Call the read tool exactly once with path "${note}".`))
-  check(JSON.stringify(tools(await host.transcript(session, "noteTranscript"), "read")).includes(NOTE_BODY), "the note granted by the Code Mode read was not read")
+  // when / then: 안쪽 read로 생긴 grant로, execute 안의 read가 노트를 묻지 않고 읽는다
+  await host.prompt(session, `Call the execute tool exactly once with a program that calls the read tool with path "${note}" and returns that read call's result unchanged. Do not call any other tool and do not retry. Then reply with the program's result verbatim.`)
+  check(JSON.stringify(tools(await host.transcript(session, "noteTranscript"), "execute")).includes(NOTE_BODY), "the note granted by the Code Mode read was not read")
   const noteDir = `${join(project.paths.repo, "reference")}/*`
   check((await host.permissions(session, "noteEvaluations")).some((entry) =>
     entry.action === "external_directory" && entry.resources.includes(noteDir) && entry.effect === "allow"), "the granted note's external_directory ask was not allowed")

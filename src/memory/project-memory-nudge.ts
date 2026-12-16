@@ -5,8 +5,8 @@
 // - senpi `tool_result` 대신 opencode `tool.hook("execute.after")`의 완료된 결과이다(`after`). 세션 cwd는 플러그인 인스턴스 디렉터리
 //   (`ctx.location.directory`)이다(오너 결정 Q1).
 // - Code Mode 안쪽 호출(`codemode: true`)도 손댐이다(resolver, grant, touched, recall 입력). 안쪽 결과는 스크립트가 받고 모델은 보지
-//   못한다. 그래서 nudge는 바깥 결과에만 붙인다. 안쪽 호출에서 생긴 nudge는 그 세션의 다음 바깥 read/edit/write 결과에 붙인다
-//   (오너 결정 Q2).
+//   못한다. 그래서 nudge는 바깥 결과에만 붙인다. 안쪽 호출에서 생긴 nudge는 그 호출을 담은 바깥 `execute` 결과에 붙인다(오너 결정
+//   Q2, d50). `full_codemode`에서는 read/edit/write가 execute 안쪽에서만 불리기 때문이다. 바깥 read/edit/write 결과가 먼저 오면 거기에 붙는다.
 // - nudge는 결과 `content`의 별도 text 블록이다. opencode에는 모델 전용(`audience: "model"`) 블록이 없어서 TUI에도 보인다(오너 결정 Q3).
 // - senpi `session_compact`(accepted) 대신 opencode `session.compaction.ended`(`compacted`), `session_shutdown` 대신 세션 삭제와
 //   서버 중지(`forget`)이다.
@@ -60,7 +60,7 @@ interface SessionScope {
   readonly nudged: Map<string, symbol>
   readonly touched: ProjectIdentity[]
   readonly touchedPaths: Map<string, string>
-  /** Code Mode 안쪽 호출이 손댄, 아직 nudge를 받지 않은 프로젝트이다. 다음 바깥 손댐 결과에 붙인다. */
+  /** Code Mode 안쪽 호출이 손댄, 아직 nudge를 받지 않은 프로젝트이다. 바깥 execute 결과나 바깥 손댐 결과에 붙인다. */
   readonly deferred: Map<string, ProjectIdentity>
   corpora?: { readonly key: string; readonly list: readonly ProjectRecallCorpus[] }
 }
@@ -180,6 +180,7 @@ export function createProjectMemoryScope(options: ProjectMemoryNudgeOptions): Pr
   // Every await below is asynchronous filesystem or git work: the tool-result path never blocks.
   async function after(event: ProjectMemoryToolEvent): Promise<void> {
     if (event.status !== "completed") return
+    if (!event.codemode && event.tool.trim().toLowerCase() === "execute") return await attachDeferred(event)
     const touchedPath = touchedPathOf(event.tool, event.input)
     if (touchedPath === undefined) return
     const sessionId = event.sessionID
@@ -218,6 +219,24 @@ export function createProjectMemoryScope(options: ProjectMemoryNudgeOptions): Pr
     const pending = [...scope.deferred.values()]
     scope.deferred.clear()
     if (project !== undefined && !pending.some((entry) => entry.identity.id === project.identity.id)) pending.push(project)
+    await appendNudges(event, scope, pending, live)
+  }
+
+  // 바깥 `execute` 결과이다. 그 안쪽 호출이 손댄 프로젝트의 nudge를 이 결과에 붙인다. 모델이 보는 바깥 결과이다.
+  async function attachDeferred(event: Extract<ProjectMemoryToolEvent, { readonly status: "completed" }>): Promise<void> {
+    const scope = sessions.get(event.sessionID)
+    if (scope === undefined || scope.deferred.size === 0 || !switchesFor(event.sessionID).nudge) return
+    const pending = [...scope.deferred.values()]
+    scope.deferred.clear()
+    await appendNudges(event, scope, pending, () => sessions.get(event.sessionID) === scope)
+  }
+
+  async function appendNudges(
+    event: Extract<ProjectMemoryToolEvent, { readonly status: "completed" }>,
+    scope: SessionScope,
+    pending: readonly ProjectIdentity[],
+    live: () => boolean,
+  ): Promise<void> {
     const texts: string[] = []
     for (const entry of pending) {
       const text = await nudgeText(scope, entry, live)
