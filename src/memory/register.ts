@@ -91,8 +91,9 @@ export async function registerMemory(
     // omo `isOneShotSurface`처럼 알 수 없는 세션(세션 정보를 읽지 못함)은 대화형으로 보고 durable 경로를 쓴다.
     oneShot: (sessionID) => ctx.session.get({ sessionID }).then(isOneShotSession, () => false),
   })
+  // omo는 memory 설정과 상관없이 정적 등록에서 `/search`에 세션 폴더를 넘긴다(omo `wiring-static.ts:270,335`).
   const commandDeps = (
-    deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts" | "requestReflection" | "requestDream" | "reflectionLockFix" | "people" | "transcripts">,
+    deps: Pick<MemoryCommandDeps, "sessions" | "bustPromptCache" | "launchFacts" | "requestReflection" | "requestDream" | "reflectionLockFix" | "people">,
   ): MemoryCommandDeps => ({
     ...deps,
     settings,
@@ -100,6 +101,7 @@ export async function registerMemory(
     notify: options.notify,
     session: ctx.session,
     now,
+    transcripts: { load: () => OpencodeSessionProvider.load(ctx.session), warn: (error) => void options.warn(error) },
   })
   const tool = {
     session: ctx.session,
@@ -247,7 +249,6 @@ export async function registerMemory(
       requestDream: reflection.requestDream,
       reflectionLockFix: reflection.reflectionLockFix,
       people: { ask: peopleAsk.runner },
-      transcripts: { load: () => OpencodeSessionProvider.load(ctx.session), warn: (error) => void options.warn(error) },
     }),
   )
   await own.session.hook("context", safeHook(options.warn, projection.context))
@@ -352,7 +353,7 @@ export async function registerMemory(
     const settleRecall = async () => {
       await Promise.all(kibitzer.activeSessions().map((id) => kibitzer.onSessionShutdown(id)))
       await Promise.all([runtime.settled(), kibitzer.whenIdle()])
-      await corpusCache.settled()
+      await Promise.all([corpusCache.settled(), projection.settled()])
     }
     let timeout: ReturnType<typeof setTimeout>
     const budget = new Promise<void>((resolve) => { timeout = setTimeout(resolve, SESSION_SHUTDOWN_DRAIN_BUDGET_MS) })

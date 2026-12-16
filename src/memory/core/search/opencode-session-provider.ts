@@ -33,7 +33,8 @@ export class OpencodeSessionProvider implements TranscriptProvider {
     let cursor: string | undefined
     do {
       const page = await reader.list(cursor === undefined ? {} : { cursor })
-      sessions.push(...page.data)
+      // 내부 작업 세션은 목록에서 먼저 뺀다. 그 대화는 읽지 않는다(읽기 슬롯을 쓰지 않음).
+      sessions.push(...page.data.filter((session) => !isInternalSession(session)))
       cursor = page.data.length === 0 ? undefined : (page.cursor.next ?? undefined)
     } while (cursor !== undefined)
     const documentsBySession: (SearchDocument[] | undefined)[] = new Array(sessions.length)
@@ -51,7 +52,6 @@ export class OpencodeSessionProvider implements TranscriptProvider {
     const conversations: TranscriptConversation[] = []
     for (const [index, session] of sessions.entries()) {
       const documents = documentsBySession[index]
-      if (isInternalSession(session)) continue
       if (documents === undefined || documents.length === 0) continue
       const hidden = session.time.archived !== undefined
       conversations.push({ id: session.id, messages: documents, ...(hidden ? { hidden } : {}) })

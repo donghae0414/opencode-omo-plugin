@@ -196,10 +196,14 @@ describe("opencode session provider", () => {
     for (const id of ["ses_live", "ses_archived", "ses_internal"])
       host.setMessages(id, [{ id: `msg_${id}`, type: "user", text: "Priya Raman", time: { created: 1 } }] as never)
 
+    const reads: string[] = []
+    const reader = { list: host.context.session.list, context: (input: { sessionID: string }) => { reads.push(input.sessionID); return host.context.session.context(input as never) } }
+
     // when
-    const provider = await OpencodeSessionProvider.load(host.context.session)
+    const provider = await OpencodeSessionProvider.load(reader as never)
 
     // then
+    expect(reads.sort()).toEqual(["ses_archived", "ses_live"])
     expect(searchTranscripts(provider, '"Priya Raman"').map((result) => result.conversationId)).toEqual(["ses_live"])
     expect(searchTranscripts(provider, '"Priya Raman"', { includeHidden: true }).map((result) => result.conversationId).sort())
       .toEqual(["ses_archived", "ses_live"])

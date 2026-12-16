@@ -16,6 +16,8 @@ import { join } from "node:path"
 import type { Plugin } from "@opencode/plugin"
 import type { SessionContext } from "@opencode/plugin/promise/session"
 import { MemoryBlockCache } from "./core/compile/cache"
+import { memoryBlockBuild } from "./memory-block-build"
+import { loadRecallStoreRuntime } from "./recall-store-runtime-loader"
 import { isEmptyProjectedChanges, projectedChangesBetween, revisionExists, type ProjectedChanges } from "./core/compile/changes"
 import type { MemoryExpiry } from "./core/compile/compile"
 import { markMemoryBlock, replaceMemoryBlock } from "./core/compile/render"
@@ -70,7 +72,15 @@ export function createMemoryProjection(deps: {
   readonly now: () => number
   readonly warn: (error: unknown) => void
 }) {
-  const cache = new MemoryBlockCache()
+  // omo `wiring.ts:69-90`처럼 컴파일한 블록을 빌드 ID와 함께 디스크에 둔다. 재시작한 프로세스는 같은 revision의 블록을 다시 컴파일하지 않는다.
+  const build = memoryBlockBuild()
+  const cache = new MemoryBlockCache(build === undefined ? {} : {
+    store: loadRecallStoreRuntime,
+    build,
+    onStoreError: (error) => deps.warn(new Error("persisted memory block unavailable; compiling instead", { cause: error })),
+    onDegraded: ({ revision, reasons }) =>
+      deps.warn(new Error(`memory block compiled from incomplete git reads; used for this turn only, not persisted: ${revision} ${reasons.join(", ")}`)),
+  })
   // 이 프로세스에서 이미 읽거나 쓴 pin과 그때의 refresh epoch이다. 저장소에서 처음 읽은 pin만 그 revision이 아직 있는지 확인한다(senpi와 같음).
   const live = new Map<string, { readonly record: ProjectionPinRecord; readonly epoch: number }>()
   const pressureEstimates = new Map<string, number>()
@@ -180,6 +190,8 @@ export function createMemoryProjection(deps: {
 
   return {
     pressureReached,
+    /** 디스크에 남기는 블록 저장이 끝날 때까지 기다린다. 플러그인 stop이 부른다. */
+    settled: () => cache.settled(),
     async context(event: Pick<SessionContext, "sessionID" | "system" | "tools">): Promise<void> {
       // senpi처럼 projection 실패는 경고만 남기고 블록 없이 요청을 보낸다.
       const projected = await block(event.sessionID).catch((error: unknown) => {
