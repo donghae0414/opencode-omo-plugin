@@ -86,7 +86,13 @@ export function createSummarizer(deps: SummaryDeps) {
     const inheritedIntent = inheritedTaskIntent(checkpoint?.metadata)
     const start = checkpoint ? 1 : 0
     const source = messages.slice(start, cut.index)
-    const history = messages.slice(start, cut.turnStart)
+    // opencode는 앞 압축의 꼬리를 checkpoint 안 `<recent-context>`에 텍스트로 둔다(`core/src/session/runner/to-llm-message.ts:349-355`).
+    // senpi는 그 꼬리를 다음 압축에서 요약한다. 그래서 그 텍스트를 요약할 앞 기록의 처음에 둔다(빼면 그 꼬리가 요약에서 빠진다: QA E68 실측).
+    const recent = checkpoint ? checkpointRecentContext(messageText(checkpoint)) : undefined
+    const history = [
+      ...(recent ? [{ role: "user", content: [{ type: "text", text: `<recent-context>\n${recent}\n</recent-context>` }] } as unknown as HookMessage] : []),
+      ...messages.slice(start, cut.turnStart),
+    ]
     /** 프롬프트 하나로 메시지를 요약한다. 실패하거나 빈 요약이면 undefined이다. */
     const summarizeWith = async (variant: "default" | "update" | "turn_prefix", part: HookMessage[], instructions?: string) => {
       const prompt = buildPrompt({
@@ -191,6 +197,14 @@ function checkpointSummary(text: string): string | undefined {
   const start = text.indexOf("<summary>")
   const end = text.lastIndexOf("</summary>")
   return start < 0 || end <= start ? undefined : text.slice(start + "<summary>".length, end).trim()
+}
+
+/** opencode checkpoint 메시지의 `<recent-context>` 텍스트(앞 압축이 남긴 꼬리)이다. */
+function checkpointRecentContext(text: string): string | undefined {
+  const start = text.indexOf("<recent-context>")
+  const end = text.lastIndexOf("</recent-context>")
+  const recent = start < 0 || end <= start ? "" : text.slice(start + "<recent-context>".length, end).trim()
+  return recent || undefined
 }
 
 function sameModel(left: ModelRef, right: ModelRef): boolean {

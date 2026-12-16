@@ -99,6 +99,25 @@ describe("compaction summary", () => {
     expect(second).not.toContain("<custom-instructions>")
   })
 
+  test("the tail kept by the previous compaction is summarized again, also when the new tail splits the first turn after the checkpoint", async () => {
+    // given: opencode는 앞 꼬리를 checkpoint의 `<recent-context>`에 텍스트로 둔다(to-llm-message.ts:349-355). 새 꼬리는 첫 턴의 응답(a4)부터이다
+    const { host, generated } = await plugin()
+    const checkpoint = { id: "cp", role: "user", metadata: { keepID: "a2", taskIntent: "INTENT-1" },
+      content: [{ type: "text", text: "<conversation-checkpoint>\nhistory\n\n<summary>\nOLD SUMMARY\n</summary>\n\n<recent-context>\nuser: remember BRAVO-2290\nassistant: OK\n</recent-context>\n</conversation-checkpoint>" }] }
+    const event = compaction([checkpoint, text("u3", "user", "next"), text("a4", "assistant", "word ".repeat(20_000)), text("a5", "assistant", "OK")])
+
+    // when
+    await host.fire("compaction", event)
+
+    // then: 갱신 요청이 앞 꼬리를 요약하고, 턴 앞부분은 따로 요약한다
+    const [update, prefix] = generated
+    expect(generated).toHaveLength(2)
+    expect(promptOf(update)).toContain("<previous-summary>\nOLD SUMMARY\n</previous-summary>")
+    expect(JSON.stringify(update!.messages.slice(0, -1))).toContain("remember BRAVO-2290")
+    expect(prefix!.messages.slice(0, -1)).toEqual([text("u3", "user", "next")] as never)
+    expect(event.result?.metadata).toEqual({ keepID: "a4", taskIntent: "INTENT-1" })
+  })
+
   test("a reply without a <summary> block is asked again once, and a second one leaves the summary to opencode", async () => {
     // given: 실제 서버에서 모델이 요약 대신 대화를 이어 답한 응답이다(QA E68 실측: "I’ll remember **ALPHA-4410** for later in this conversation.")
     const chat = "I’ll remember **ALPHA-4410** for later in this conversation."
