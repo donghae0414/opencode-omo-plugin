@@ -175,13 +175,18 @@ type QaConfig = {
   readonly config?: Readonly<Record<string, unknown>>
   /** Environment variables for the OpenCode server that replace the inherited ones, such as `PATH`. */
   readonly env?: Readonly<Record<string, string | undefined>>
+  /**
+   * 모델을 부르지 않는 시나리오는 false로 둔다. 그러면 사용자의 로그인 정보를 읽지 않고 임시 서버에 옮기지 않는다.
+   * 사용자 서비스가 없고 옛 auth.json의 수명이 끝난 때에도 그 시나리오를 실행할 수 있다.
+   */
+  readonly login?: boolean
 }
 
 /**
  * 모든 시나리오에서 서버의 HOME(Windows는 USERPROFILE)을 실행 루트 아래 `home`으로 바꾼다. memory는 기본으로 켜져 있고 모델이
  * 어느 시나리오에서나 memory 도구를 부를 수 있다. 그래서 실제 홈의 `~/.opencode-omo/memory`에 쓰지 않게 한다. 인증은 XDG 경로로 따로 옮긴다.
  */
-export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", pluginSpec], config: extra = {}, env: override = {} }: QaConfig) {
+export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", pluginSpec], config: extra = {}, env: override = {}, login = true }: QaConfig) {
   const root = await mkdtemp(join(tmpdir(), "opencode-omo-plugin-"))
   const work = join(root, "work")
   const runID = randomBytes(16).toString("hex")
@@ -280,8 +285,8 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
     }))
     // 살아 있는 사용자 서비스의 로그인을 먼저 쓴다. 서비스는 OAuth 토큰을 갱신하므로, 옛 경로의 auth.json은 오래되어 401을 줄 수 있다.
     // 옛 파일은 서비스가 없을 때만 쓴다.
-    const source = await userService()
-    const legacy = source === undefined ? await optionalFile(join(homedir(), ".local", "share", "opencode", "auth.json")) : undefined
+    const source = login ? await userService() : undefined
+    const legacy = login && source === undefined ? await optionalFile(join(homedir(), ".local", "share", "opencode", "auth.json")) : undefined
     if (legacy !== undefined) {
       const credentials = parseCredentials(legacy)
       rememberCredentials(credentials)
@@ -292,7 +297,7 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
       await writeFile(join(data, "auth.json"), JSON.stringify(withoutRefresh(credentials)), { mode: 0o600 })
     }
     await start()
-    if (legacy === undefined) {
+    if (login && legacy === undefined) {
       if (!source) throw new QaError("no opencode credentials available")
       const sourceEnv = { ...env, OPENCODE_SERVER_PASSWORD: source.password }
       const exportCredentials = async () => {
@@ -350,11 +355,12 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
       return request("/api/session", { method: "POST", body: JSON.stringify({ location: { directory } }) })
     },
     /** 옛 서버를 끄고 새 서버를 시작한다. 옛 서버 프로세스가 끝난 시각을 돌려준다. */
-    async restart({ graceful }: { readonly graceful: boolean }): Promise<{ readonly stoppedAt: number }> {
+    async restart({ graceful, afterStop }: { readonly graceful: boolean; readonly afterStop?: () => void }): Promise<{ readonly stoppedAt: number }> {
       if (cleanup || !server) throw new QaError("OpenCode QA environment is stopped")
       await terminate(server, graceful)
       const stoppedAt = Date.now()
       try {
+        afterStop?.()
         await start()
       } catch (error) {
         await stop()

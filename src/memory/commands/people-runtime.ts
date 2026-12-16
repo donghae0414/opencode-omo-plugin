@@ -1,7 +1,7 @@
 // omo 원본 omo-senpi `components/memory/commands/people-runtime.ts`(oh-my-openagent 2253abb938)를 이식했다.
 // 바꾼 점:
 // - 결과는 다른 memory 명령처럼 `CommandOutput`이다. info는 TUI 알림, error는 명령 오류이다(omo `respond`의 error 수준).
-// - `--ask`의 runner와 대화 provider는 명령 포트(`deps.people`)로 받는다(omo: `deps.peopleAsk`, `deps.sessionsDir`).
+// - `--ask`의 runner와 대화 provider는 명령 포트(`deps.people`, `deps.transcripts`)로 받는다(omo: `deps.peopleAsk`, `deps.sessionsDir`).
 // - 대화 목록(`session.list`)을 읽지 못하면 오류를 로그에 남기고 검색 근거 없이 답한다. omo는 세션 디렉터리가 없거나
 //   읽지 못하면 검색 근거만 빈 목록이 된다(`people-search.ts:22`, provider의 `try/catch`).
 // - 설정은 플러그인의 `MemorySettings`이다. omo처럼 `memory.people`(agent 덮어쓰기가 아닌 값)을 읽는다.
@@ -101,21 +101,22 @@ async function askAboutPerson(
   cardBody: string | undefined,
   observations: readonly ObservationGroup[],
 ): Promise<string> {
-  const ports = deps.people
+  const ask = deps.people?.ask
+  const transcripts = deps.transcripts
   const evidence: PeopleAskEvidence = {
     card: parsePeopleCardLines(cardBody, limits),
     observations: observations.flatMap((group) =>
       group.entries.map((entry) => `[${group.section}] ${entry.date} ${entry.content}`),
     ),
-    searchHits: ports === undefined ? [] : await personSearchHits(ports, node),
+    searchHits: ask === undefined || transcripts === undefined ? [] : await personSearchHits(transcripts, node),
   }
-  if (hasNoEvidence(evidence) || ports === undefined) return ABSTENTION_LINE
-  return ports.ask({ slug: node.slug, displayName: node.displayName, question, evidence })
+  if (hasNoEvidence(evidence) || ask === undefined) return ABSTENTION_LINE
+  return ask({ slug: node.slug, displayName: node.displayName, question, evidence })
 }
 
-async function personSearchHits(ports: NonNullable<MemoryCommandDeps["people"]>, node: PalacePeopleNode): Promise<readonly string[]> {
-  const transcripts = await ports.transcripts().catch((error: unknown) => {
-    ports.warn(new Error("/people --ask could not read the conversation list; answering without search hits", { cause: error }))
+async function personSearchHits(port: NonNullable<MemoryCommandDeps["transcripts"]>, node: PalacePeopleNode): Promise<readonly string[]> {
+  const transcripts = await port.load().catch((error: unknown) => {
+    port.warn(new Error("/people --ask could not read the conversation list; answering without search hits", { cause: error }))
     return undefined
   })
   return transcripts === undefined ? [] : collectPersonSearchHits(transcripts, node)

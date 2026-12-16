@@ -28,6 +28,7 @@ import type { SessionContext } from "@opencode/plugin/promise/session"
 import { Error as ToolError } from "@opencode/plugin/promise/tool"
 import { internalSessionMetadata, isInternalSession, isUserTopLevelSession } from "../internal-session.ts"
 import type { CategorySettings, MemorySettings } from "../options.ts"
+import { PEOPLE_ASK_AGENT } from "./commands/people-ask.ts"
 import { resolveFactsModel } from "./facts-model"
 import { resolveAgentFactsSettings } from "./reflection-settings"
 import { resolveMemorySessionModel } from "./session-context-resolver"
@@ -72,6 +73,7 @@ export async function registerFactsExtractor(
     readonly now: () => number
     /** 테스트만 넘긴다. 기본값은 senpi의 facts 실행 기한이다. */
     readonly deadlineMs?: number
+    readonly sweepKibitzer?: (session: Awaited<ReturnType<Context["session"]["list"]>>["data"][number]) => Promise<void>
   },
 ) {
   const runs = new Map<string, Run>()
@@ -249,7 +251,14 @@ export async function registerFactsExtractor(
     let cursor: string | undefined
     do {
       const page = await ctx.session.list({ directory: ctx.location.directory, ...(cursor === undefined ? {} : { cursor }) })
-      for (const session of page.data) if (isInternalSession(session) && session.time.updated < expiry) leftovers.push(session.id)
+      for (const session of page.data) {
+        if (!isInternalSession(session)) continue
+        // 같은 목록을 한 번만 읽는다. 상주 자식은 추출 기한 대신 소유자의 생존 여부를 확인한다.
+        const shortLived = [FACTS_AGENT, PEOPLE_ASK_AGENT].some((agent) =>
+          Object.entries(internalSessionMetadata(agent)).every(([key, value]) => session.metadata?.[key] === value))
+        if (shortLived && session.time.updated < expiry) leftovers.push(session.id)
+        if (!shortLived) await deps.sweepKibitzer?.(session)
+      }
       cursor = page.cursor.next ?? undefined
     } while (cursor !== undefined)
     for (const sessionID of leftovers) {

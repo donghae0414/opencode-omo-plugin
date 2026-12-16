@@ -6,7 +6,9 @@
 // - 메시지: `user`는 user 문서이다. `assistant`의 text·reasoning·tool 조각은 senpi의 text·thinking·toolCall 블록과 같고, 끝난 도구
 //   결과는 senpi `toolResult` 메시지처럼 따로 문서이다. synthetic·system·skill(플러그인과 하네스가 넣은 메시지)과 compaction·shell은
 //   senpi가 custom·compaction 항목을 건너뛰는 것처럼 뺀다.
-// - 보관한 세션은 senpi `.archived` 파일처럼 hidden이다. 이 플러그인의 내부 작업 세션(facts 추출, `/people --ask`)도 대화가 아니므로 hidden이다.
+// - 보관한 세션은 senpi `.archived` 파일처럼 hidden이다. 이 플러그인의 내부 작업 세션(facts 추출, `/people --ask`, kibitzer)은 대화가 아니므로
+//   hidden이 아니라 아예 싣지 않는다. `/search --include-hidden`도 내부 세션과 감사 기록을 돌려주면 안 된다(오너 결정 Q10). 내부 세션 제외는
+//   사용자 hidden 필터와 따로이며 그보다 먼저 한다.
 // - TranscriptProvider는 동기 인터페이스이다. 그래서 `load`가 모든 대화를 한 번 읽어 스냅숏을 만든다. 세션을 바꾸지 않는다.
 // - senpi는 파일을 하나씩 읽는다(`listConversations`). 여기서는 `session.context`를 한 번에 8개까지 같이 부른다(오너 결정).
 //   호출마다 서버 왕복을 기다리기 때문이다. 결과는 목록 순서대로 모은다. 그래서 대화 순서와 결과는 하나씩 읽을 때와 같다.
@@ -31,7 +33,8 @@ export class OpencodeSessionProvider implements TranscriptProvider {
     let cursor: string | undefined
     do {
       const page = await reader.list(cursor === undefined ? {} : { cursor })
-      sessions.push(...page.data)
+      // 내부 작업 세션은 목록에서 먼저 뺀다. 그 대화는 읽지 않는다(읽기 슬롯을 쓰지 않음).
+      sessions.push(...page.data.filter((session) => !isInternalSession(session)))
       cursor = page.data.length === 0 ? undefined : (page.cursor.next ?? undefined)
     } while (cursor !== undefined)
     const documentsBySession: (SearchDocument[] | undefined)[] = new Array(sessions.length)
@@ -50,7 +53,7 @@ export class OpencodeSessionProvider implements TranscriptProvider {
     for (const [index, session] of sessions.entries()) {
       const documents = documentsBySession[index]
       if (documents === undefined || documents.length === 0) continue
-      const hidden = session.time.archived !== undefined || isInternalSession(session)
+      const hidden = session.time.archived !== undefined
       conversations.push({ id: session.id, messages: documents, ...(hidden ? { hidden } : {}) })
     }
     return new OpencodeSessionProvider(conversations)

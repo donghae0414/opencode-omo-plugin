@@ -12,6 +12,7 @@ import { MEMFS_DESCRIPTION, runMemfs } from "./memfs.ts"
 import { MEMORY_DESCRIPTION, runMemory } from "./memory.ts"
 import { PEOPLE_DESCRIPTION, PEOPLE_HINT, runPeople } from "./people.ts"
 import { MEMORY_REPOSITORY_DESCRIPTION, MEMORY_REPOSITORY_SUBCOMMANDS, runMemoryRepository } from "./repository.ts"
+import { SEARCH_DESCRIPTION, SEARCH_HINT, runSearch } from "./search.ts"
 import { CommandOutput, type MemoryCommandDeps } from "./shared.ts"
 import { INIT_DESCRIPTION, RECOMPILE_DESCRIPTION, REMEMBER_DESCRIPTION, runMemoryInit, runRecompile, runRemember } from "./turns.ts"
 
@@ -44,6 +45,7 @@ const COMMANDS: ReadonlyArray<{
   // omo는 `people.enabled`를 등록이 아니라 실행할 때 본다(`commands/register.ts:54-56`). 여기도 늘 등록한다.
   { name: "people", description: PEOPLE_DESCRIPTION, hint: PEOPLE_HINT, run: runPeople },
   { name: "facts", description: FACTS_DESCRIPTION, hint: "[retry [--conversation <id>]]", run: runFacts },
+  { name: "search", description: SEARCH_DESCRIPTION, hint: SEARCH_HINT, run: runSearch },
 ]
 
 /** senpi `argumentHint`를 붙인 설명이다. 힌트가 없는 명령은 설명만 있다. */

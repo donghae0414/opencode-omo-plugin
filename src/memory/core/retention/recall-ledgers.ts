@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { lstat, rm } from "../fs/resilient"
 import { DAY_MS, StoreTally, listNames, type RetentionContext, type RetentionStoreResult } from "./policy"
 
+/** Per-session recall ledgers (design 2.5): a resumed session starts with an empty surfaced set. */
 export async function pruneRecallLedgers(context: RetentionContext): Promise<RetentionStoreResult> {
   const tally = new StoreTally()
   const cutoff = context.now() - context.policy.completionsDays * DAY_MS

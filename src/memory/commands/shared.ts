@@ -49,13 +49,14 @@ export interface MemoryCommandDeps {
   readonly isProcessAlive?: (pid: number) => boolean
   /** `/doctor --fix`: 바인딩된 세션의 reflection 잠금을 검사하고 복구한다. */
   readonly reflectionLockFix?: (sessionID: string, options: { readonly dryRun: boolean }) => Promise<readonly string[]>
-  /** `/people --ask`: 근거에서 답하는 runner와 지난 대화를 읽는 provider이다(omo `deps.peopleAsk`, `deps.sessionsDir`). */
-  readonly people?: {
-    readonly ask: PeopleAskRunner
-    readonly transcripts: () => Promise<TranscriptProvider>
+  /** 지난 대화를 읽는 provider이다. `/people --ask`와 `/search`가 같이 쓴다(omo `deps.sessionsDir`). */
+  readonly transcripts?: {
+    readonly load: () => Promise<TranscriptProvider>
     /** 대화 목록을 읽지 못한 오류를 서버 로그에 남긴다. */
     readonly warn: (error: unknown) => void
   }
+  /** `/people --ask`: 근거에서 답하는 runner이다(omo `deps.peopleAsk`). */
+  readonly people?: { readonly ask: PeopleAskRunner }
 }
 
 /** 사용자 turn을 보낸 명령의 메타데이터 표시이다. Omo-Turn과 nudge의 user turn 수에 세지 않는다(senpi는 extension 입력을 세지 않음). */
@@ -68,8 +69,11 @@ export class CommandOutput {
     private readonly title: string,
   ) {}
 
-  respond(text: string, level: Notice["variant"] = "info"): Promise<void> {
-    return this.deps.notify(this.sessionID, { variant: level, title: this.title, message: redactSecretLikeMaterial(text) })
+  /** `kind`는 결과의 종류를 클라이언트에 알리는 표시이다(`Notice.kind`). 텍스트는 바꾸지 않는다. */
+  respond(text: string, level: Notice["variant"] = "info", kind?: Notice["kind"]): Promise<void> {
+    return this.deps.notify(this.sessionID, {
+      variant: level, title: this.title, message: redactSecretLikeMaterial(text), ...(kind === undefined ? {} : { kind }),
+    })
   }
 
   /** senpi가 error 수준으로 알리는 결과이다. */

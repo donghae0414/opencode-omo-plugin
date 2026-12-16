@@ -9,6 +9,7 @@ import { agreementItemsOf } from "../../src/memory/core/agreements/ledger-file"
 import { FactsQueue } from "../../src/memory/core/facts/queue"
 import { FACTS_AGENT } from "../../src/memory/extractor.ts"
 import { internalSessionMetadata } from "../../src/internal-session.ts"
+import { createLockRecord } from "../../src/memory/core/locks/lock-record"
 import { FACTS_DEADLINE_MS } from "../../src/memory/facts/facts-run-storage"
 import { registerMemory } from "../../src/memory/register.ts"
 import { resolveAutoIdentity } from "../../src/memory/core/identity/resolve.ts"
@@ -183,6 +184,13 @@ describe("facts extractor", () => {
     marked("ses_left1", expired - 1_000)
     marked("ses_left2", expired - 2_000)
     marked("ses_fresh", NOW - FACTS_DEADLINE_MS)
+    // 추출 기한을 넘긴 상주 세션도 소유자가 살아 있으면 남겨야 한다.
+    host.setSession("ses_resident", {
+      id: "ses_resident", metadata: {
+        ...internalSessionMetadata("memory-kibitzer"),
+        "opencode-omo-plugin.kibitzer-owner": JSON.stringify(await createLockRecord("memory-kibitzer")),
+      }, ...at(expired - 600_000),
+    } as unknown as SessionInfo)
     for (let i = 0; i < 55; i++) host.setSession(`s_user${i}`, { id: `s_user${i}`, ...at(NOW - i * 1_000) } as unknown as SessionInfo)
     host.setSession("s_child", { id: "s_child", parentID: "s_user0", ...at(NOW) } as unknown as SessionInfo)
     host.setSession("s1", { id: "s1", model: { providerID: "openai", id: "gpt-6-luna" }, ...at(NOW) } as unknown as SessionInfo)
@@ -227,6 +235,7 @@ describe("facts extractor", () => {
     // then: 목록을 끝(빈 페이지)까지 읽고, 기한이 지난 두 세션만 지운다. 실패는 warn으로만 남기고 다음 세션을 계속 지운다.
     // 실행 중인 추출 세션은 추출이 끝난 뒤 추출기 자신이 한 번 지운다.
     expect(pages).toBe(3)
+    expect((await host.context.session.get({ sessionID: "ses_resident" })).id).toBe("ses_resident")
     expect(host.removes).toEqual([{ sessionID: "ses_left1" }, { sessionID: "ses_left2" }, { sessionID: running }])
     expect(warnings.map((error) => (error as Error).message)).toEqual(["remove failed"])
   })

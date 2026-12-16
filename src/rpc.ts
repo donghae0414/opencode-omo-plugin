@@ -78,7 +78,7 @@ export const todoRpc = Rpc.define({
       schema: {
         type: "object",
         required: ["sessionID", "variant", "title", "message"],
-        properties: { sessionID: text, variant: { enum: ["info", "warning"] }, title: text, message: text },
+        properties: { sessionID: text, variant: { enum: ["info", "warning"] }, title: text, message: text, kind: { enum: ["search"] } },
       },
     },
   },

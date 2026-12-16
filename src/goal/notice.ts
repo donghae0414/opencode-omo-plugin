@@ -10,6 +10,11 @@ export type Notice = {
   readonly variant: "info" | "warning"
   readonly title: string
   readonly message: string
+  /**
+   * 메시지의 종류이다. 클라이언트는 이 값으로 표시 방법을 고를 수 있다. 값이 없거나 모르는 값이면 토스트로 보인다.
+   * - `search`: `/search` 결과 목록이다. TUI는 스크롤 패널로 보인다(`src/tui/search-dialog.tsx`).
+   */
+  readonly kind?: "search"
 }
 
 /** The goal as our RPC shows it to connected clients. */

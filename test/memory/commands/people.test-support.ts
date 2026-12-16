@@ -96,7 +96,7 @@ export async function peopleFixture(observationCount = 0): Promise<MemoryCommand
 
 export function fakeDeps(
   identity: MemoryCommandIdentity,
-  options: { readonly memory?: Readonly<Record<string, unknown>>; readonly people?: MemoryCommandDeps["people"] } = {},
+  options: { readonly memory?: Readonly<Record<string, unknown>>; readonly people?: MemoryCommandDeps["people"]; readonly transcripts?: MemoryCommandDeps["transcripts"] } = {},
 ) {
   const notices: Notice[] = []
   const deps: MemoryCommandDeps = {
@@ -106,6 +106,7 @@ export function fakeDeps(
     notify: async (_sessionID, notice) => void notices.push(notice),
     bustPromptCache: () => {},
     ...(options.people === undefined ? {} : { people: options.people }),
+    ...(options.transcripts === undefined ? {} : { transcripts: options.transcripts }),
   }
   return { deps, notices }
 }

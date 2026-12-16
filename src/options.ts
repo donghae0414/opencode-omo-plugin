@@ -68,6 +68,24 @@ export type MemoryRuntimeSettings = {
   readonly max_bytes: number
 }
 
+/** omo `OmoMemoryRecallSchema`(`schema/memory.ts`)와 같은 키와 같은 기본값이다. omo `OmoMemoryRecall`과 같은 모양이다. */
+export type MemoryRecallSettings = {
+  readonly enabled: boolean
+  readonly max_items: number
+  readonly category: string
+  readonly event_caps: { readonly tool_args: number; readonly result_head: number; readonly assistant: number; readonly prompt: number }
+  readonly sidecar_max_tokens: number
+  readonly max_concurrent_wakes: number
+  readonly tool_budget: number
+  readonly query_expansion: boolean
+}
+
+/** omo `resolveAgentRecallSettings`(`recall-wiring.ts`)가 돌려주는 값이다. 루트 recall에 agent 덮어쓰기를 합친 결과이다. */
+export type ResolvedMemoryRecallSettings = MemoryRecallSettings
+
+/** omo `OmoMemoryRecallLayerSchema`이다. 값이 있는 키만 있고, `event_caps`는 필드별로 합친다. */
+export type MemoryRecallLayer = Partial<Omit<MemoryRecallSettings, "event_caps">> & { readonly event_caps?: Partial<MemoryRecallSettings["event_caps"]> }
+
 /** omo `OmoMemoryAgentOverridesSchema` 중 이 플러그인이 읽는 키이다. 값이 있는 키만 기본 설정을 덮어쓴다. */
 export type MemoryAgentOverrides = {
   readonly reflection?: {
@@ -84,6 +102,9 @@ export type MemoryAgentOverrides = {
   readonly dream?: Partial<MemoryDreamSettings>
   readonly runtime?: Partial<MemoryRuntimeSettings>
   readonly people?: Partial<MemoryPeopleSettings>
+  readonly recall?: MemoryRecallLayer
+  /** 아무 코드도 읽지 않는다. omo도 `search.enabled`를 읽는 곳이 없다. */
+  readonly search?: { readonly enabled?: boolean }
 }
 
 /** omo `OmoMemoryPeopleSchema`(`schema/memory.ts:144-150`)와 같은 키와 같은 기본값이다. people 기록과 facts의 사람 라우팅이다. */
@@ -112,6 +133,14 @@ export type MemorySettings = {
   readonly dream: MemoryDreamSettings
   readonly runtime: MemoryRuntimeSettings
   readonly people: MemoryPeopleSettings
+  readonly recall: MemoryRecallSettings
+  /**
+   * omo `OmoMemoryProjectScopeSchema`이다. 묶음 6(project scope)이 들어오기 전에는 아무 코드도 읽지 않는다.
+   * 값만 읽어 둔다.
+   */
+  readonly projectScope: { readonly nudge: boolean; readonly recall: boolean }
+  /** omo `OmoMemorySearchSchema`이다. omo도 이 값을 읽는 곳이 없으므로 여기서도 아무 코드도 읽지 않는다. */
+  readonly search: { readonly enabled: boolean }
   /** identity별 덮어쓰기이다(omo `memory.agents`). */
   readonly agents: Readonly<Record<string, MemoryAgentOverrides>>
 }
@@ -145,12 +174,30 @@ const MEMORY_DEFAULTS: MemorySettings = {
     max_bytes: 2 * 1024 * 1024 * 1024,
   },
   people: { enabled: true, max_entries: 40, max_entry_chars: 200 },
+  recall: {
+    enabled: true,
+    max_items: 2,
+    category: "quick",
+    event_caps: { tool_args: 400, result_head: 600, assistant: 1500, prompt: 4000 },
+    sidecar_max_tokens: 48000,
+    max_concurrent_wakes: 2,
+    tool_budget: 8,
+    query_expansion: false,
+  },
+  projectScope: { nudge: true, recall: true },
+  search: { enabled: true },
   agents: {},
 }
 const MEMORY_KEYS = new Set([
   "enabled", "agent", "auto_identity", "projection", "compile_warn_tokens", "facts", "agreements", "nudge", "reflection", "soul", "dream",
-  "runtime", "people", "agents",
+  "runtime", "people", "recall", "project_scope", "search", "agents",
 ])
+const RECALL_KEYS = new Set([
+  "enabled", "max_items", "category", "event_caps", "sidecar_max_tokens", "max_concurrent_wakes", "tool_budget", "query_expansion",
+])
+const EVENT_CAPS_KEYS = new Set(["tool_args", "result_head", "assistant", "prompt"])
+const PROJECT_SCOPE_KEYS = new Set(["nudge", "recall"])
+const SEARCH_KEYS = new Set(["enabled"])
 const PEOPLE_KEYS = new Set(["enabled", "max_entries", "max_entry_chars"])
 const DREAM_KEYS = new Set(["enabled", "idle_minutes", "min_hours_between", "shutdown_launch", "auto_select_max", "auto_select_max_chars"])
 const RUNTIME_KEYS = new Set([
@@ -159,7 +206,7 @@ const RUNTIME_KEYS = new Set([
 const REFLECTION_KEYS = new Set(["enabled", "trigger", "merge", "category", "timeout_minutes", "max_concurrent_runs", "sandbox"])
 const TRIGGER_KEYS = new Set(["step_count", "on_compaction"])
 const SOUL_KEYS = new Set(["edit_notice"])
-const AGENT_KEYS = new Set(["reflection", "soul", "nudge", "facts", "dream", "runtime", "people"])
+const AGENT_KEYS = new Set(["reflection", "soul", "nudge", "facts", "dream", "runtime", "people", "recall", "search"])
 const isMerge = (item: unknown): item is "auto" | "integration" => item === "auto" || item === "integration"
 const isSandbox = (item: unknown): item is "auto" | "required" | "off" => item === "auto" || item === "required" || item === "off"
 const isName = (item: unknown): item is string => typeof item === "string" && item.length > 0
@@ -172,7 +219,7 @@ const isBoolean = (item: unknown): item is boolean => typeof item === "boolean"
 const isCount = (value: unknown, min: number): value is number => Number.isSafeInteger(value) && (value as number) >= min
 
 /**
- * omo.json의 `memory`와 같은 모양이다. 잘못된 값은 보고하고 그 키에는 기본값을 쓴다. 이 플러그인에 없는 기능의 키(recall, sync 등)는
+ * omo.json의 `memory`와 같은 모양이다. 잘못된 값은 보고하고 그 키에는 기본값을 쓴다. 이 플러그인에 없는 기능의 키(sync 등)는
  * 보고하고 무시한다.
  */
 function readMemory(value: unknown, report: (problem: string) => void): MemorySettings {
@@ -206,6 +253,8 @@ function readMemory(value: unknown, report: (problem: string) => void): MemorySe
   const facts = section("facts", FACTS_KEYS)
   const agreements = section("agreements", AGREEMENTS_KEYS)
   const nudge = section("nudge", NUDGE_KEYS)
+  const projectScope = section("project_scope", PROJECT_SCOPE_KEYS)
+  const search = section("search", SEARCH_KEYS)
   const model = facts.pick("model", (item): item is string => typeof item === "string" && item.length > 0, undefined, 'a non-empty "provider/model" string')
   return {
     enabled: pick("enabled", isBoolean, MEMORY_DEFAULTS.enabled, "true or false"),
@@ -235,6 +284,12 @@ function readMemory(value: unknown, report: (problem: string) => void): MemorySe
     dream: readDream("memory.dream", value.dream, MEMORY_DEFAULTS.dream, report),
     runtime: readRuntime("memory.runtime", value.runtime, MEMORY_DEFAULTS.runtime, report),
     people: readPeople("memory.people", value.people, MEMORY_DEFAULTS.people, report),
+    recall: readRecall("memory.recall", value.recall, MEMORY_DEFAULTS.recall, report),
+    projectScope: {
+      nudge: projectScope.pick("nudge", isBoolean, MEMORY_DEFAULTS.projectScope.nudge, "true or false"),
+      recall: projectScope.pick("recall", isBoolean, MEMORY_DEFAULTS.projectScope.recall, "true or false"),
+    },
+    search: { enabled: search.pick("enabled", isBoolean, MEMORY_DEFAULTS.search.enabled, "true or false") },
     agents: readAgents(value.agents, report),
   }
 
@@ -302,6 +357,29 @@ function readPeople<F extends Partial<MemoryPeopleSettings>>(name: string, value
   } as F extends MemoryPeopleSettings ? MemoryPeopleSettings : Partial<MemoryPeopleSettings>
 }
 
+/**
+ * omo `OmoMemoryRecallSchema`와 `OmoMemoryRecallLayerSchema`(`schema/memory.ts`)와 같은 범위이다. `fallback`이 `{}`이면 layer이다.
+ * `event_caps`는 필드별로 읽으므로 한 필드만 틀려도 나머지 필드는 남는다.
+ */
+function readRecall<F extends MemoryRecallLayer>(name: string, value: unknown, fallback: F, report: (problem: string) => void) {
+  const section = readSection(name, value, RECALL_KEYS, report)
+  const caps = readSection(`${name}.event_caps`, isRecord(value) ? value.event_caps : undefined, EVENT_CAPS_KEYS, report)
+  const cap = (key: keyof MemoryRecallSettings["event_caps"]) =>
+    caps.pick(key, (item): item is number => isCount(item, 0), fallback.event_caps?.[key], "an integer of 0 or more")
+  const eventCaps = { tool_args: cap("tool_args"), result_head: cap("result_head"), assistant: cap("assistant"), prompt: cap("prompt") }
+  const positive = (item: unknown): item is number => isCount(item, 1)
+  const fields = {
+    enabled: section.pick("enabled", isBoolean, fallback.enabled, "true or false"),
+    max_items: section.pick("max_items", (item): item is number => isCount(item, 1) && item <= 5, fallback.max_items, "an integer from 1 to 5"),
+    category: section.pick("category", isName, fallback.category, "a non-empty category name"),
+    sidecar_max_tokens: section.pick("sidecar_max_tokens", positive, fallback.sidecar_max_tokens, "a positive integer"),
+    max_concurrent_wakes: section.pick("max_concurrent_wakes", positive, fallback.max_concurrent_wakes, "a positive integer"),
+    tool_budget: section.pick("tool_budget", positive, fallback.tool_budget, "a positive integer"),
+    query_expansion: section.pick("query_expansion", isBoolean, fallback.query_expansion, "true or false"),
+  }
+  return { ...fields, event_caps: eventCaps } as F extends MemoryRecallSettings ? MemoryRecallSettings : MemoryRecallLayer
+}
+
 /** omo `memory.agents.<id>`이다. 값이 있는 키만 남긴다. 이 플러그인이 읽지 않는 덮어쓰기 키는 보고하고 무시한다. */
 function readAgents(value: unknown, report: (problem: string) => void): Record<string, MemoryAgentOverrides> {
   if (value === undefined) return {}
@@ -331,7 +409,12 @@ function readAgents(value: unknown, report: (problem: string) => void): Record<s
     const dream = definedFields(readDream(`${name}.dream`, entry.dream, {}, report))
     const runtime = definedFields(readRuntime(`${name}.runtime`, entry.runtime, {}, report))
     const people = definedFields(readPeople(`${name}.people`, entry.people, {}, report))
+    const recallLayer = readRecall(`${name}.recall`, entry.recall, {}, report)
+    const recall = { ...definedFields({ ...recallLayer, event_caps: undefined }), ...(Object.keys(definedFields(recallLayer.event_caps ?? {})).length === 0 ? {} : { event_caps: definedFields(recallLayer.event_caps ?? {}) }) }
+    const search = definedFields({ enabled: readSection(`${name}.search`, entry.search, SEARCH_KEYS, report).pick("enabled", isBoolean, undefined, "true or false") })
     result[id] = {
+      ...(entry.recall === undefined ? {} : { recall }),
+      ...(entry.search === undefined ? {} : { search }),
       ...(entry.people === undefined ? {} : { people }),
       ...(entry.dream === undefined ? {} : { dream }),
       ...(entry.runtime === undefined ? {} : { runtime }),

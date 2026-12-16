@@ -31,7 +31,7 @@ describe("/people --ask", () => {
     // given
     const identity = await peopleFixture()
     const { asked, ask } = recorder("never reached")
-    const harness = fakeDeps(identity, { people: { ask, transcripts: async () => NO_TRANSCRIPTS, warn: () => {} } })
+    const harness = fakeDeps(identity, { people: { ask }, transcripts: { load: async () => NO_TRANSCRIPTS, warn: () => {} } })
 
     // when
     const result = await invoke(harness, 'nia-blank --ask "does nia ship on fridays?"')
@@ -46,7 +46,7 @@ describe("/people --ask", () => {
     // given
     const identity = await peopleFixture(3)
     const { asked, ask } = recorder("Jane reviews small diffs.")
-    const harness = fakeDeps(identity, { people: { ask, transcripts: async () => NO_TRANSCRIPTS, warn: () => {} } })
+    const harness = fakeDeps(identity, { people: { ask }, transcripts: { load: async () => NO_TRANSCRIPTS, warn: () => {} } })
 
     // when
     const result = await invoke(harness, 'jane-doe --ask "how does jane review?"')
@@ -76,7 +76,7 @@ describe("/people --ask", () => {
         messages: [{ id: "msg_u1", conversationId: "ses_past", date: "2026-03-02T10:00:00.000Z", messageType: "user", content: "Nia Blank   ships\non Fridays." }],
       }],
     }
-    const harness = fakeDeps(identity, { people: { ask, transcripts: async () => transcripts, warn: () => {} } })
+    const harness = fakeDeps(identity, { people: { ask }, transcripts: { load: async () => transcripts, warn: () => {} } })
 
     // when
     await invoke(harness, 'nia-blank --ask "does nia ship on fridays?"')
@@ -91,7 +91,7 @@ describe("/people --ask", () => {
     const { asked, ask } = recorder("Jane reviews small diffs.")
     const warnings: unknown[] = []
     const failure = new Error("session.list failed")
-    const harness = fakeDeps(identity, { people: { ask, transcripts: async () => { throw failure }, warn: (error) => void warnings.push(error) } })
+    const harness = fakeDeps(identity, { people: { ask }, transcripts: { load: async () => { throw failure }, warn: (error) => void warnings.push(error) } })
 
     // when
     const result = await invoke(harness, 'jane-doe --ask "how does jane review?"')
@@ -108,7 +108,7 @@ describe("/people --ask", () => {
     // given
     const identity = await peopleFixture(25)
     const { asked, ask } = recorder("ok")
-    const harness = fakeDeps(identity, { people: { ask, transcripts: async () => NO_TRANSCRIPTS, warn: () => {} } })
+    const harness = fakeDeps(identity, { people: { ask }, transcripts: { load: async () => NO_TRANSCRIPTS, warn: () => {} } })
 
     // when
     await invoke(harness, 'jane-doe --all --ask "anything?"')

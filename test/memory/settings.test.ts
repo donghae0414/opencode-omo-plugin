@@ -41,6 +41,18 @@ describe("memory settings", () => {
         max_bytes: 2147483648,
       },
       people: { enabled: true, max_entries: 40, max_entry_chars: 200 },
+      recall: {
+        enabled: true,
+        max_items: 2,
+        category: "quick",
+        event_caps: { tool_args: 400, result_head: 600, assistant: 1500, prompt: 4000 },
+        sidecar_max_tokens: 48000,
+        max_concurrent_wakes: 2,
+        tool_budget: 8,
+        query_expansion: false,
+      },
+      projectScope: { nudge: true, recall: true },
+      search: { enabled: true },
       agents: {},
     })
     expect(problems).toEqual([])
@@ -77,6 +89,18 @@ describe("memory settings", () => {
         max_bytes: 0,
       },
       people: { enabled: false, max_entries: 12, max_entry_chars: 80 },
+      recall: {
+        enabled: false,
+        max_items: 4,
+        category: "deep",
+        event_caps: { tool_args: 0, result_head: 1, assistant: 2, prompt: 3 },
+        sidecar_max_tokens: 24000,
+        max_concurrent_wakes: 1,
+        tool_budget: 4,
+        query_expansion: true,
+      },
+      project_scope: { nudge: false, recall: false },
+      search: { enabled: false },
       agents: { "backend-lead": { reflection: { trigger: { step_count: 3 }, sandbox: "off" }, soul: { edit_notice: true }, people: { max_entries: 5 } } },
     })
 
@@ -110,6 +134,18 @@ describe("memory settings", () => {
         max_bytes: 0,
       },
       people: { enabled: false, max_entries: 12, max_entry_chars: 80 },
+      recall: {
+        enabled: false,
+        max_items: 4,
+        category: "deep",
+        event_caps: { tool_args: 0, result_head: 1, assistant: 2, prompt: 3 },
+        sidecar_max_tokens: 24000,
+        max_concurrent_wakes: 1,
+        tool_budget: 4,
+        query_expansion: true,
+      },
+      projectScope: { nudge: false, recall: false },
+      search: { enabled: false },
       agents: { "backend-lead": { people: { max_entries: 5 }, reflection: { trigger: { step_count: 3 }, sandbox: "off" }, soul: { edit_notice: true } } },
     })
     expect(problems).toEqual([])
@@ -255,12 +291,101 @@ describe("memory settings", () => {
 
   it("reports keys of memory features this plugin does not have", () => {
     // given / when
-    const { problems } = read({ recall: { enabled: true }, projection: { max_lines: 3 } })
+    const { problems } = read({ sync: { enabled: true }, projection: { max_lines: 3 } })
 
     // then
     expect(problems).toEqual([
-      'option "memory.recall" is not supported and is ignored',
+      'option "memory.sync" is not supported and is ignored',
       'option "memory.projection.max_lines" is not supported and is ignored',
     ])
+  })
+
+  it("fills nested recall defaults for an empty recall block", () => {
+    // given / when: omo memory.test.ts "an empty recall block"
+    const { memory, problems } = read({ recall: {} })
+
+    // then
+    expect(memory.recall.enabled).toBe(true)
+    expect(memory.recall.max_items).toBe(2)
+    expect(memory.recall.category).toBe("quick")
+    expect(memory.recall.event_caps).toEqual({ tool_args: 400, result_head: 600, assistant: 1500, prompt: 4000 })
+    expect(problems).toEqual([])
+  })
+
+  it("keeps omo's recall ranges and strict keys", () => {
+    // given / when: max_items 1..5 int, mode and removed knobs are unknown keys, event_caps nonnegative ints, others positive ints
+    const { memory, problems } = read({
+      recall: {
+        enabled: "yes",
+        max_items: 6,
+        category: "",
+        mode: "lexical",
+        budget_tokens: 600,
+        event_caps: { tool_args: -1, prompt: 2.5, extra: 1 },
+        sidecar_max_tokens: 0,
+        max_concurrent_wakes: 0,
+        tool_budget: 0,
+        query_expansion: "on",
+      },
+    })
+
+    // then
+    expect(memory.recall).toEqual(read(undefined).memory.recall)
+    expect(problems).toEqual([
+      'option "memory.recall.mode" is not supported and is ignored',
+      'option "memory.recall.budget_tokens" is not supported and is ignored',
+      'option "memory.recall.event_caps.extra" is not supported and is ignored',
+      'option "memory.recall.event_caps.tool_args" must be an integer of 0 or more',
+      'option "memory.recall.event_caps.prompt" must be an integer of 0 or more',
+      'option "memory.recall.enabled" must be true or false',
+      'option "memory.recall.max_items" must be an integer from 1 to 5',
+      'option "memory.recall.category" must be a non-empty category name',
+      'option "memory.recall.sidecar_max_tokens" must be a positive integer',
+      'option "memory.recall.max_concurrent_wakes" must be a positive integer',
+      'option "memory.recall.tool_budget" must be a positive integer',
+      'option "memory.recall.query_expansion" must be true or false',
+    ])
+    expect(read({ recall: { max_items: 0 } }).problems).toEqual(['option "memory.recall.max_items" must be an integer from 1 to 5'])
+    expect(read({ recall: { max_items: 2.5 } }).memory.recall.max_items).toBe(2)
+  })
+
+  it("reads a per-agent recall override as a deep partial", () => {
+    // given / when: omo OmoMemoryRecallLayerSchema; event_caps keeps only the fields set
+    const { memory, problems } = read({
+      recall: { enabled: false },
+      agents: {
+        "backend-lead": { recall: { max_items: 1 } },
+        research: { recall: { query_expansion: false, event_caps: { tool_args: 200 }, tool_budget: 4 }, search: { enabled: false } },
+        bad: { recall: { query_expansion: "on", max_items: 9, event_caps: { prompt: -1 }, mode: "x" } },
+      },
+    })
+
+    // then
+    expect(memory.recall.enabled).toBe(false)
+    expect(memory.agents["backend-lead"]).toEqual({ recall: { max_items: 1 } })
+    expect(memory.agents.research).toEqual({ recall: { query_expansion: false, event_caps: { tool_args: 200 }, tool_budget: 4 }, search: { enabled: false } })
+    expect(memory.agents.bad).toEqual({ recall: {} })
+    expect(problems).toEqual([
+      'option "memory.agents.bad.recall.mode" is not supported and is ignored',
+      'option "memory.agents.bad.recall.event_caps.prompt" must be an integer of 0 or more',
+      'option "memory.agents.bad.recall.max_items" must be an integer from 1 to 5',
+      'option "memory.agents.bad.recall.query_expansion" must be true or false',
+    ])
+  })
+
+  it("reads project_scope and search with omo's defaults and strict keys", () => {
+    // given / when: omo OmoMemoryProjectScopeSchema, OmoMemorySearchSchema
+    const { memory, problems } = read({ project_scope: { nudge: "no", other: 1 }, search: { enabled: 1, extra: 1 } })
+
+    // then
+    expect(memory.projectScope).toEqual({ nudge: true, recall: true })
+    expect(memory.search).toEqual({ enabled: true })
+    expect(problems).toEqual([
+      'option "memory.project_scope.other" is not supported and is ignored',
+      'option "memory.search.extra" is not supported and is ignored',
+      'option "memory.project_scope.nudge" must be true or false',
+      'option "memory.search.enabled" must be true or false',
+    ])
+    expect(read({ project_scope: { recall: false } }).memory.projectScope).toEqual({ nudge: true, recall: false })
   })
 })

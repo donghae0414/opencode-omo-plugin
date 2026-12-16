@@ -187,7 +187,7 @@ describe("opencode session provider", () => {
     expect(provider.listConversations().length).toBe(40)
   })
 
-  test("#given archived and internal sessions #when a search runs #then they are hidden unless asked for", async () => {
+  test("#given archived and internal sessions #when a search runs #then archived is hidden unless asked for and internal never appears", async () => {
     // given
     const host = createFakeServerContext()
     host.setSession("ses_live", session("ses_live", 3))
@@ -196,13 +196,17 @@ describe("opencode session provider", () => {
     for (const id of ["ses_live", "ses_archived", "ses_internal"])
       host.setMessages(id, [{ id: `msg_${id}`, type: "user", text: "Priya Raman", time: { created: 1 } }] as never)
 
+    const reads: string[] = []
+    const reader = { list: host.context.session.list, context: (input: { sessionID: string }) => { reads.push(input.sessionID); return host.context.session.context(input as never) } }
+
     // when
-    const provider = await OpencodeSessionProvider.load(host.context.session)
+    const provider = await OpencodeSessionProvider.load(reader as never)
 
     // then
+    expect(reads.sort()).toEqual(["ses_archived", "ses_live"])
     expect(searchTranscripts(provider, '"Priya Raman"').map((result) => result.conversationId)).toEqual(["ses_live"])
     expect(searchTranscripts(provider, '"Priya Raman"', { includeHidden: true }).map((result) => result.conversationId).sort())
-      .toEqual(["ses_archived", "ses_internal", "ses_live"])
+      .toEqual(["ses_archived", "ses_live"])
   })
 
   test("#given plugin-injected and compaction messages #when it loads #then only conversation messages remain", async () => {

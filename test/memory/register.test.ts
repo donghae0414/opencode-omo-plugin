@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createFakeServerContext, type SessionMessages } from "../helpers/fake-context.ts"
@@ -65,7 +65,7 @@ async function fixture(options: Record<string, unknown> = {}, host = createFakeS
     if (!agreements) throw new Error("/agreements not registered")
     return agreements.execute({ sessionID, prompt: { text } } as never)
   }
-  return { host, run, system, identity, turns, logs, warnings, notices, command }
+  return { host, run, system, identity, turns, logs, warnings, notices, command, stop: registered.stop }
 }
 
 const flagged = { id: "0123456789", scope: "global", by: "agent", text: "Never push to main.", n: 3, since: "2026-12-01", last: "2026-12-14", status: "needs-human" } as const
@@ -551,4 +551,27 @@ describe("memory wiring", () => {
       message: '"Never push to main." was broken 3 times.\n/agreements ack 0123456789 resets it; /agreements drop 0123456789 removes it.\n0123456789 · learned by the agent',
     }])
   })
+})
+
+// omo는 memory 설정과 상관없이 `/search`에 세션 폴더를 넘긴다(omo wiring-static.ts:270,335, commands/search.ts:63-80).
+it("with memory disabled /search still reads the opencode sessions", async () => {
+  const host = createFakeServerContext({ directory: work })
+  host.setSession("ses_old", { id: "ses_old", title: "old", time: { created: 1, updated: 1 } } as never)
+  host.setMessages("ses_old", [{ id: "msg_old", type: "user", text: "how do I run the linter before committing", time: { created: 1 } }] as never)
+  const { notices } = await fixture({ enabled: false }, host)
+  const search = host.commands().find((candidate) => candidate.name === "search")
+  if (!search) throw new Error("/search not registered")
+  await search.execute({ sessionID: "ses_now", prompt: { text: "linter" } } as never)
+  expect(notices.at(-1)?.message).toContain("session ses_old")
+  expect(notices.at(-1)?.message).toContain("entry msg_old")
+})
+
+// omo wiring.ts:69-90처럼 컴파일한 memory 블록을 repo의 .git 안에 저장한다. 다시 시작한 프로세스가 같은 revision을 다시 컴파일하지 않는다.
+it("the projection stores the compiled memory block for the next process", async () => {
+  const { run, system, identity, stop } = await fixture()
+  await run("s1", { command: "create", reason: "seed", file_path: "system/notes.md", description: "Notes", file_text: "remember this", source: "agent" })
+  expect((await system("s1")).join("\n")).toContain("remember this")
+  await stop()
+  const { paths } = await identity("s1")
+  expect(readdirSync(join(paths.repo, ".git")).filter((name) => name.startsWith("omo-memory-block-")).length).toBeGreaterThan(0)
 })

@@ -19,9 +19,10 @@ export class EventReceipt {
       try {
         for await (const event of client.event.subscribe({
           types: [
-            "plugin.updated", "session.inbox.enqueued", "session.inbox.delivered", "session.step.started", "session.step.ended",
+            "plugin.updated", "session.created", "session.deleted", "session.inbox.enqueued", "session.inbox.delivered", "session.step.started", "session.step.ended",
             "session.execution.started", "session.execution.succeeded", "session.execution.failed",
             "session.execution.interrupted", "session.revert.staged", "session.revert.committed",
+            "session.compaction.ended",
             "rpc.opencode-omo-plugin.changed", "rpc.opencode-omo-plugin.notice", "rpc.opencode.goal.changed",
           ],
           signal: subscription,
