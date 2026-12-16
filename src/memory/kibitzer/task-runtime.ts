@@ -276,6 +276,8 @@ export async function registerKibitzerRuntime(ctx: Host, directory: string, warn
         else record("input", { source: "steer", text })
       }
       steers = []
+      // 기준 메시지가 요청 문맥에서 사라진(자식 세션 압축) steer는 senpi에서도 그 기록과 함께 압축된다. 다시 넣지 않는다.
+      kept = kept.filter((placed) => placed.anchor === undefined || anchors.has(placed.anchor))
       const placedAt = new Map<SessionContext["messages"][number], string[]>()
       for (const placed of [...kept, ...provisional]) {
         const message = placed.anchor === undefined ? event.messages.at(-1) : anchors.get(placed.anchor)

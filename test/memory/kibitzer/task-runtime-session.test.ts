@@ -81,6 +81,37 @@ test("a consumed steer stays in the same child's later requests, once, after the
   } finally { f.close() }
 })
 
+// senpi에서 steer는 자식 세션 기록의 메시지이므로 그 자리와 함께 압축된다(agent-session.ts:5121-5132). 기준이 문맥에서 사라진 steer는 버린다.
+test("a consumed steer whose anchor left the request context is dropped and never comes back", async () => {
+  const f = await fixture()
+  try {
+    const { handle } = await f.runtime.createSession(f.spec)
+    const id = handle.sessionId
+    f.host.setWait(async () => {
+      await f.host.fire("context", f.request(id, [user("u1", "SEED")]) as never)
+      await handle.steer("STEER")
+      await f.host.fire("context", f.request(id, [user("u1", "SEED"), ...toolTurn("a1")]) as never)
+      await f.callRead(id, "call-1")
+      await f.finish(id)
+    })
+    expect(await handle.waitForIdle()).toMatchObject({ status: "completed" })
+    const seen: Message[][] = []
+    for (const messages of [[user("u2", "FOLLOW")], [user("u1", "SEED"), ...toolTurn("a1"), user("u2", "FOLLOW")]]) {
+      await handle.followUp("FOLLOW")
+      f.host.setWait(async () => {
+        const request = f.request(id, messages)
+        await f.host.fire("context", request as never)
+        seen.push(request.messages)
+        await f.finish(id)
+      })
+      expect(await handle.waitForIdle()).toMatchObject({ status: "completed" })
+    }
+    expect(texts(seen[0]!)).toEqual(["FOLLOW"])
+    expect(texts(seen[1]!)).toEqual(["SEED", "tool-call", "tool-result", "FOLLOW"])
+    expect(f.warnings).toEqual([])
+  } finally { f.close() }
+})
+
 // senpi는 메시지마다 끝날 때 기록한다. steer 줄은 그 steer가 따라온 assistant 차례와 도구 결과 뒤에 온다. 글은 자르지 않는다.
 test("child.jsonl keeps the conversation order and writes long text whole", async () => {
   const f = await fixture()
