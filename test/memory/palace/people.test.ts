@@ -1,12 +1,16 @@
 // omo 원본 omo-senpi `components/memory/palace/people.test.ts`(oh-my-openagent 2253abb938)의 `collectPeople` 테스트를 이식했다.
 // 카드 내용은 omo `palace.test-support.ts`와 같다.
-// 바꾼 점: `generatePalaceHtml` 테스트 3개는 palace 나머지와 함께 bundle 6에서 이식한다(오너 결정 B4-Q1). fixture는 seed 파일로 한 번에 커밋한다.
+// omo 원본 `components/memory/palace/people.test.ts:113-150`(oh-my-openagent 12aa4f6e90)의 HTML 검사도 포함한다.
+// 바꾼 점: 그래프 검사의 fixture는 seed 파일로 한 번에 커밋한다. HTML 검사는 palace 공통 fixture를 쓴다.
 import { describe, expect, onTestFinished, test } from "bun:test"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { GitMemoryRepo } from "../../../src/memory/core/git/repo"
 import { collectPeople } from "../../../src/memory/palace/people"
+import { readFile } from "node:fs/promises"
+import { generatePalaceHtml } from "../../../src/memory/palace/generator"
+import { createPalaceFixture, inlineJson, seedPalacePeople } from "./palace.test-support"
 
 const LIMITS = { maxEntries: 40, maxEntryChars: 200 } as const
 
@@ -142,5 +146,45 @@ describe("palace people graph", () => {
     const people = await collectPeople(repo, head, { enabled: true, limits: { maxEntries: 40, maxEntryChars: 10 } })
 
     expect(people?.diagnostics.some((entry) => entry.path === "people/jane-doe/card.md")).toBe(true)
+  }, 30_000)
+})
+
+describe("palace people HTML", () => {
+  test("#given people.enabled true #when the palace is generated #then the inline payload carries the derived graph", async () => {
+    const fixture = await createPalaceFixture()
+    await seedPalacePeople(fixture)
+
+    const result = await generatePalaceHtml(fixture.context, { people: { enabled: true, limits: LIMITS } })
+    const html = await readFile(result.path, "utf8")
+    const data = inlineJson(html)
+
+    const people = data.people
+    expect(people).not.toBeUndefined()
+    expect(JSON.stringify(people)).toContain("jane-doe")
+    expect(html).toContain('data-tab="people"')
+  }, 30_000)
+
+  test("#given people.enabled false #when the palace is generated #then the panel and its tab are absent", async () => {
+    const fixture = await createPalaceFixture()
+    await seedPalacePeople(fixture)
+
+    const result = await generatePalaceHtml(fixture.context, { people: { enabled: false, limits: LIMITS } })
+    const html = await readFile(result.path, "utf8")
+    const data = inlineJson(html)
+
+    expect(data.people).toBeUndefined()
+    expect(html).not.toContain('data-tab="people"')
+    expect(html).not.toContain('id="panel-people"')
+  }, 30_000)
+
+  test("#given a people card carrying a script-breakout payload #when the palace is generated #then the raw payload never reaches the document", async () => {
+    const fixture = await createPalaceFixture()
+    await seedPalacePeople(fixture, { injection: true })
+
+    const result = await generatePalaceHtml(fixture.context, { people: { enabled: true, limits: LIMITS } })
+    const html = await readFile(result.path, "utf8")
+
+    expect(html).not.toContain("</script><img")
+    expect(JSON.stringify(inlineJson(html))).toContain("onerror=alert(1)")
   }, 30_000)
 })

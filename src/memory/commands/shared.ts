@@ -20,6 +20,7 @@ import type { ManualReflectionReceipt, ManualReflectionRequest } from "../reflec
 import type { MemorySessions } from "../sessions.ts"
 import type { TranscriptProvider } from "../core/search/engine"
 import type { PeopleAskRunner } from "./people-ask"
+import type { PalaceExec } from "../palace/report"
 
 
 export interface MemoryCommandIdentity {
@@ -57,6 +58,14 @@ export interface MemoryCommandDeps {
   }
   /** `/people --ask`: 근거에서 답하는 runner이다(omo `deps.peopleAsk`). */
   readonly people?: { readonly ask: PeopleAskRunner }
+  /** `/palace`가 생성한 뷰어 경로를 서버 로그에 남긴다. */
+  readonly log?: (message: string) => void
+  /** `/palace`가 서버에서 브라우저를 여는 데 쓰는 환경과 실행기이다. */
+  readonly palace?: {
+    readonly env?: Readonly<NodeJS.ProcessEnv>
+    readonly platform?: NodeJS.Platform
+    readonly exec?: PalaceExec
+  }
 }
 
 /** 사용자 turn을 보낸 명령의 메타데이터 표시이다. Omo-Turn과 nudge의 user turn 수에 세지 않는다(senpi는 extension 입력을 세지 않음). */

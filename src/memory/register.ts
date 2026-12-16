@@ -38,6 +38,7 @@ import { createMemoryReadVersionCapture } from "./read-versions.ts"
 import type { Notice } from "../goal/notice.ts"
 import { registerAgreementsCommand } from "./agreements-command.ts"
 import { registerMemoryCommands } from "./commands/register.ts"
+import { execPalaceOpener } from "./palace/report"
 import { registerPeopleAsk } from "./commands/people-ask.ts"
 import { OpencodeSessionProvider } from "./core/search/opencode-session-provider.ts"
 import { MEMORY_COMMAND_SOURCE, type MemoryCommandDeps } from "./commands/shared.ts"
@@ -100,6 +101,9 @@ export async function registerMemory(
     settings,
     directory,
     notify: options.notify,
+    // `/palace`는 경로를 서버 로그에 남기고 서버에서 뷰어를 연다(오너 결정 Q5).
+    log: options.log,
+    palace: { exec: execPalaceOpener },
     session: ctx.session,
     now,
     transcripts: { load: () => OpencodeSessionProvider.load(ctx.session), warn: (error) => void options.warn(error) },
