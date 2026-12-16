@@ -308,6 +308,40 @@ test("a compaction seen first by the next primary request drops the hints accept
   } finally { await f.close() }
 })
 
+// 끝 사건 경로가 먼저 압축을 보고 아직 힌트를 지우기 전이면(여기서는 삭제를 붙잡음) 다음 주 요청은 그 삭제를 기다린다.
+// omo는 `session_compact` 처리기에서 바로 지운다(omo 원본 trigger-wiring.ts:143-149, kibitzer/delivery.ts:168-182).
+test("the next primary request waits for a compaction-end path that has not yet dropped the hints accepted before it", async () => {
+  const f = await fixture()
+  try {
+    await f.host.fire("compaction", { sessionID } as never)
+    await f.kibitzer.delivery.accept(sessionID, f.context, [note])
+    f.host.setMessages(sessionID, [
+      { type: "compaction", id: "cmp_1", status: "completed", metadata: { keepID: prompt.messageID } },
+      { type: "user", text: prompt.prompt.text, id: prompt.messageID },
+    ] as never)
+    const entered = Promise.withResolvers<void>()
+    const hold = Promise.withResolvers<void>()
+    const drop = f.kibitzer.onCompactionAccepted.bind(f.kibitzer)
+    f.kibitzer.onCompactionAccepted = async (...args) => { entered.resolve(); await hold.promise; await drop(...args) }
+    f.host.emit({ type: "session.compaction.ended", data: { sessionID } } as never)
+    await entered.promise
+    const get = f.host.context.session.get
+    const bound = Promise.withResolvers<void>()
+    f.host.context.session.get = async (input) => { if (input.sessionID === sessionID) bound.resolve(); return get(input) }
+    const next = f.request()
+    const request = f.host.fire("context", next as never)
+    // 요청이 세션을 확인한(`session.get`) 뒤의 압축 확인과 대기 힌트 꺼내기는 메모리 호출뿐이다. 한 이벤트 루프 차례 뒤에는
+    // 삭제를 기다리지 않는 요청이면 이미 꺼내기를 delivery 큐에 넣었다. 그때 삭제를 풀어 준다.
+    await bound.promise
+    await new Promise((resolve) => setImmediate(resolve))
+    hold.resolve()
+    await request
+    expect(f.warnings).toEqual([])
+    expect(JSON.stringify(next.messages)).not.toContain(note.hint)
+    expect(await f.pending.take(sessionID)).toEqual([])
+  } finally { await f.close() }
+})
+
 // omo는 recall 설정이 아니라 가지의 압축 이력으로 수를 센다(omo prompt.ts:211-218,280-311).
 test("with recall off the compacted-message count is still recorded and rendered", async () => {
   const f = await fixture({ recall: false })

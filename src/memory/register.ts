@@ -181,11 +181,20 @@ export async function registerMemory(
     const session = await bound(id)
     return session !== undefined && resolveAgentRecallSettings(settings, session.identity).enabled
   }
-  // 압축은 `session.compaction.ended` 구독과 다음 주 요청 중 먼저 오는 쪽이 처리한다. 그래서 압축 전 힌트는 그 요청이 꺼내기 전에 지워진다.
-  const observeCompaction = async (id: string) => {
-    const seen = await compacted.observe(id)
-    if (seen.fresh && await allow(id)) await kibitzer.onCompactionAccepted(id, resolveContext(id))
-    return seen.count
+  // 압축은 `session.compaction.ended` 구독과 다음 주 요청 중 먼저 오는 쪽이 처리한다. omo는 `session_compact` 처리기에서 힌트를
+  // 바로 지운다(omo 원본 `trigger-wiring.ts:143-149`, `kibitzer/delivery.ts:168-182`). 여기서는 압축 확인부터 힌트 삭제까지를
+  // 세션마다 한 줄로 돌린다. 주 요청은 이 줄을 기다린 뒤에 대기 힌트를 꺼낸다. 그래서 끝 사건 경로가 먼저 압축을 보고 아직
+  // 지우는 중이어도 압축 전 힌트는 그 요청보다 먼저 지워진다.
+  const compactions = new Map<string, Promise<unknown>>()
+  const observeCompaction = (id: string): Promise<number | undefined> => {
+    const run = (compactions.get(id) ?? Promise.resolve()).then(async () => {
+      const seen = await compacted.observe(id)
+      if (seen.fresh && await allow(id)) await kibitzer.onCompactionAccepted(id, resolveContext(id))
+      return seen.count
+    })
+    const tail = run.catch(() => undefined).finally(() => { if (compactions.get(id) === tail) compactions.delete(id) })
+    compactions.set(id, tail)
+    return run
   }
   const appendEntry = (id: string, type: string, data?: unknown) => {
     const render = type === NUDGED_ENTRY_TYPE ? renderKibitzerNudgedEntry
