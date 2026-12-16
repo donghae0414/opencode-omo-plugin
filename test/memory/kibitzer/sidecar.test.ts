@@ -580,6 +580,42 @@ describe("KibitzerSidecar wake governance", () => {
     expect(harness.sidecar.events.size()).toBe(1)
   })
 
+  // opencode 자식 생성은 세션을 저장한다(task-runtime.ts `createSession`). 생성 중의 종료는 슬롯을 바로 돌려주고 늦게 온 자식을 차례 없이 지운다.
+  test("#given a child start in flight #when the session shuts down #then the lease is back at once and the late child is disposed without a turn", async () => {
+    const gate = Promise.withResolvers<void>()
+    const entered = Promise.withResolvers<void>()
+    const started: FakeChild[] = []
+    const harness = sidecarHarness({
+      startChild: async (input) => {
+        const child = fakeChild(input)
+        started.push(child)
+        entered.resolve()
+        await gate.promise
+        return child.handle
+      },
+    })
+    harness.prompt(1, "how do we handle kubernetes rollouts")
+    const seeding = harness.offer([candidate(K8S)])
+    await withinMs(entered.promise, "startChild to be entered")
+    expect(harness.slot.held()).toBe(1)
+
+    const shutdown = harness.sidecar.shutdown()
+    const outcome = await harness.nextWake()
+
+    expect(outcome).toMatchObject({ status: "cancelled", cause: "shutdown", diagnostic: false })
+    expect(harness.slot.held()).toBe(0)
+    expect(harness.timers.pending()).toEqual([])
+
+    gate.resolve()
+    expect(await withinMs(seeding, "the cancelled seed")).toEqual({ action: "buffered", reason: "disposed" })
+    await withinMs(shutdown, "the shutdown")
+    expect(started[0]?.disposed).toBe(true)
+    expect(started[0]?.aborts).toBe(0)
+    expect(harness.sidecar.state()).toBe("disposed")
+    expect(harness.outcomes.map((entry) => entry.status)).toEqual(["cancelled"])
+    expect(await harness.offer([candidate(K8S)])).toEqual({ action: "buffered", reason: "disposed" })
+  })
+
   test("#given a child start that never resolves #when the wake deadline fires #then the wake ends as deadline, the lease is handed back, and the late handle is aborted and disposed without a turn", async () => {
     const gate = Promise.withResolvers<void>()
     const entered = Promise.withResolvers<void>()

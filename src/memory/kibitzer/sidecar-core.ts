@@ -99,6 +99,8 @@ export interface SidecarCore {
   closing: boolean
 
   admission: AbortController | undefined
+  /** 슬롯을 받고 자식을 만드는 중인 wake이다. 종료는 직렬 큐를 기다리지 않고 이 wake의 슬롯을 바로 돌려준다. */
+  starting: Turn | undefined
   pendingReseed: Omit<KibitzerReseedInput, "maxItems" | "toolBudget"> | undefined
   taskSummary: string | undefined
 
@@ -147,6 +149,7 @@ export function createSidecarCore(options: KibitzerSidecarOptions): SidecarCore 
     backoffTimer: undefined,
     closing: false,
     admission: undefined,
+    starting: undefined,
     pendingReseed: undefined,
     taskSummary: undefined,
     carry: [],

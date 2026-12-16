@@ -79,6 +79,15 @@ export function createKibitzerSidecar(options: KibitzerSidecarOptions): Kibitzer
 
     core.closing = true
     core.admission?.abort()
+    // 슬롯을 받고 자식을 만드는 중이면 그 생성은 직렬 큐를 잡고 있다. 슬롯을 지금 돌려주고 wake를 취소로 끝낸다.
+    // 생성이 늦게 끝나면 seed가 그 자식을 프롬프트 없이 지운다.
+    const starting = core.starting
+    if (starting !== undefined && starting.abort === undefined) {
+      starting.abort = "shutdown"
+      turns.clearDeadline(starting)
+      await admission.releaseLease(starting)
+      turns.report(starting, { status: "cancelled", cause: "shutdown" }, [], undefined)
+    }
     await core.serialized(async () => {
       if (core.state === "disposed") return
       recovery.clearBackoff()

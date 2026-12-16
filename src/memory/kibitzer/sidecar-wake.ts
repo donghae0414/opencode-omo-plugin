@@ -105,6 +105,7 @@ export function createWakeTransitions(
       void abandonPendingStart(turn)
     })
     let handle: ChildHandle
+    core.starting = turn
     try {
       handle = await core.options.startChild({
         sessionId: core.sessionId,
@@ -114,6 +115,7 @@ export function createWakeTransitions(
         maxItems,
       })
     } catch (error) {
+      if (turn.abort === "shutdown") return { action: "buffered", reason: "disposed" }
       if (turn.abort === "deadline") return abandoned(payload)
 
       turns.clearDeadline(turn)
@@ -122,6 +124,13 @@ export function createWakeTransitions(
       turns.report(turn, startFailureEnd(error, kibitzerConfigurationFailure(error)), [], undefined)
       recovery.enterBackoff()
       return { action: "buffered", reason: "backoff" }
+    } finally {
+      core.starting = undefined
+    }
+    // 종료 뒤에 만들어진 자식은 첫 요청 없이 지운다. 슬롯은 종료가 이미 돌려주었다.
+    if (turn.abort === "shutdown") {
+      disposeHandle(handle, generation)
+      return { action: "buffered", reason: "disposed" }
     }
     if (turn.abort === "deadline") {
 
