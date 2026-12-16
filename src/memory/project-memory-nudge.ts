@@ -13,6 +13,10 @@
 //   스크립트가 실패한 `execute`도 완료된 결과(`error: true`)이므로 거기에 붙는다. 도구 오류로 끝나거나 중단된 `execute`(중단되면
 //   `execute.after`가 오지 않는다, QA E64 실측)의 몫은 다른 결과에 붙이지 않고, 그 세션에 다른 메시지의 결과가 오면 버린다.
 //   nudge를 예약하지 않았으므로 그 프로젝트의 다음 손댐이 nudge를 낸다. 바깥 read/edit/write 결과는 자기가 손댄 프로젝트의 nudge만 받는다.
+//   `metadata.toolCalls`에서 찾지 못하는 안쪽 손댐도 같다: 그 결과에는 nudge가 없고 그 프로젝트의 다음 손댐이 nudge를 받는다. 배경으로
+//   옮겨진 `execute`(`background: true`나 timeout 초과)의 결과는 `toolCalls: []`와 `metadata.jobID`이다(opencode
+//   `core/src/codemode/job.ts`). 한 스크립트의 행이 입력 예산을 넘으면 그 뒤 행의 긴 경로는 미리보기로 잘려서(`capInput`) 원래 경로와
+//   맞지 않는다.
 // - nudge는 결과 `content`의 별도 text 블록이다. opencode에는 모델 전용(`audience: "model"`) 블록이 없어서 TUI에도 보인다(오너 결정 Q3).
 // - senpi `session_compact`(accepted) 대신 opencode `session.compaction.ended`(`compacted`), `session_shutdown` 대신 세션 삭제와
 //   서버 중지(`forget`)이다.
