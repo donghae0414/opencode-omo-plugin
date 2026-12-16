@@ -112,7 +112,7 @@ export default Plugin.define({
     })
     await ctx.tool.hook("execute.after", (event) => {
       recordTool(event.sessionID, {
-        hook: "after", tool: event.tool, id: event.id, codemode: event.codemode, info: event.info !== undefined, status: event.status,
+        hook: "after", tool: event.tool, id: event.id, codemode: event.codemode, info: event.info !== undefined, status: event.status, input: event.input,
         ...(event.status === "completed"
           ? {
               content: typeof event.result.content === "string" ? event.result.content.slice(-2000) : event.result.content?.map((part) => (part.type === "text" ? { type: "text", text: part.text.slice(-2000) } : { type: part.type })),
