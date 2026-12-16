@@ -131,6 +131,21 @@ function read(screen: Screen): View {
   return { bytes: screen.bytes, screen: rows, panel: { head, left, right, body } }
 }
 
+/**
+ * `line`이 본문의 연속 행에 처음부터 끝까지 순서대로 있는 행 수이다. 없으면 0이다. 줄바꿈이 바꾼 공백은 비교하지 않는다.
+ * 한 행이 줄의 일부인지만 보면 잘린 접두사나 빠진 중간 조각도 통과한다.
+ */
+function drawnRows(panel: Panel, line: string): number {
+  const want = line.replace(/\s+/g, "")
+  for (let start = 0; start < panel.body.length; start++) {
+    let got = ""
+    let y = start
+    while (y < panel.body.length && got.length < want.length) got += panel.body[y++]!.replace(/\s+/g, "")
+    if (got === want) return y - start
+  }
+  return 0
+}
+
 /** 본문에서 처음 보이는 결과의 번호이다. */
 function firstResult(panel: Panel): number | undefined {
   const row = panel.body.find(line => /^\d+\. session /.test(line))
@@ -184,8 +199,10 @@ function watcher(screen: Screen, lines: readonly string[]) {
 function recorder(env: Env, screen: Screen, prefix: string) {
   const failures: string[] = []
   const states: Record<string, { readonly rows: number; readonly first: string; readonly last: string } | null> = {}
+  /** 확인한 스니펫마다 그 스니펫이 차지한 본문 행 수이다. */
+  const wrapped: Record<string, number> = {}
   return {
-    prefix, failures, states,
+    prefix, failures, states, wrapped,
     fail: (reason: string) => void failures.push(`${prefix}: ${reason}`),
     async shoot(state: string, view: View) {
       const name = `${prefix}-${state}`
@@ -220,6 +237,12 @@ async function full(env: Env, host: QaHost, size: Size) {
   }
   const body = open.panel.body
   if (firstResult(open.panel) !== 1) record.fail("the open panel does not show result 1")
+  // 첫 결과의 스니펫은 패널 폭보다 길다. 접힌 행들에 빠진 글자 없이 순서대로 있어야 한다.
+  const snippet = lines[3]!
+  const wrapped = drawnRows(open.panel, snippet)
+  record.wrapped[snippet] = wrapped
+  if (wrapped === 0) record.fail(`the first snippet is not drawn whole and in order: ${JSON.stringify(snippet)}`)
+  else if (size.name === "narrow" && wrapped < 2) record.fail("the first snippet did not wrap on the narrow screen, so the check proves nothing")
   await record.shoot("open", open)
 
   /** 키를 보내고 본문이 `done`이 될 때까지 기다린다. 그렇게 되지 않으면 실패를 기록한다. */
@@ -340,6 +363,7 @@ async function run(): Promise<number> {
       pass: failures.length === 0, failures, plugin: host.pluginSources[env.work], sizes: SIZES,
       queries: { full: QUERY, few: FEW, none: NO_MATCH },
       states: Object.fromEntries(records.flatMap(record => Object.entries(record.states).map(([state, shown]) => [`${record.prefix}-${state}`, shown]))),
+      wrapped: Object.fromEntries(records.map(record => [record.prefix, record.wrapped])),
     }, null, 2)}\n`)
     for (const record of records) {
       for (const [state, shown] of Object.entries(record.states)) {

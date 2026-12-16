@@ -34,8 +34,8 @@ const HINTS = [
 ] as const
 
 /**
- * `/search` 결과 텍스트를 그대로 보이는 본문과 그 스크롤 키이다. 일치 부분은 `**` 표시를 남기고 굵은 글자와 배경색을 더한다.
- * 밝은 테마에서는 배경색의 차이가 작다(1.2:1). 그래서 굵은 글자도 쓴다. 닫는 키(Esc)는 host의 것이다.
+ * `/search` 결과 텍스트를 그대로 보이는 본문과 그 스크롤 키이다. 일치 표시 `**`는 omo 텍스트 그대로 보이고 따로 칠하지 않는다
+ * (`search.ts` 참고). 닫는 키(Esc)는 host의 것이다.
  */
 export function SearchDialog(props: { readonly context: SearchDialogContext; readonly title: string; readonly message: string }) {
   const theme = props.context.theme.surface("dialog")
@@ -86,11 +86,7 @@ export function SearchDialog(props: { readonly context: SearchDialogContext; rea
                   </text>
                 </Show>
                 <text flexGrow={1} wrapMode="word" fg={theme.text.base}>
-                  <For each={row.spans}>
-                    {(span) =>
-                      span.match ? <b style={{ bg: theme.find.background.match }}>{span.text}</b> : span.text
-                    }
-                  </For>
+                  {row.text}
                 </text>
               </box>
             )}
