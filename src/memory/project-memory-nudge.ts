@@ -8,11 +8,11 @@
 //   못한다. 그래서 nudge는 바깥 결과에만 붙인다. 안쪽 호출에서 생긴 nudge는 그 호출을 담은 바깥 `execute` 결과에 붙인다(오너 결정
 //   Q2, d50). `full_codemode`에서는 read/edit/write가 execute 안쪽에서만 불리기 때문이다. opencode 훅 입력에는 안쪽 호출의
 //   부모 호출 id가 없다(안쪽 호출은 자기 id와 바깥 `execute`의 `messageID`를 가진다, opencode `core/src/tool.ts`의 `hookEvent`).
-//   그래서 안쪽 손댄을 메시지와 경로로 모으고, 바깥 `execute`의 완료된 결과가 가진 안쪽 호출 목록(`metadata.toolCalls`, opencode
-//   `core/src/codemode/tool.ts`)에 그 경로가 있을 때만 그 결과에 붙인다. 같은 메시지의 병렬 `execute`는 각자 자기 안쪽 손댄만 받는다.
-//   스크립트가 실패한 `execute`도 완료된 결과(`error: true`)이므로 거기에 붙는다. 도구 오류로 끝난 `execute`의 몸은 다른 결과에
-//   붙이지 않고, 그 세션에 다른 메시지의 결과가 오면 버린다. nudge를 예약하지 않았으므로 그 프로젝트의 다음 손댄이 nudge를 낸다.
-//   바깥 read/edit/write 결과는 자기가 손댄 프로젝트의 nudge만 받는다.
+//   그래서 안쪽 손댐을 메시지와 경로로 모으고, 바깥 `execute`의 완료된 결과가 가진 안쪽 호출 목록(`metadata.toolCalls`, opencode
+//   `core/src/codemode/tool.ts`)에 그 경로가 있을 때만 그 결과에 붙인다. 같은 메시지의 병렬 `execute`는 각자 자기 안쪽 손댐만 받는다.
+//   스크립트가 실패한 `execute`도 완료된 결과(`error: true`)이므로 거기에 붙는다. 도구 오류로 끝나거나 중단된 `execute`(중단되면
+//   `execute.after`가 오지 않는다, QA E64 실측)의 몫은 다른 결과에 붙이지 않고, 그 세션에 다른 메시지의 결과가 오면 버린다.
+//   nudge를 예약하지 않았으므로 그 프로젝트의 다음 손댐이 nudge를 낸다. 바깥 read/edit/write 결과는 자기가 손댄 프로젝트의 nudge만 받는다.
 // - nudge는 결과 `content`의 별도 text 블록이다. opencode에는 모델 전용(`audience: "model"`) 블록이 없어서 TUI에도 보인다(오너 결정 Q3).
 // - senpi `session_compact`(accepted) 대신 opencode `session.compaction.ended`(`compacted`), `session_shutdown` 대신 세션 삭제와
 //   서버 중지(`forget`)이다.
@@ -190,7 +190,7 @@ export function createProjectMemoryScope(options: ProjectMemoryNudgeOptions): Pr
   // Every await below is asynchronous filesystem or git work: the tool-result path never blocks.
   async function after(event: ProjectMemoryToolEvent): Promise<void> {
     const current = sessions.get(event.sessionID)
-    // 다른 메시지의 몸은 그 메시지의 execute가 도구 오류로 끝나서 남은 것이다. 관계없는 결과에 붙이지 않고 버린다.
+    // 다른 메시지의 몫은 그 메시지의 execute가 도구 오류로 끝나서 남은 것이다. 관계없는 결과에 붙이지 않고 버린다.
     if (current !== undefined) for (const messageID of current.deferred.keys()) if (messageID !== event.messageID) current.deferred.delete(messageID)
     if (event.status !== "completed") return
     if (!event.codemode && event.tool.trim().toLowerCase() === "execute") return await attachDeferred(event)

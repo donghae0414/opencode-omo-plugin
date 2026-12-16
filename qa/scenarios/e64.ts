@@ -89,12 +89,13 @@ export async function e64(host: QaHost) {
   const bins = join(warehouse, "bins.txt")
   await host.prompt(parallel, `In ONE response, call the execute tool TWICE as two parallel tool calls in the same message. The first program calls the read tool with path "${stock}" and returns that read call's result unchanged. The second program calls the read tool with path "${bins}" and returns that read call's result unchanged. Do not call any other tool and do not retry. Then reply DONE.`)
 
-  // then: 두 execute는 같은 메시지이고, 각 결과는 자기 안쪽 read의 프로젝트 nudge만 가진다
+  // then: 각 execute 결과는 자기 안쪽 read의 프로젝트 nudge만 가진다. 두 호출을 한 메시지에 넣을지는 모델이 정하므로,
+  // 같은 메시지였는지는 관측(`parallelSameMessage`)으로 남긴다.
   const parallelEvents = outerExecutes(await host.toolEvents(parallel, "parallelEvents"))
   const stockExecute = parallelEvents.find((event) => innerPaths(event).includes(stock))
   const binsExecute = parallelEvents.find((event) => innerPaths(event).includes(bins))
-  check(stockExecute !== undefined && binsExecute !== undefined && stockExecute !== binsExecute && stockExecute.messageID === binsExecute.messageID,
-    "the two execute calls did not run in one message with one inner read each")
+  check(stockExecute !== undefined && binsExecute !== undefined && stockExecute !== binsExecute, "the two execute calls did not each run one inner read")
+  host.observations["parallelSameMessage"] = stockExecute.messageID === binsExecute.messageID
   check(projectNudge(stockExecute, child) && !projectNudge(stockExecute, warehouse), "the stock execute did not carry only its own project's nudge")
   check(projectNudge(binsExecute, warehouse) && !projectNudge(binsExecute, child), "the bins execute did not carry only its own project's nudge")
 
@@ -110,13 +111,14 @@ export async function e64(host: QaHost) {
 
   // when: 안쪽 read 뒤에 기다리는 execute를 중단한다
   const interrupted = await host.createSession()
-  await host.client.session.prompt({ sessionID: interrupted.sessionID, text: `Call the execute tool exactly once with a program that first calls the read tool with path "${stock}", then waits 300 seconds with await new Promise((resolve) => setTimeout(resolve, 300000)), then returns "late". Do not call any other tool and do not retry.` }, host.options)
+  await host.client.session.prompt({ sessionID: interrupted.sessionID, text: `Call the execute tool exactly once with a program that first calls the read tool with path "${stock}", then calls the shell tool with command "sleep 300", then returns "late". Do not call any other tool and do not retry.` }, host.options)
   const innerRead = await until(async () =>
     (await host.toolEvents(interrupted, "interruptInner")).find((event) => event.hook === "after" && event.codemode && event.tool === "read"), 180_000, host.options.signal)
   check(innerRead !== undefined, "the waiting program's inner read did not complete")
   await host.client.session.interrupt({ sessionID: interrupted.sessionID }, host.options)
   await host.idle(interrupted)
   const stopped = outerExecutes(await host.toolEvents(interrupted, "interruptEvents"))
+  host.observations["interruptedStatus"] = stopped.map((event) => event.status ?? "none")
   check(stopped.every((event) => !projectNudge(event, child)), "the interrupted execute carried a nudge")
 
   // when / then: 다음 메시지의 관계없는 execute는 nudge를 받지 않는다

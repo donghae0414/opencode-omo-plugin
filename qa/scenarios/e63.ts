@@ -111,7 +111,8 @@ export async function e63(host: QaHost) {
   const referenceDir = join(project.paths.repo, "reference")
   const evaluationsBeforeListing = evaluations.length
   await host.prompt(session, once(`Call the read tool exactly once with path "${referenceDir}".`))
-  const listingText = await toolText(host, session, "listingTranscript")
+  // 세션의 앞 read(노트 읽기)에도 deploy.md가 있으므로 이 단계의 read 호출 하나만 본다.
+  const listingText = JSON.stringify(tools(await host.transcript(session, "listingTranscript"), "read").at(-1))
   check(listingText.includes(`cross-identity memory access denied: read to ${referenceDir} belongs to another memory identity`) &&
     !listingText.includes("Read directory") && !listingText.includes("deploy.md"), "a directory read inside the granted repo was not denied")
   check(!(await host.permissions(session, "listingEvaluations")).slice(evaluationsBeforeListing).some((entry) => entry.effect === "allow"),
