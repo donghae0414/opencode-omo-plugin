@@ -59,7 +59,7 @@ function hookOptions(
 
 describe("Kibitzer tool_result delivery never holds the PostToolUse hook (#13074)", () => {
   test("#given a recall delivery that never settles #when a native read's tool_result dispatches #then the hook returns and the delivery was started", async () => {
-
+    // given
     const pi = new FakeExtensionAPI()
     let started = 0
     registerKibitzerHooks(
@@ -70,17 +70,19 @@ describe("Kibitzer tool_result delivery never holds the PostToolUse hook (#13074
       }, []),
     )
 
+    // when
     const outcome = await Promise.race([
       pi.dispatch("tool_result", readResult, host).then(() => "returned"),
       new Promise<string>((resolve) => setImmediate(() => setImmediate(() => resolve("blocked")))),
     ])
 
+    // then
     expect(outcome).toBe("returned")
     expect(started).toBe(1)
   })
 
   test("#given a recall delivery that rejects after the hook returned #when it fails #then the failure is logged, not thrown", async () => {
-
+    // given
     const pi = new FakeExtensionAPI()
     const warnings: string[] = []
     let fail: (error: Error) => void = () => {}
@@ -92,11 +94,13 @@ describe("Kibitzer tool_result delivery never holds the PostToolUse hook (#13074
       hookOptions(() => failed, warnings),
     )
 
+    // when
     const results = await pi.dispatch("tool_result", readResult, host)
     fail(new Error("steer refused"))
     await failed.catch(() => {})
     await Promise.resolve()
 
+    // then
     expect(results).toEqual([undefined])
     expect(warnings).toEqual(["omo-senpi kibitzer tool_result delivery failed"])
   })

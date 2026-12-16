@@ -150,12 +150,13 @@ describe("registerKibitzerHooks", () => {
   })
 
   test("#given a preview followed by a real prompt #when before_agent_start dispatches #then preview marks nothing and the real prompt still reaches delivery and the sidecar", async () => {
-
+    // given
     const pi = new FakeExtensionAPI()
     const r = recorder()
     registerKibitzerHooks(pi, options(r))
     const host = context("session-1")
 
+    // when
     const preview = await pi.dispatch(
       "before_agent_start",
       { type: "before_agent_start", prompt: "recall this", preview: true },
@@ -165,6 +166,7 @@ describe("registerKibitzerHooks", () => {
     expect(r.log).toEqual([])
     const real = await pi.dispatch("before_agent_start", beforeAgentStart("recall this"), host.ctx)
 
+    // then
     expect(pi.handlers.find((registration) => registration.event === "before_agent_start")?.options).toEqual({
       previewSafe: true,
     })

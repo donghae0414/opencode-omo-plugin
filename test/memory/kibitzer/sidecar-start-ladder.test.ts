@@ -90,11 +90,12 @@ const wake = (generation: number) => ({
 
 describe("Kibitzer start ladder (#10536)", () => {
   test("#given the head candidate is refused after start #when a wake starts #then the next category candidate answers and later wakes begin there", async () => {
-
+    // given
     const sessions = sessionsOpeningSubstituteFor(new Set(["mock-1"]))
     const warnings: string[] = []
     const start = starterFor(sessions.createSession, warnings)
 
+    // when
     const first = await start(wake(1))
     await first.dispose()
     expect(sessions.requested).toEqual(["mock-1", "mock-2"])
@@ -102,18 +103,21 @@ describe("Kibitzer start ladder (#10536)", () => {
     const second = await start(wake(2))
     await second.dispose()
 
+    // then
     expect(sessions.requested).toEqual(["mock-1", "mock-2", "mock-2"])
     expect(warnings).toHaveLength(1)
   })
 
   test("#given every category candidate is refused #when a wake starts #then it fails typed with the substitution reason, and the next wake tries the chain again", async () => {
-
+    // given
     const sessions = sessionsOpeningSubstituteFor(new Set(["mock-1", "mock-2"]))
     const start = starterFor(sessions.createSession, [])
 
+    // when
     const failure = await start(wake(1)).catch((error: unknown) => error)
     const retry = await start(wake(2)).catch((error: unknown) => error)
 
+    // then
     expect(failure).toBeInstanceOf(KibitzerSidecarStartError)
     expect(failure).toMatchObject({ code: "session_create_failed" })
     expect((failure as Error).message).toContain("refusing the substitution")
@@ -122,7 +126,7 @@ describe("Kibitzer start ladder (#10536)", () => {
   })
 
   test("#given a start failure that is not a pin refusal #when a wake starts #then the ladder stops at once", async () => {
-
+    // given
     const requested: string[] = []
     const createSession: CreateChildSession = async (options) => {
       requested.push(options.model?.id ?? "")
@@ -130,8 +134,10 @@ describe("Kibitzer start ladder (#10536)", () => {
     }
     const start = starterFor(createSession, [])
 
+    // when
     const failure = await start(wake(1)).catch((error: unknown) => error)
 
+    // then
     expect(failure).toMatchObject({ code: "session_create_failed" })
     expect(requested).toEqual(["mock-1"])
   })

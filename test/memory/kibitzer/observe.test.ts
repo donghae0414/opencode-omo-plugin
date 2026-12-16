@@ -26,7 +26,7 @@ import {
   type KibitzerWakeRecord,
 } from "../../../src/memory/kibitzer/observe"
 import type { KibitzerWakeOutcome } from "../../../src/memory/kibitzer/sidecar-outcome"
-import { withinMs } from "./timing.test-support"
+import { candidate, sidecarHarness, SESSION_ID as CHILD_SESSION_ID, withinMs } from "./sidecar.test-support"
 
 /** omo `sidecar.test-support.ts`의 `SESSION_ID`이다. */
 const SESSION_ID = "parent-session-1"
@@ -180,8 +180,6 @@ describe("kibitzer sidecar directory identity", () => {
 })
 
 describe("kibitzer wake records", () => {
-  // 바꾼 점: omo의 첫 경우("a resident child that nudges and reports provider usage ...")는 실제 sidecar(`sidecarHarness`)로 wake 하나를
-  // 끝낸다. sidecar와 그 test-support는 sidecar 노드가 옮긴다. 그 경우는 핸드오프(kib-units.md)에 원문 위치와 함께 넘긴다.
   test("#given failure reasons carrying credentials, a stack frame and a local path #when the wakes are recorded #then the file holds one line per wake with every secret and frame redacted and every field bounded", async () => {
     const f = await fixture()
     const leaky = [
@@ -238,7 +236,6 @@ describe("kibitzer wake records", () => {
   })
 })
 
-import { candidate, sidecarHarness, SESSION_ID as CHILD_SESSION_ID } from "./sidecar.test-support"
 import type { RunnerOutcome } from "../../../src/memory/kibitzer/child-port"
 const completed: RunnerOutcome = { status: "completed", finalResponse: "", model: "omo-mock/mock-1" }
 test("#given a resident child that nudges and reports provider usage #when its wake settles #then exactly one bounded ndjson record lands beside the child transcript, carrying cursors, model, status, tool calls, duration and usage", async () => {

@@ -74,7 +74,7 @@ const TOOL_RESULT = {
 
 describe("kibitzer accept-time delivery", () => {
   test("#given a tool in flight #when nudges are accepted #then one steer batches every nudge", async () => {
-
+    // given
     const f = await fixture()
     const sends = new FakeExtensionAPI()
     const nudges = [NUDGE, { path: "notes/checklist.md", hint: "Check the rollout." }]
@@ -88,9 +88,9 @@ describe("kibitzer accept-time delivery", () => {
     const ctx = eventContext([], SESSION_ID)
     await pi.dispatch("before_agent_start", beforeAgentStart("rollout"), ctx)
     await pi.dispatch("tool_call", TOOL_CALL, ctx)
-
+    // when
     await delivery.accept(SESSION_ID, f.context, nudges)
-
+    // then
     expect(sends.messages).toHaveLength(1)
     expect(sends.messages[0]).toMatchObject({
       message: { customType: "omo-kibitzer:recall", display: false },
@@ -102,7 +102,7 @@ describe("kibitzer accept-time delivery", () => {
   test.each(["no tool call", "a finished tool call", "an ended tool turn"] as const)(
     "#given a running session with %s #when a late verdict is accepted #then it is held for the next prompt instead of steering an extra turn",
     async (state) => {
-
+      // given
       const f = await fixture()
       let sends = 0
       const delivery = createKibitzerDelivery({
@@ -130,9 +130,9 @@ describe("kibitzer accept-time delivery", () => {
         default:
           state satisfies never
       }
-
+      // when
       await delivery.accept(SESSION_ID, f.context, [NUDGE])
-
+      // then
       expect(sends).toBe(0)
       expect(delivery.drainForPrompt(SESSION_ID, f.context)).toEqual([NUDGE])
       await expect(f.pending.take(SESSION_ID)).resolves.toEqual([NUDGE])
@@ -140,7 +140,7 @@ describe("kibitzer accept-time delivery", () => {
   )
 
   test("#given a running session with a tool in flight and a rejecting sender #when nudges are accepted #then it warns and preserves every fallback", async () => {
-
+    // given
     const f = await fixture()
     const warnings: unknown[] = []
     const coordinator = new IdleInjectionCoordinator(() => {})
@@ -166,9 +166,9 @@ describe("kibitzer accept-time delivery", () => {
     const ctx = eventContext([], SESSION_ID)
     await pi.dispatch("before_agent_start", beforeAgentStart("rollout"), ctx)
     await pi.dispatch("tool_call", TOOL_CALL, ctx)
-
+    // when
     await delivery.accept(SESSION_ID, f.context, [NUDGE])
-
+    // then
     expect(sends).toBe(1)
     expect(warnings).toHaveLength(1)
     expect(coordinator.pendingCount()).toBe(1)
@@ -177,7 +177,7 @@ describe("kibitzer accept-time delivery", () => {
   })
 
   test("#given a session without a prompt event #when nudges are accepted #then they stay queued without steering", async () => {
-
+    // given
     const f = await fixture()
     let sends = 0
     const delivery = createKibitzerDelivery({
@@ -189,16 +189,16 @@ describe("kibitzer accept-time delivery", () => {
       appendEntry: () => {},
     })
     sessionHooks(delivery, f.context)
-
+    // when
     await delivery.accept(SESSION_ID, f.context, [NUDGE])
-
+    // then
     expect(sends).toBe(0)
     expect(delivery.drainForPrompt(SESSION_ID, f.context)).toEqual([NUDGE])
     await expect(f.pending.take(SESSION_ID)).resolves.toEqual([NUDGE])
   })
 
   test("#given a steer in flight #when another verdict is accepted #then the steering latch prevents a second send", async () => {
-
+    // given
     const f = await fixture()
     const sent = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
@@ -220,9 +220,9 @@ describe("kibitzer accept-time delivery", () => {
     const first = delivery.accept(SESSION_ID, f.context, [NUDGE])
     try {
       await Promise.race([sent.promise, first])
-
+      // when
       await delivery.accept(SESSION_ID, f.context, [{ path: "notes/second.md", hint: "Check health." }])
-
+      // then
       expect(sends).toBe(1)
     } finally {
       release.resolve()
@@ -233,7 +233,7 @@ describe("kibitzer accept-time delivery", () => {
   test.each(["settled", "compacted", "shutdown"] as const)(
     "#given a %s session with a tool in flight #when a late verdict is accepted #then it stays queued",
     async (state) => {
-
+      // given
       const f = await fixture()
       let sends = 0
       const delivery = createKibitzerDelivery({
@@ -261,9 +261,9 @@ describe("kibitzer accept-time delivery", () => {
         default:
           state satisfies never
       }
-
+      // when
       await delivery.accept(SESSION_ID, f.context, [NUDGE])
-
+      // then
       expect(sends).toBe(0)
       expect(delivery.drainForPrompt(SESSION_ID, f.context)).toEqual([NUDGE])
     },

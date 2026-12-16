@@ -6,7 +6,7 @@ import path from "node:path"
 import { createLockRecord, type LockRecord } from "../../../src/memory/core/locks/lock-record"
 import { recallWakeLockPath, recallWakeTicketDirectory } from "../../../src/memory/core/locks/recall-wake-domain"
 
-import { withinMs } from "./timing.test-support"
+import { withinMs } from "./sidecar.test-support"
 import {
   KIBITZER_WAKE_SLOT_POLL_MS,
   KIBITZER_WAKE_SLOT_WAIT_MS,

@@ -1,5 +1,12 @@
-// senpi omo-senpi components/memory/kibitzer/sidecar-turn.ts(3be31222a0)를 이식했다.
-// 바꾼 점: 도구 종료 이벤트에서 nudge 개수 제한과 도구 호출 한도를 구분한다.
+// omo 원본 omo-senpi `components/memory/kibitzer/sidecar-turn.ts`(oh-my-openagent 3be31222a0)를 이식했다.
+// 바꾼 점: `tool_execution_end`에 `terminate`가 있으면 턴을 `max_items`로 중단한다. 이 중단은 도구 예산과 따로이다.
+// 바꾼 점: `observe`는 `unknown` 이벤트를 받고, 레코드가 아닌 이벤트는 무시한다.
+//
+// wake 하나를 추적 턴으로 다룬다. 그 레코드, sidecar의 계측 도구로 읽는 자식 자신의 이벤트 스트림(예산에
+// 대한 도구 호출, 대화 기록에 닿은 steer, 컨텍스트 추정을 위한 프로바이더 사용량), 마감 타이머, sidecar
+// 자신의 중단, 결과 보고를 포함한다. 턴의 시작과 정리는 `sidecar-wake`의 일이다. 이 모듈은 `state`를
+// 바꾸지 않는다.
+
 import type { RecallCandidate } from "../core/recall/select"
 import type { RecallNudge } from "../core/recall/gate"
 import type { ChildHandle } from "./child-port"
@@ -17,23 +24,28 @@ import { createWakeToolBudget } from "./tools"
 import { validateNudges } from "../core/recall/gate"
 
 export interface TurnLifecycle {
-
+  /** 새 accepted/budget 슬롯을 가진 다음 wake 번호이다. 아직 활성 턴이 아니다. */
   newTurn(generation: number, maxItems: number, candidateCount: number): Turn
-
+  /** 후보를 주어진 wake에서 이 sidecar 수명에 제시한 것으로 표시한다. */
   offerPaths(candidates: readonly RecallCandidate[], wake: number): void
-
+  /** 자식의 구독이다: 예산, 소비, 사용량. */
   observe(event: unknown): void
-
+  /** 가장 새 assistant 메시지의 `usage.input + usage.cacheRead`이다. 없으면 char/4로 추정한다. */
   contextEstimate(current: Child): number
-
+  /**
+   * wake 마감 시간을 `min(now + wakeDeadlineMs, turn.totalDeadlineAt)`에 무장한다. 이것은 모든 steer가
+   * 다시 무장하는 조용한 기간이고, admission에서 정한 wake 자신의 상한으로 제한된다. `onExpire`는
+   * 마감 시간이 지났을 때 하는 일을 바꾼다. `seed`와 `followUp`은 자신이 제한하는 자식 I/O
+   * 주위에 이것을 무장한다. 그 시점에는 중단할 실행 중인 턴이 아직 없다.
+   */
   armDeadline(turn: Turn, onExpire?: () => void): void
   clearDeadline(turn: Turn): void
-
+  /** sidecar 자신의 중단이다. 원인을 먼저 기록한다. 그래서 정리는 엔진의 `cancelled`가 아니라 원인을 읽는다. */
   abortTurn(turn: Turn, cause: KibitzerWakeAbort): Promise<void>
   abortHandle(handle: ChildHandle, cause: string): Promise<void>
-
+  /** 클로저의 호출 시점 검사 위에 더한 이중 방어이다: 수명 동안 허용된 집합에서 원장을 뺀다. */
   validated(turn: Turn, current: Child): RecallNudge[]
-
+  /** 정리된 wake의 닫힌 `KibitzerWakeOutcome`이다. `onWake`에 넘긴다. */
   report(
     turn: Turn,
     end: KibitzerWakeEnd,
@@ -78,13 +90,14 @@ export function createTurnLifecycle(core: SidecarCore): TurnLifecycle {
     }
   }
 
+  // ---- 자식의 이벤트 스트림: 예산, 소비, 사용량 ------------------------------------
   function observe(event: unknown): void {
     const turn = core.activeTurn
     if (turn === undefined || !isRecord(event)) return
     switch (event.type) {
       case "tool_execution_start":
         turn.toolStarts += 1
-
+        // 병렬 묶음은 여덟 번째 호출이 끝나기 전에 예산을 넘는 호출을 시작할 수 있다.
         if (turn.toolStarts > core.toolBudget) void abortTurn(turn, "tool_budget")
         return
       case "tool_execution_end":
@@ -132,6 +145,7 @@ export function createTurnLifecycle(core: SidecarCore): TurnLifecycle {
     return current.usageTokens ?? Math.ceil(current.charsSent / 4)
   }
 
+  // ---- 타이머와 sidecar 자신의 중단 --------------------------------------------------------
   function armDeadline(turn: Turn, onExpire?: () => void): void {
     clearDeadline(turn)
     const quietMs = Math.min(core.wakeDeadlineMs, Math.max(0, turn.totalDeadlineAt - core.now()))
@@ -167,6 +181,7 @@ export function createTurnLifecycle(core: SidecarCore): TurnLifecycle {
     }
   }
 
+  // ---- 결과 ---------------------------------------------------------------------------------
   function validated(turn: Turn, current: Child): RecallNudge[] {
     const allowed = new Set<string>([...core.offered, ...current.tools.searchedPaths])
     return validateNudges(turn.accepted, { candidates: allowed, surfaced: core.surfaced, maxItems: turn.maxItems })
