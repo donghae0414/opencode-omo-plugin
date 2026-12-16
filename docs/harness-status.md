@@ -201,7 +201,7 @@ omo 원본(senpi `c9c559e711`의 `builtin/compaction/`와 `packages/coding-agent
 
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
-| 훅 | `compaction`: senpi 프롬프트로 요약 작성 | `builtin/compaction/index.ts`, `builtin/compaction/prompts.ts`, `builtin/compaction/speculative-summary.ts` | 완료 | #30 | `src/compaction/summary.ts`, `src/compaction/prompts.ts` | `session.generate`로 만들어 `result`로 준다. 요청 모양은 `generate` 훅이 senpi처럼 맞춘다. 턴 중간에서 자르면 senpi 코어처럼 앞 기록과 턴 앞부분을 따로 요약해 합친다 |
+| 훅 | `compaction`: senpi 프롬프트로 요약 작성 | `builtin/compaction/index.ts`, `builtin/compaction/prompts.ts`, `builtin/compaction/speculative-summary.ts` | 완료 | #30 | `src/compaction/summary.ts`, `src/compaction/prompts.ts` | `session.generate`로 만들어 `result`로 준다. 요청 모양은 `generate` 훅이 senpi처럼 맞춘다. 턴 중간에서 자르면 senpi 코어처럼 앞 기록과 턴 앞부분을 따로 요약해 합친다. `<summary>` 블록이 없는 응답은 senpi처럼 그대로 요약으로 저장한다 |
 | 훅 | task-intent 추출과 상속 | `builtin/compaction/task-intent.ts` | 완료 | #30 | `src/compaction/task-intent.ts` | `result.metadata.taskIntent`에 두고 다음 압축의 갱신 프롬프트에 넣는다 |
 | 훅 | 요약 모델(compaction 에이전트 모델, 못 쓰면 세션 모델) | `builtin/compaction/speculative.ts` | 완료 | #30 | `src/compaction/summary.ts` | `experimental.model.resolve`. 대체할 때 경고 한 번 |
 | 훅 | 남길 꼬리(`keepID`) | `core/compaction/compaction.ts`(`findCutPoint`), `builtin/compaction/policy.ts` | 완료 | #30 | `src/compaction/cut-point.ts`, `src/compaction/policy.ts` | 20,000 토큰, 큰 창은 5%(최대 60,000). 마지막 턴 나누기는 자동 압축만 |

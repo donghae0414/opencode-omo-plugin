@@ -44,6 +44,10 @@ export const toolProbeRpc = Rpc.define({
       input: { type: "object", properties: { fail: { type: "boolean" } } },
       output: { type: "object", required: ["attempts"], properties: { attempts: { type: "number" } } },
     },
+    generateReplies: {
+      input: { type: "object" },
+      output: { type: "object", required: ["replies"], properties: { replies: { type: "array", items: { type: "string" } } } },
+    },
   },
   events: {},
 } as const)
@@ -103,6 +107,11 @@ export default Plugin.define({
       event.response = new Response(JSON.stringify({ error: { message: "Invalid request: tools.0.function.parameters must be an object", type: "invalid_request_error" } }), {
         status: 400, headers: { "content-type": "application/json" },
       })
+    })
+    // `generate` 요청(플러그인의 압축 요약)마다 공급자 응답 본문의 원문을 남긴다. 복제본을 읽으므로 opencode가 받는 응답은 바뀌지 않는다.
+    const generateReplies: Array<Promise<string>> = []
+    await ctx.session.hook("http.response", (event) => {
+      if (event.kind === "generate") generateReplies.push(event.response.clone().text())
     })
     await ctx.session.hook("title", (event) => capture("title", event))
     await ctx.session.hook("generate", (event) => capture("generate", event, event.tools))
@@ -168,6 +177,9 @@ export default Plugin.define({
         const { fail } = input as { readonly fail?: boolean }
         if (fail !== undefined) failGenerate = fail
         return { attempts: generateAttempts }
+      },
+      async generateReplies() {
+        return { replies: await Promise.all(generateReplies) }
       },
       async permissions(input) {
         const { sessionID } = input as { readonly sessionID: string }

@@ -21,8 +21,8 @@ import { SUMMARIZATION_INPUT_BUDGET_RATIO, boundSummarizationInput, pruneToolRes
 import { allowSummarizationRetry, isRetryableErrorMessage, retryTransientCall } from "./retry.ts"
 import { extractTaskIntent, inheritedTaskIntent } from "./task-intent.ts"
 
-/** `<summary>` 블록이 없는 응답을 받으면 같은 요청을 모두 이 횟수까지 보낸다. */
-const MALFORMED_SUMMARY_ATTEMPTS = 2
+/** 빈 요약을 받으면 같은 요청을 모두 이 횟수까지 보낸다. */
+const EMPTY_SUMMARY_ATTEMPTS = 2
 
 export interface SummaryRequest {
   readonly instructions?: string
@@ -101,17 +101,18 @@ export function createSummarizer(deps: SummaryDeps) {
       })
       const bounded = boundSummarizationInput(pruneToolResults(part, info.contextWindow, SUMMARIZATION_INPUT_BUDGET_RATIO), info.contextWindow, estimateTextTokens(prompt.user))
       // 모든 변형은 `<summary>` 블록을 요구한다. 모델이 요약 대신 대화를 이어 답하면(QA E68 실측: "I'll remember ...") 그 블록이 없다.
-      // senpi는 그 응답을 그대로 요약으로 쓴다. 여기서는 한 번 더 요청하고, 그래도 없으면 실패로 세어 opencode가 요약한다.
-      for (let attempt = 0; attempt < MALFORMED_SUMMARY_ATTEMPTS; attempt++) {
+      // senpi처럼 그 응답(task-intent 블록을 뺀 나머지)을 그대로 요약으로 쓴다(task-intent.ts:26-32, speculative.ts:471-475).
+      // 빈 요약만 같은 요청을 한 번 더 보내고, 그래도 비면 실패로 세어 opencode가 요약한다.
+      for (let attempt = 0; attempt < EMPTY_SUMMARY_ATTEMPTS; attempt++) {
         const text = await summarize(event.sessionID, {
           messages: bounded, prompt: prompt.user, keepTools: event.model.providerID === "anthropic", model: event.model,
         })
         if (text === undefined) return undefined
         const extracted = extractTaskIntent(text)
-        if (text.includes("<summary>") && extracted.summaryText) return extracted
+        if (extracted.summaryText) return extracted
       }
       deps.recordFailure(event.sessionID)
-      deps.warn(new Error("compaction summary had no <summary> block; opencode writes the summary instead"))
+      deps.warn(new Error("compaction summary was empty; opencode writes the summary instead"))
       return undefined
     }
     // senpi 코어처럼 나뉜 턴에서 앞 기록이 없으면 이전 요약(없으면 "No prior history.")을 그대로 쓴다.

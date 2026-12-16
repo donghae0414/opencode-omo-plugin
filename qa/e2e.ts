@@ -77,6 +77,7 @@ import { E70_CONFIG, e70 } from "./scenarios/e70.ts"
 import { E71_CONFIG, e71 } from "./scenarios/e71.ts"
 import { E72_CONFIG, E73_CONFIG, e72, e73 } from "./scenarios/e72.ts"
 import { E74_CONFIG, E75_CONFIG, E76_CONFIG, e74, e75, e76 } from "./scenarios/e74.ts"
+import { E77_CONFIG, e77 } from "./scenarios/e77.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
@@ -84,7 +85,7 @@ const scenarios = {
   E30: e30, E31: e31, E32: e32, E33: e33, E34: e34, E35: e35, E36: e36, E37: e37, E38: e38, E39: e39,
   E40: e40, E41: e41, E42: e42, E43: e43, E44: e44, E45: e45, E46: e46, E47: e47, E48: e48, E49: e49, E50: e50, E51: e51, E52: e52, E53: e53, E54: e54,
   E55: e55, E56: e56, E57: e57, E58: e58, E59: e59,
-  E60: e60, E61: e61, E62: e62, E63: e63, E64: e64, E65: e65, E66: e66, E67: e67, E68: e68, E69: e69, E70: e70, E71: e71, E72: e72, E73: e73, E74: e74, E75: e75, E76: e76,
+  E60: e60, E61: e61, E62: e62, E63: e63, E64: e64, E65: e65, E66: e66, E67: e67, E68: e68, E69: e69, E70: e70, E71: e71, E72: e72, E73: e73, E74: e74, E75: e75, E76: e76, E77: e77,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12는 일부 시나리오만 실행한다. 기본값은 opt-in 시나리오를 뺀 모든 시나리오이다.
@@ -93,7 +94,7 @@ const OPT_IN: ReadonlySet<ID> = new Set(["E45", "E51"])
 // dream 시나리오는 분리된 자식 실행이나 idle 창을 기다리므로 기한을 더 길게 준다. E54는 추출 두 번, 셀 대기, goal, 재시작을 한 실행에서 한다.
 // E55는 facts 추출과 `/people --ask` 자식 턴을 한 실행에서 기다린다.
 // E68~E71은 큰 입력과 모델 압축을 여러 번 한다.
-const LONG: ReadonlySet<ID> = new Set(["E46", "E47", "E48", "E49", "E50", "E51", "E52", "E54", "E55", "E68", "E69", "E70", "E71", "E72", "E74", "E75"])
+const LONG: ReadonlySet<ID> = new Set(["E46", "E47", "E48", "E49", "E50", "E51", "E52", "E54", "E55", "E68", "E69", "E70", "E71", "E72", "E74", "E75", "E77"])
 const selected = (Object.keys(scenarios) as ID[])
   .filter(id => process.env.QA_SCENARIOS ? process.env.QA_SCENARIOS.split(",").includes(id) : !OPT_IN.has(id))
 type Attempt = {
@@ -204,6 +205,8 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       id === "E74" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E74_CONFIG } :
       id === "E75" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E75_CONFIG } :
       id === "E76" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E76_CONFIG } :
+      // E77은 `<summary>` 블록이 없는 요약 응답이 그대로 저장되는지 본다.
+      id === "E77" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E77_CONFIG } :
       // E29는 fan-out 리마인더를 끈 플러그인과 프로브를 로드한다.
       id === "E29" ? { pluginSpec: fanoutOff, plugins: ["-opencode.goal", fanoutOff, probe] } :
       // E33은 category 설정을 가진 플러그인, 프로브, opencode `agents.artistry` 설정을 로드한다.

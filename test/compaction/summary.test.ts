@@ -118,28 +118,29 @@ describe("compaction summary", () => {
     expect(event.result?.metadata).toEqual({ keepID: "a4", taskIntent: "INTENT-1" })
   })
 
-  test("a reply without a <summary> block is asked again once, and a second one leaves the summary to opencode", async () => {
-    // given: 실제 서버에서 모델이 요약 대신 대화를 이어 답한 응답이다(QA E68 실측: "I’ll remember **ALPHA-4410** for later in this conversation.")
+  test("a reply without a <summary> block is stored as the summary as senpi does, and an empty reply is asked again once, then left to opencode", async () => {
+    // given: 실제 서버에서 모델이 요약 대신 대화를 이어 답한 응답이다(QA E68 실측: "I’ll remember **ALPHA-4410** for later in this conversation.").
+    // 빈 응답은 senpi가 적은 실측이다(speculative.ts:446-455: 정상 stop이지만 텍스트가 없는 응답).
     const chat = "I’ll remember **ALPHA-4410** for later in this conversation."
     const messages = [text("u3", "user", "next"), text("a4", "assistant", "DONE"), text("u4", "user", `last ${"word ".repeat(20_000)}`), text("a5", "assistant", "OK")]
-    const recovered = await plugin()
-    const replies = [chat, SUMMARY]
-    recovered.respond(async () => replies.shift()!)
-    const stuck = await plugin()
-    stuck.respond(async () => chat)
-    const recoveredEvent = compaction(messages)
-    const stuckEvent = compaction(messages)
+    const tagless = await plugin()
+    tagless.respond(async () => `<task-intent>INTENT-2</task-intent>\n${chat}`)
+    const empty = await plugin()
+    empty.respond(async () => "")
+    const taglessEvent = compaction(messages)
+    const emptyEvent = compaction(messages)
 
     // when
-    await recovered.host.fire("compaction", recoveredEvent)
-    await stuck.host.fire("compaction", stuckEvent)
+    await tagless.host.fire("compaction", taglessEvent)
+    await empty.host.fire("compaction", emptyEvent)
 
     // then
-    expect(recoveredEvent.result?.summary).toBe("## 1. User Requests (Verbatim)\n- fix it")
-    expect(recovered.host.generates).toHaveLength(2)
-    expect(stuckEvent.result).toBeUndefined()
-    expect(stuck.host.generates).toHaveLength(2)
-    expect(stuck.warnings.map(String).some((warning) => warning.includes("no <summary> block"))).toBe(true)
+    expect(taglessEvent.result).toEqual({ summary: chat, metadata: { keepID: "u4", taskIntent: "INTENT-2" } })
+    expect(tagless.host.generates).toHaveLength(1)
+    expect(tagless.warnings).toEqual([])
+    expect(emptyEvent.result).toBeUndefined()
+    expect(empty.host.generates).toHaveLength(2)
+    expect(empty.warnings.map(String).some((warning) => warning.includes("compaction summary was empty"))).toBe(true)
   })
 
   test("a native-compaction model and a tripped breaker leave the summary to opencode, but a manual compaction still tries", async () => {
