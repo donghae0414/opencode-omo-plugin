@@ -35,6 +35,7 @@ import { scheduleTransientSweepOnce } from "./transient-sweep-once.ts"
 import { Error as ToolError } from "@opencode/plugin/promise/tool"
 import { createMemoryProjection } from "./projection.ts"
 import { createMemoryReadVersionCapture } from "./read-versions.ts"
+import { createMemoryReadLoaded } from "./read-loaded.ts"
 import type { Notice } from "../goal/notice.ts"
 import { registerAgreementsCommand } from "./agreements-command.ts"
 import { registerMemoryCommands } from "./commands/register.ts"
@@ -139,6 +140,7 @@ export async function registerMemory(
   })
   const projection = createMemoryProjection({ sessions, session: ctx.session, storage: ctx.storage, settings, now, warn: options.warn })
   const reads = createMemoryReadVersionCapture(sessions, directory)
+  const readLoaded = createMemoryReadLoaded(sessions, directory)
   const permission = createOwnRepoReadPermission(sessions, directory)
   const guard = createMemoryGuard({ sessions, directory, memoryRoot, log: options.log })
   const transientWarn: TransientWarn = (message, fields) =>
@@ -334,6 +336,7 @@ export async function registerMemory(
     permission.after(event)
     guard.after(event)
     await reads.after(event)
+    readLoaded.after(event)
     // guard의 영수증 알림 뒤에 프로젝트 nudge 블록을 붙인다(omo는 두 tool_result 처리기가 차례로 결과를 바꾼다).
     await projectScope.after(event)
   }))
