@@ -6,8 +6,9 @@ import { createFakeServerContext } from "../helpers/fake-context"
 import type { ServerEvent, SessionGenerateInput, SessionGenerateResult, SessionHookInput, SessionInfo } from "../helpers/fake-context"
 
 // 사건과 훅 모양은 opencode 2.5.1에서 본 것이다(1단계 실측): `session.step.ended`는 `tokens: { input, output, reasoning, cache: { read,
-// write } }`를 싣고, 프롬프트 사용량은 opencode `promptTokens`처럼 input + cache.read + cache.write이다. 도구 결과는 `id` 없는 `tool`
-// 메시지의 `tool-result` part이다.
+// write } }`를 싣는다. 자동 압축의 사용량은 senpi `calculateContextTokens`처럼 직전 응답의 output과 reasoning까지 더한 값이다
+// (opencode는 reasoning을 다음 요청에 다시 보낸다: gpt-6-luna 실측에서 다음 턴 입력이 reasoning만큼 늘었다). 도구 결과는
+// `id` 없는 `tool` 메시지의 `tool-result` part이다. 플러그인 압축은 훅 전에 `session.compaction.started`를 `reason: "manual"`로 낸다.
 const MODEL = { id: "gpt-6-luna", providerID: "openai" }
 
 async function plugin(window: number, output: number) {
@@ -34,11 +35,12 @@ const read = (n: number, size: number) => [
 ]
 const context = (messages: object[]) =>
   ({ sessionID: "top", agent: "build", model: MODEL, system: [{ type: "text", text: "SYS" }], messages, tools: {}, options: {} }) as unknown as SessionHookInput<"context">
-const stepEnded = (input: number) =>
-  ({ type: "session.step.ended", id: "evt", created: 0, data: { sessionID: "top", tokens: { input, output: 10, reasoning: 0, cache: { read: 0, write: 0 } } } }) as unknown as ServerEvent
+const stepEnded = (input: number, output = 10, reasoning = 0) =>
+  ({ type: "session.step.ended", id: "evt", created: 0, data: { sessionID: "top", tokens: { input, output, reasoning, cache: { read: 0, write: 0 } } } }) as unknown as ServerEvent
 const ended = { type: "session.compaction.ended", id: "evt", created: 0, data: { sessionID: "top", reason: "manual" } } as unknown as ServerEvent
 const prompt = (value: string) => ({ sessionID: "top", messageID: "m", prompt: { text: value }, delivery: "steer" }) as unknown as SessionHookInput<"prompt">
 const compactPrompt = async (host: Host, prompts: string[]) => {
+  await host.deliver({ type: "session.compaction.started", id: "evt", created: 0, data: { sessionID: "top", reason: "manual" } } as unknown as ServerEvent)
   await host.fire("compaction", { ...context([text("u1", "user", "hi"), text("a1", "assistant", "OK")]), result: undefined } as never)
   return prompts.at(-1) ?? ""
 }
@@ -49,19 +51,24 @@ describe("compaction triggers and context", () => {
     const below = await plugin(128_000, 8_000)
     const over = await plugin(128_000, 8_000)
     const hard = await plugin(128_000, 8_000)
-    for (const { host } of [below, over, hard]) await host.fire("context", context([text("u0", "user", "hi")]))
+    const longReply = await plugin(128_000, 8_000)
+    for (const { host } of [below, over, hard, longReply]) await host.fire("context", context([text("u0", "user", "hi")]))
     await below.host.deliver(stepEnded(72_000))
     await over.host.deliver(stepEnded(75_000))
     await hard.host.deliver(stepEnded(110_000))
+    // 직전 응답의 output과 reasoning이 길다. 둘 다 다음 요청의 문맥에 들어간다
+    await longReply.host.deliver(stepEnded(60_000, 7_500, 7_500))
 
     // when
     await below.host.fire("prompt", prompt("word ".repeat(1_800)))
     await over.host.fire("prompt", prompt("word ".repeat(1_800)))
     await hard.host.fire("prompt", prompt("word ".repeat(1_800)))
+    await longReply.host.fire("prompt", prompt("word ".repeat(1_800)))
 
     // then
     expect(below.host.compacts).toHaveLength(0)
     expect(over.host.compacts).toEqual([{ sessionID: "top" }])
+    expect(longReply.host.compacts).toEqual([{ sessionID: "top" }])
     expect(await compactPrompt(over.host, over.prompts)).toContain("<custom-instructions>\nProactively compact before the next agent turn.\n</custom-instructions>")
     expect(await compactPrompt(hard.host, hard.prompts)).toContain("<custom-instructions>\nEMERGENCY: hard context limit reached.")
   })

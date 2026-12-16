@@ -158,7 +158,7 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
   }
   await removeDisabledTools(ctx.tool, settings.disabledTools)
   // omo 원본 압축 정책이다. 결정적 축소는 다른 모든 `context` 훅이 바꾼 메시지를 보도록 마지막에 등록한다.
-  const compaction = await registerCompaction(ctx, { warn: options.warn, log: options.log ?? log })
+  const compaction = await registerCompaction(ctx, { warn: options.warn, log: options.log ?? log, now: options.clock.now })
   await ctx.session.hook("context", safeHook(options.warn, compaction.reduceContext))
   // 종료 때 memory가 senpi 종료 drain을 실행한 뒤(실행 중인 facts 추출 취소, shutdown dream 포함) LSP를 끈다.
   const stop = async () => {

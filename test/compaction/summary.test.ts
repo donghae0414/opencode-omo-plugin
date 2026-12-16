@@ -6,8 +6,11 @@ import type { FakeServerHarness, ServerEvent, SessionGenerateInput, SessionGener
 
 // 훅과 API 모양은 opencode 2.5.1에서 본 것이다(1단계 실측 M1-M4): `compaction` 훅 메시지는 저장 메시지 `id`를 갖고, 첫 메시지가
 // 앞 압축의 checkpoint이면 그 `metadata`에 앞 `result.metadata`가 있다. `session.generate`는 세션 system·도구·기록 뒤에 프롬프트를
-// 붙인 요청으로 `generate` 훅을 부르고 `{ text, tokens, cost }`를 돌려준다.
+// 붙인 요청으로 `generate` 훅을 부르고 `{ text, tokens, cost }`를 돌려준다. `session.compact`의 압축은 control 항목이라 훅 전에
+// `session.compaction.started`를 `reason: "manual"`로 낸다(opencode `core/src/session/runner/llm.ts`, QA E70·E77 실측). 자동 압축은 훅 전에
+// `reason: "auto"`를 낸다(`core/src/session/compaction.ts:334-335`).
 const MODEL = { id: "gpt-6-luna", providerID: "openai" }
+const TOOL = { description: "tool", input: {} }
 const SUMMARY = "<task-intent>INTENT-1</task-intent>\n<summary>\n## 1. User Requests (Verbatim)\n- fix it\n</summary>"
 
 type Compaction = SessionHookInput<"compaction">
@@ -38,7 +41,7 @@ async function plugin(models: object[] = [{ ...MODEL, limit: { context: 400_000,
   const respond = (reply: (request: Generate) => Promise<string>) => host.setGenerate(async (input: SessionGenerateInput) => {
     const request = {
       sessionID: input.sessionID, agent: "build", model: MODEL, system: [{ type: "text", text: "SYS" }],
-      messages: [...history(), text(undefined, "user", input.prompt)], tools: { read: { description: "read", input: {} } }, options: {},
+      messages: [...history(), text(undefined, "user", input.prompt)], tools: { read: TOOL, edit: TOOL }, options: {},
     } as unknown as Generate
     await host.fire("generate", request)
     generated.push(request)
@@ -87,6 +90,7 @@ describe("compaction summary", () => {
 
     // when
     await compactCommand(host).execute({ sessionID: "top", prompt: { text: "keep ZULU-5521" } } as never)
+    await host.deliver(started("manual"))
     await host.fire("compaction", compaction(messages))
     await host.fire("compaction", compaction(messages))
 
@@ -158,6 +162,7 @@ describe("compaction summary", () => {
     for (let attempt = 0; attempt < 4; attempt++) await failing.host.fire("compaction", compaction())
     const automatic = failing.host.generates.length
     await compactCommand(failing.host).execute({ sessionID: "top", prompt: { text: "" } } as never)
+    await failing.host.deliver(started("manual"))
     await failing.host.fire("compaction", compaction(longHistory()))
 
     // then
@@ -165,6 +170,65 @@ describe("compaction summary", () => {
     expect(native.host.generates).toHaveLength(0)
     expect(automatic).toBe(3)
     expect(failing.host.generates).toHaveLength(4)
+  })
+
+  test("/compact instructions wait for the manual compaction: an opencode auto compaction that runs first does not take them", async () => {
+    // given
+    const { host, generated } = await plugin()
+    await compactCommand(host).execute({ sessionID: "top", prompt: { text: "keep ZULU-5521" } } as never)
+
+    // when: opencode의 턴 안 자동 압축이 플러그인 압축보다 먼저 돈다
+    await host.deliver(started("auto"))
+    await host.fire("compaction", compaction(longHistory()))
+    const automatic = generated.length
+    await host.deliver({ type: "session.compaction.ended", id: "evt", created: 0, data: { sessionID: "top", reason: "auto" } } as unknown as ServerEvent)
+    await host.deliver(started("manual"))
+    await host.fire("compaction", compaction(longHistory()))
+
+    // then
+    const prompts = generated.map(promptOf)
+    expect(prompts.slice(0, automatic).some((prompt) => prompt.includes("<custom-instructions>"))).toBe(false)
+    expect(prompts.slice(automatic).some((prompt) => prompt.includes("<custom-instructions>\nkeep ZULU-5521\n</custom-instructions>"))).toBe(true)
+  })
+
+  test("an Anthropic Messages model keeps only the tools that the summarized messages called, as senpi summaryReplayTools does", async () => {
+    // given
+    const claude = { id: "claude-sonnet-5", providerID: "anthropic" }
+    const { host, generated } = await plugin([{ ...claude, limit: { context: 400_000, output: 128_000 }, settings: {} }])
+
+    // when
+    await host.fire("compaction", compaction(history(), claude))
+
+    // then: 기록 요청은 read 결과가 있어 read만, 턴 앞부분 요청(u2)은 도구 결과가 없어 도구가 없다
+    const [historyRequest, prefixRequest] = generated
+    expect(generated).toHaveLength(2)
+    expect(historyRequest!.tools).toEqual({ read: TOOL })
+    expect(prefixRequest!.tools).toEqual({})
+  })
+
+  test("a tripped breaker releases after 60 seconds on the plugin clock, and automatic compactions summarize again", async () => {
+    // given: 자동 압축 세 번이 실패해 차단이 걸린다
+    const { host, respond } = await plugin()
+    let fail = true
+    respond(async () => {
+      if (fail) throw new Error("Invalid request: tools.0.function.parameters must be an object")
+      return SUMMARY
+    })
+    await host.deliver(started("auto"))
+    for (let attempt = 0; attempt < 3; attempt++) await host.fire("compaction", compaction())
+    fail = false
+    const blocked = compaction()
+    await host.fire("compaction", blocked)
+
+    // when
+    await host.clock.advance(60_000)
+    const released = compaction()
+    await host.fire("compaction", released)
+
+    // then
+    expect(blocked.result).toBeUndefined()
+    expect(host.generates).toHaveLength(5)
+    expect(released.result?.metadata).toEqual({ keepID: "a3", taskIntent: "INTENT-1" })
   })
 
   test("an unusable compaction model falls back to the session model with one warning", async () => {

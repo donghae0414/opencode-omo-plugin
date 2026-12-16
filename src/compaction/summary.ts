@@ -3,7 +3,8 @@
 //   (opencode `compactNatively`가 senpi OpenAI 원격 압축의 자리이다).
 // - 요청 모양은 senpi `generateSummaryMessage`(speculative-summary.ts:269-294)와 같다: 세션 system, 요약할 메시지, 끝의 프롬프트.
 //   opencode `session.generate`가 세션 system·도구·기록을 붙이고, 이 모듈의 `generate` 훅이 메시지를 요약할 메시지로 바꾼다.
-//   도구 정의는 senpi `summaryReplayTools`처럼 Anthropic 계열에서만 남긴다.
+//   도구 정의는 senpi `summaryReplayTools`(speculative-summary.ts:220-227)처럼 Anthropic Messages 모델에서만, 요약할 메시지의
+//   도구 결과에 나온 도구만 남긴다(`usesAnthropicMessages` 참조).
 // - 요약 모델은 opencode가 압축에 고른 모델(compaction 에이전트 모델, 없으면 세션 모델)이다. `experimental.model.resolve`로 그
 //   모델을 준다. 그 모델로 실패하면 세션 모델로 다시 하고 경고를 한 번 남긴다(senpi speculative.ts:289-302).
 // - 재시도와 회로 차단은 senpi와 같다. 그래도 실패하거나 차단 중이면 `result`를 비워 opencode 요약으로 넘긴다.
@@ -13,7 +14,7 @@
 //   요약한다. 그 프롬프트는 지금 요청만 남기므로 앞 기록이 요약에서 빠졌다(QA E68 실측). 그래서 코어 방식을 따른다.
 import type { SessionCompaction, SessionGenerate, SessionModelResolve } from "@opencode/plugin/promise/session"
 import { previousCheckpoint, findKeepPoint } from "./cut-point.ts"
-import { estimateTextTokens, estimateTotalTokens, messageText, type HookMessage } from "./messages.ts"
+import { estimateTextTokens, estimateTotalTokens, messageText, toolResults, type HookMessage } from "./messages.ts"
 import type { ModelInfo, ModelRef } from "./models.ts"
 import { KEEP_RECENT_TOKENS, computeEffectiveKeepRecentTokens, computeEffectiveThreshold, computeStructuralYield, type CompactionYield } from "./policy.ts"
 import { buildPrompt, resolvePromptFamily } from "./prompts.ts"
@@ -32,7 +33,8 @@ export interface SummaryRequest {
 interface Generation {
   readonly messages: HookMessage[]
   readonly prompt: string
-  readonly keepTools: boolean
+  /** 요청에 남길 도구 이름이다. undefined이면 도구 정의를 모두 뺍니다. */
+  readonly replayTools: ReadonlySet<string> | undefined
   model: ModelRef | undefined
 }
 
@@ -105,7 +107,7 @@ export function createSummarizer(deps: SummaryDeps) {
       // 빈 요약만 같은 요청을 한 번 더 보내고, 그래도 비면 실패로 세어 opencode가 요약한다.
       for (let attempt = 0; attempt < EMPTY_SUMMARY_ATTEMPTS; attempt++) {
         const text = await summarize(event.sessionID, {
-          messages: bounded, prompt: prompt.user, keepTools: event.model.providerID === "anthropic", model: event.model,
+          messages: bounded, prompt: prompt.user, replayTools: summaryReplayTools(event.model, bounded), model: event.model,
         })
         if (text === undefined) return undefined
         const extracted = extractTaskIntent(text)
@@ -182,7 +184,8 @@ export function createSummarizer(deps: SummaryDeps) {
     const last = event.messages.at(-1)
     if (!generation || !last || messageText(last as HookMessage) !== generation.prompt) return
     event.messages = [...generation.messages, last]
-    if (!generation.keepTools) event.tools = {}
+    const replay = generation.replayTools
+    event.tools = replay ? Object.fromEntries(Object.entries(event.tools).filter(([name]) => replay.has(name))) : {}
   }
 
   function resolve(event: SessionModelResolve): void {
@@ -206,6 +209,22 @@ function checkpointRecentContext(text: string): string | undefined {
   const end = text.lastIndexOf("</recent-context>")
   const recent = start < 0 || end <= start ? "" : text.slice(start + "<recent-context>".length, end).trim()
   return recent || undefined
+}
+
+/** senpi `summaryReplayTools`(speculative-summary.ts:220-227)이다. Anthropic Messages 모델이면 요약할 메시지의 도구 결과에 나온 도구 이름이다. */
+function summaryReplayTools(model: ModelRef, messages: readonly HookMessage[]): ReadonlySet<string> | undefined {
+  if (!usesAnthropicMessages(model)) return undefined
+  return new Set(messages.flatMap((message) => toolResults(message).map((part) => part.name)))
+}
+
+/**
+ * senpi는 모델의 API 종류(`api === "anthropic-messages"`)로 고른다. opencode 플러그인이 받는 모델 정보(훅의 `Model.Ref`, `model.list`의
+ * `Model.Info`)에는 API 종류가 없다. 공급자 패키지가 요청마다 모델에 따라 프로토콜을 고른다(예: opencode `ai/src/providers/azure.ts`,
+ * `amazon-bedrock.ts`, `google-vertex.ts`, `opencode.ts`, `vercel-ai-gateway.ts`는 Claude 모델에 Anthropic Messages를 쓴다).
+ * 그래서 Anthropic 공급자의 모델과 다른 공급자의 Claude 모델을 Anthropic Messages로 본다.
+ */
+function usesAnthropicMessages(model: ModelRef): boolean {
+  return model.providerID === "anthropic" || model.id.toLowerCase().includes("claude")
 }
 
 function sameModel(left: ModelRef, right: ModelRef): boolean {

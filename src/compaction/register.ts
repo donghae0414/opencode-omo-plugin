@@ -2,7 +2,9 @@
 // - 자동 시점(오너 결정 Q4): senpi `before_agent_start`(index.ts:1061-1150)처럼 사용자 입력 때 마지막 사용량에 새 입력을 더해
 //   적응형 임계나 한계 직전 밸브를 보고, senpi idle 압축(idle.ts)처럼 idle 때 임계를 본다. 넘으면 `session.compact`를 부른다.
 //   입력 때 부른 압축은 그 입력의 모델 호출보다 먼저 돈다(1단계 실측 M4). opencode 자체 자동 압축은 뒤의 안전망으로 남는다.
-// - 수동 지시문(Q5): `/compact <지시문>`이 지시문을 세션별 메모리에 두고 압축을 요청한다. 다음 `compaction` 훅이 쓰고 지운다.
+// - 수동 지시문(Q5): `/compact <지시문>`이 지시문을 세션별 메모리에 두고 압축을 요청한다. 플러그인 요청은 opencode control 항목이라
+//   늘 `reason: "manual"`로 시작한다. 그래서 `manual`로 시작한 압축만 요청을 가져가고, 그 압축의 `compaction` 훅이 쓰고 지운다.
+//   그 사이에 opencode 자체 압축(턴 안 자동, overflow, background)이 먼저 돌아도 요청은 남는다.
 // - 입구 상한(Q8 a), 결정적 축소와 비상 가지치기(Q8 b, c): senpi `context-pipeline.ts:16-104`, `context-reduction-lifecycle.ts:104-171`.
 // - 압축 뒤 복원(Q7): senpi index.ts:1035-1051(받아들인 압축에서 준비), :1069-1073(다음 입력에서 한 번), :1323(기록).
 // 상태: 축소 상태는 senpi처럼 재시작 뒤에도 남는다(`ctx.storage`의 `compaction-reduction:<sessionID>`, 상태 규칙 2). 회로 차단,
@@ -57,6 +59,8 @@ export async function registerCompaction(ctx: Context, deps: CompactionDeps) {
   const sessionModels = new Map<string, ModelRef>()
   const usage = new Map<string, number>()
   const requests = new Map<string, SummaryRequest>()
+  /** `reason: "manual"`로 시작한 압축이 가져간 요청이다. */
+  const startedRequests = new Map<string, SummaryRequest>()
   const startedManual = new Map<string, boolean>()
   const compacting = new Set<string>()
   const breakers = new Map<string, BreakerState>()
@@ -75,8 +79,8 @@ export async function registerCompaction(ctx: Context, deps: CompactionDeps) {
     generate: (input) => ctx.session.generate(input),
     modelInfo,
     takeRequest: (sessionID) => {
-      const request = requests.get(sessionID)
-      requests.delete(sessionID)
+      const request = startedRequests.get(sessionID)
+      startedRequests.delete(sessionID)
       return request
     },
     startedManually: (sessionID) => startedManual.get(sessionID) === true,
@@ -243,8 +247,12 @@ export async function registerCompaction(ctx: Context, deps: CompactionDeps) {
       case "session.step.ended": {
         const tokens = event.data.tokens
         if (!tokens) return
+        // 자동 시점의 사용량은 senpi `calculateContextTokens`(core/compaction/compaction.ts:247-252)처럼 직전 응답의 output까지 더한다.
+        // senpi의 output은 reasoning을 포함한다. opencode는 reasoning을 따로 주므로 둘을 더한다. opencode는 같은 모델의 reasoning을
+        // 다음 요청에 다시 보내고(`to-llm-message.ts:210-230`), 그 요청의 입력이 그만큼 늘었다(gpt-6-luna 실측).
+        // 축소 상태는 senpi(context-reduction-lifecycle.ts:93-99)처럼 이 요청의 프롬프트만 기록한다.
         const prompt = tokens.input + tokens.cache.read + tokens.cache.write
-        usage.set(sessionID, prompt)
+        usage.set(sessionID, prompt + tokens.output + tokens.reasoning)
         const request = reductionRequests.get(sessionID)
         const state = reductions.get(sessionID)
         if (!request || !state) return
@@ -254,13 +262,22 @@ export async function registerCompaction(ctx: Context, deps: CompactionDeps) {
         await persistReduction(sessionID, state, before)
         return
       }
-      case "session.compaction.started":
+      case "session.compaction.started": {
         compacting.add(sessionID)
-        startedManual.set(sessionID, event.data.reason === "manual")
+        const manual = event.data.reason === "manual"
+        startedManual.set(sessionID, manual)
+        const request = manual ? requests.get(sessionID) : undefined
+        if (request) {
+          requests.delete(sessionID)
+          startedRequests.set(sessionID, request)
+        }
         return
+      }
       case "session.compaction.ended": {
-        compacting.delete(sessionID)
+        // 플러그인 요청이 아직 기다리면 그 압축이 돌 때까지 다시 요청하지 않는다.
+        if (!requests.has(sessionID)) compacting.delete(sessionID)
         startedManual.delete(sessionID)
+        startedRequests.delete(sessionID)
         handoffs.delete(sessionID)
         usage.delete(sessionID)
         reductions.delete(sessionID)
@@ -281,14 +298,16 @@ export async function registerCompaction(ctx: Context, deps: CompactionDeps) {
         return
       }
       case "session.compaction.failed":
-        compacting.delete(sessionID)
+        // 실패한 수동 압축이 플러그인 요청이었을 수 있다. 그 요청을 남기지 않는다.
+        if (event.data.reason === "manual") requests.delete(sessionID)
+        if (!requests.has(sessionID)) compacting.delete(sessionID)
         startedManual.delete(sessionID)
+        startedRequests.delete(sessionID)
         handoffs.delete(sessionID)
         suppliedYields.delete(sessionID)
-        requests.delete(sessionID)
         return
       case "session.deleted":
-        for (const map of [sessionModels, usage, requests, startedManual, breakers, yields, suppliedYields, latches, reductions, reductionRequests, trackers])
+        for (const map of [sessionModels, usage, requests, startedRequests, startedManual, breakers, yields, suppliedYields, latches, reductions, reductionRequests, trackers])
           map.delete(sessionID)
         compacting.delete(sessionID)
         handoffs.delete(sessionID)
