@@ -1,0 +1,177 @@
+import { describe, expect, test } from "bun:test"
+import { currentBoot } from "../../src/goal/store"
+import { setupPlugin } from "../../src/server"
+import { createFakeServerContext } from "../helpers/fake-context"
+import type { FakeServerHarness, ServerEvent, SessionGenerateInput, SessionGenerateResult, SessionHookInput, SessionInfo } from "../helpers/fake-context"
+
+// 훅과 API 모양은 opencode 2.5.1에서 본 것이다(1단계 실측 M1-M4): `compaction` 훅 메시지는 저장 메시지 `id`를 갖고, 첫 메시지가
+// 앞 압축의 checkpoint이면 그 `metadata`에 앞 `result.metadata`가 있다. `session.generate`는 세션 system·도구·기록 뒤에 프롬프트를
+// 붙인 요청으로 `generate` 훅을 부르고 `{ text, tokens, cost }`를 돌려준다.
+const MODEL = { id: "gpt-6-luna", providerID: "openai" }
+const SUMMARY = "<task-intent>INTENT-1</task-intent>\n<summary>\n## 1. User Requests (Verbatim)\n- fix it\n</summary>"
+
+type Compaction = SessionHookInput<"compaction">
+type Generate = SessionHookInput<"generate">
+const text = (id: string | undefined, role: string, value: string) => ({ ...(id ? { id } : {}), role, content: [{ type: "text", text: value }] })
+const history = () => [
+  text("u1", "user", "fix it"),
+  { id: "a1", role: "assistant", content: [{ type: "tool-call", id: "c1", name: "read", input: { path: "/a" } }] },
+  { role: "tool", content: [{ type: "tool-result", id: "c1", name: "read", result: { type: "text", value: "file a" } }] },
+  text("a2", "assistant", "DONE"),
+  text("u2", "user", "and more"),
+  text("a3", "assistant", "OK"),
+]
+/** 남길 꼬리(20,000 토큰)를 넘는 기록이다. 수동 압축은 senpi처럼 이런 기록에서만 요약한다. */
+const longHistory = () => history().map((message) => ("id" in message && message.id === "a2" ? text("a2", "assistant", "word ".repeat(20_000)) : message))
+
+async function plugin(models: object[] = [{ ...MODEL, limit: { context: 400_000, output: 128_000 }, settings: {} }]) {
+  const host = createFakeServerContext()
+  const warnings: unknown[] = []
+  host.setSession("top", { id: "top" } as SessionInfo)
+  host.setModels(models as never)
+  const setup = await setupPlugin(host.context, {
+    boot: currentBoot(), warn: (error) => void warnings.push(error), clock: host.clock, log: () => {},
+  })
+  await setup.stopLsp?.()
+  const generated: Generate[] = []
+  // 실제 `session.generate`처럼 세션 기록과 도구 뒤에 프롬프트를 붙여 `generate` 훅을 부른다.
+  const respond = (reply: (request: Generate) => Promise<string>) => host.setGenerate(async (input: SessionGenerateInput) => {
+    const request = {
+      sessionID: input.sessionID, agent: "build", model: MODEL, system: [{ type: "text", text: "SYS" }],
+      messages: [...history(), text(undefined, "user", input.prompt)], tools: { read: { description: "read", input: {} } }, options: {},
+    } as unknown as Generate
+    await host.fire("generate", request)
+    generated.push(request)
+    return { text: await reply(request), tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0 } as SessionGenerateResult
+  })
+  respond(async () => SUMMARY)
+  return { host, warnings, generated, respond }
+}
+
+const compaction = (messages: object[] = history(), model = MODEL) =>
+  ({ sessionID: "top", agent: "build", model, system: [], messages, tools: {}, options: {} }) as unknown as Compaction
+const promptOf = (request: Generate | undefined) => request?.messages.at(-1)?.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("") ?? ""
+const started = (reason: string) => ({ type: "session.compaction.started", id: "evt", created: 0, data: { sessionID: "top", reason } }) as unknown as ServerEvent
+const compactCommand = (host: FakeServerHarness) => host.commands().find((command) => command.name === "compact")!
+
+describe("compaction summary", () => {
+  test("a split turn is summarized as senpi core does: the history before the turn with the default prompt, the turn prefix with the turn-prefix prompt", async () => {
+    // given
+    const { host, generated } = await plugin()
+    const event = compaction()
+
+    // when
+    await host.fire("compaction", event)
+
+    // then
+    // 꼬리는 마지막 턴의 응답(a3)부터이다. 기록만 기본 프롬프트로 요약하면 모델이 열린 질문에 답했고(QA E68), 둘을 턴 앞부분 프롬프트
+    // 하나로 요약하면 앞 기록이 빠졌다(QA E68). 그래서 senpi 코어처럼 두 요청이다.
+    const part = "## 1. User Requests (Verbatim)\n- fix it"
+    expect(event.result).toEqual({ summary: `${part}\n\n---\n\n**Turn Context (split turn):**\n\n${part}`, metadata: { keepID: "a3", taskIntent: "INTENT-1" } })
+    const [historyRequest, prefixRequest] = generated
+    expect(generated).toHaveLength(2)
+    expect(historyRequest!.messages.slice(0, -1)).toEqual(history().slice(0, 4) as never)
+    expect(promptOf(historyRequest).startsWith("[USER]\n[INTERNAL COMPACTION INSTRUCTION: NOT CONVERSATION HISTORY]")).toBe(true)
+    expect(prefixRequest!.messages.slice(0, -1)).toEqual(history().slice(4, 5) as never)
+    expect(promptOf(prefixRequest).startsWith("[USER]\n[INTERNAL TURN-PREFIX SUMMARY INSTRUCTION: NOT CONVERSATION HISTORY]")).toBe(true)
+    expect(historyRequest!.tools).toEqual({})
+  })
+
+  test("the next compaction updates the previous summary with the inherited task-intent, and /compact instructions apply once", async () => {
+    // given
+    const { host, generated } = await plugin()
+    const checkpoint = { id: "cp", role: "user", metadata: { keepID: "a3", taskIntent: "INTENT-1" },
+      content: [{ type: "text", text: "<conversation-checkpoint>\nhistory\n<summary>\nOLD SUMMARY\n</summary>\n<recent-context>\n</recent-context>\n</conversation-checkpoint>" }] }
+    // 꼬리는 u4(턴의 시작)부터이므로 턴을 나누지 않는다.
+    const messages = [checkpoint, text("u3", "user", "next"), text("a4", "assistant", "DONE"), text("u4", "user", `last ${"word ".repeat(20_000)}`), text("a5", "assistant", "OK")]
+
+    // when
+    await compactCommand(host).execute({ sessionID: "top", prompt: { text: "keep ZULU-5521" } } as never)
+    await host.fire("compaction", compaction(messages))
+    await host.fire("compaction", compaction(messages))
+
+    // then
+    expect(host.compacts).toEqual([{ sessionID: "top" }])
+    const [first, second] = generated.map(promptOf)
+    expect(first).toContain("<previous-summary>\nOLD SUMMARY\n</previous-summary>")
+    expect(first).toContain("<task-intent>\nINTENT-1\nImmutable provenance of the original task.")
+    expect(first).toContain("<custom-instructions>\nkeep ZULU-5521\n</custom-instructions>")
+    expect(second).not.toContain("<custom-instructions>")
+  })
+
+  test("a reply without a <summary> block is asked again once, and a second one leaves the summary to opencode", async () => {
+    // given: 실제 서버에서 모델이 요약 대신 대화를 이어 답한 응답이다(QA E68 실측: "I’ll remember **ALPHA-4410** for later in this conversation.")
+    const chat = "I’ll remember **ALPHA-4410** for later in this conversation."
+    const messages = [text("u3", "user", "next"), text("a4", "assistant", "DONE"), text("u4", "user", `last ${"word ".repeat(20_000)}`), text("a5", "assistant", "OK")]
+    const recovered = await plugin()
+    const replies = [chat, SUMMARY]
+    recovered.respond(async () => replies.shift()!)
+    const stuck = await plugin()
+    stuck.respond(async () => chat)
+    const recoveredEvent = compaction(messages)
+    const stuckEvent = compaction(messages)
+
+    // when
+    await recovered.host.fire("compaction", recoveredEvent)
+    await stuck.host.fire("compaction", stuckEvent)
+
+    // then
+    expect(recoveredEvent.result?.summary).toBe("## 1. User Requests (Verbatim)\n- fix it")
+    expect(recovered.host.generates).toHaveLength(2)
+    expect(stuckEvent.result).toBeUndefined()
+    expect(stuck.host.generates).toHaveLength(2)
+    expect(stuck.warnings.map(String).some((warning) => warning.includes("no <summary> block"))).toBe(true)
+  })
+
+  test("a native-compaction model and a tripped breaker leave the summary to opencode, but a manual compaction still tries", async () => {
+    // given
+    const native = await plugin([{ ...MODEL, limit: { context: 400_000, output: 128_000 }, settings: { compaction: { type: "native" } } }])
+    const failing = await plugin()
+    failing.respond(async () => {
+      throw new Error("Invalid request: tools.0.function.parameters must be an object")
+    })
+    const nativeEvent = compaction()
+
+    // when
+    await native.host.fire("compaction", nativeEvent)
+    await failing.host.deliver(started("auto"))
+    for (let attempt = 0; attempt < 4; attempt++) await failing.host.fire("compaction", compaction())
+    const automatic = failing.host.generates.length
+    await compactCommand(failing.host).execute({ sessionID: "top", prompt: { text: "" } } as never)
+    await failing.host.fire("compaction", compaction(longHistory()))
+
+    // then
+    expect(nativeEvent.result).toBeUndefined()
+    expect(native.host.generates).toHaveLength(0)
+    expect(automatic).toBe(3)
+    expect(failing.host.generates).toHaveLength(4)
+  })
+
+  test("an unusable compaction model falls back to the session model with one warning", async () => {
+    // given
+    const { host, warnings, respond } = await plugin([
+      { ...MODEL, limit: { context: 400_000, output: 128_000 }, settings: {} },
+      { id: "gpt-6-mini", providerID: "openai", limit: { context: 400_000, output: 128_000 }, settings: {} },
+    ])
+    await host.fire("context", { ...compaction(), messages: [text("u1", "user", "hi")] } as never)
+    const resolved: string[] = []
+    respond(async (request) => {
+      const resolve = { sessionID: "top", agent: "build", kind: "generate", model: MODEL } as unknown as SessionHookInput<"experimental.model.resolve">
+      await host.fire("experimental.model.resolve", resolve)
+      resolved.push(resolve.model.id)
+      if (resolve.model.id === "gpt-6-mini") throw new Error("Model not found: openai/gpt-6-mini")
+      return promptOf(request) ? SUMMARY : ""
+    })
+    const event = compaction(history(), { id: "gpt-6-mini", providerID: "openai" })
+
+    // when
+    await host.fire("compaction", event)
+    await host.fire("compaction", compaction(history(), { id: "gpt-6-mini", providerID: "openai" }))
+
+    // then
+    expect(event.result?.summary?.startsWith("## 1. User Requests (Verbatim)\n- fix it")).toBe(true)
+    // 압축마다 요청이 둘(기록, 턴 앞부분)이고, 요청마다 압축 모델로 해 보고 세션 모델로 다시 한다
+    expect(resolved).toEqual(Array.from({ length: 4 }, () => ["gpt-6-mini", "gpt-6-luna"]).flat())
+    expect(warnings.map(String).filter((warning) => warning.includes("gpt-6-mini is unusable"))).toHaveLength(1)
+  })
+})

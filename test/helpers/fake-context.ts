@@ -29,6 +29,10 @@ type SessionInterruptInput = Parameters<ServerContext["session"]["interrupt"]>[0
 type SessionWaitInput = Parameters<ServerContext["session"]["wait"]>[0]
 type SessionCreateInput = NonNullable<Parameters<ServerContext["session"]["create"]>[0]>
 type SessionRemoveInput = Parameters<ServerContext["session"]["remove"]>[0]
+export type SessionGenerateInput = Parameters<ServerContext["session"]["generate"]>[0]
+export type SessionGenerateResult = Awaited<ReturnType<ServerContext["session"]["generate"]>>
+type SessionCompactInput = Parameters<ServerContext["session"]["compact"]>[0]
+type SessionCompactResult = Awaited<ReturnType<ServerContext["session"]["compact"]>>
 type ModelList = Awaited<ReturnType<ServerContext["model"]["list"]>>
 type SessionContextInput = Parameters<ServerContext["session"]["context"]>[0]
 export type SessionInfo = Awaited<ReturnType<ServerContext["session"]["get"]>>
@@ -44,7 +48,7 @@ export type PermissionEvaluation = Parameters<Parameters<ServerContext["permissi
 
 export type FakeServerContext = {
   readonly tool: ServerContext["tool"]
-  readonly session: Pick<ServerContext["session"], "hook" | "get" | "list" | "context" | "synthetic" | "prompt" | "update" | "interrupt" | "wait" | "create" | "remove">
+  readonly session: Pick<ServerContext["session"], "hook" | "get" | "list" | "context" | "synthetic" | "prompt" | "update" | "interrupt" | "wait" | "create" | "remove" | "generate" | "compact">
   readonly model: Pick<ServerContext["model"], "list">
   readonly storage: ServerContext["storage"]
   readonly event: ServerContext["event"]
@@ -119,6 +123,10 @@ export interface FakeServerHarness {
   readonly waits: SessionWaitInput[]
   readonly creates: SessionCreateInput[]
   readonly removes: SessionRemoveInput[]
+  readonly generates: SessionGenerateInput[]
+  readonly compacts: SessionCompactInput[]
+  /** `session.generate`의 답을 테스트가 정한다. 기본은 빈 텍스트이다. */
+  setGenerate(generate: (input: SessionGenerateInput) => Promise<SessionGenerateResult>): void
   /** `session.wait`가 끝나는 시점을 테스트가 정한다. 기본은 바로 끝남이다. */
   setWait(wait: (input: SessionWaitInput) => Promise<void>): void
   setModels(models: ModelList["data"]): void
@@ -215,7 +223,12 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
   const waits: SessionWaitInput[] = []
   const creates: SessionCreateInput[] = []
   const removes: SessionRemoveInput[] = []
+  const generates: SessionGenerateInput[] = []
+  const compacts: SessionCompactInput[] = []
   let waitFor = async (_input: SessionWaitInput) => {}
+  // opencode 2.5.1 `session.generate`의 답 모양이다(실측: `{ text, tokens: { input, output, reasoning, cache: { read, write } }, cost }`).
+  let generateWith = async (_input: SessionGenerateInput): Promise<SessionGenerateResult> =>
+    ({ text: "", tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0 }) as SessionGenerateResult
   let models: ModelList["data"] = []
   const tools = new Map<string, ToolInfo>()
   const commands: CommandDefinition[] = []
@@ -421,6 +434,17 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
         removes.push(input)
         sessions.delete(input.sessionID)
       },
+      generate: async (input: SessionGenerateInput) => {
+        generates.push(input)
+        return generateWith(input)
+      },
+      // opencode 2.5.1 `session.compact`는 큐에 넣은 압축 항목을 돌려준다(실측: `{ id, sessionID, time, type: "compaction", payload: {}, delivery: "steer" }`).
+      compact: async (input: SessionCompactInput) => {
+        compacts.push(input)
+        return {
+          id: `msg_compact${compacts.length}`, sessionID: input.sessionID, time: { created: clock.now() }, type: "compaction", payload: {}, delivery: "steer",
+        } as unknown as SessionCompactResult
+      },
     },
     model: { list: async () => ({ location: { directory: options.directory ?? "/test" }, data: models }) as ModelList },
     storage: {
@@ -501,6 +525,9 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
     waits,
     creates,
     removes,
+    generates,
+    compacts,
+    setGenerate: (generate) => void (generateWith = generate),
     setWait: (wait) => void (waitFor = wait),
     setModels: (list) => void (models = list),
     rpcDefinitions,

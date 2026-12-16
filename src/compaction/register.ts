@@ -1,0 +1,320 @@
+// omo 원본(senpi builtin/compaction, c9c559e711)의 압축 정책을 opencode 훅에 연결한다. 연결 코드는 이 패키지의 MIT 코드이다.
+// - 자동 시점(오너 결정 Q4): senpi `before_agent_start`(index.ts:1061-1150)처럼 사용자 입력 때 마지막 사용량에 새 입력을 더해
+//   적응형 임계나 한계 직전 밸브를 보고, senpi idle 압축(idle.ts)처럼 idle 때 임계를 본다. 넘으면 `session.compact`를 부른다.
+//   입력 때 부른 압축은 그 입력의 모델 호출보다 먼저 돈다(1단계 실측 M4). opencode 자체 자동 압축은 뒤의 안전망으로 남는다.
+// - 수동 지시문(Q5): `/compact <지시문>`이 지시문을 세션별 메모리에 두고 압축을 요청한다. 다음 `compaction` 훅이 쓰고 지운다.
+// - 입구 상한(Q8 a), 결정적 축소와 비상 가지치기(Q8 b, c): senpi `context-pipeline.ts:16-104`, `context-reduction-lifecycle.ts:104-171`.
+// - 압축 뒤 복원(Q7): senpi index.ts:1035-1051(받아들인 압축에서 준비), :1069-1073(다음 입력에서 한 번), :1323(기록).
+// 상태: 축소 상태는 senpi처럼 재시작 뒤에도 남는다(`ctx.storage`의 `compaction-reduction:<sessionID>`, 상태 규칙 2). 회로 차단,
+// 직전 절약량, 요청, 비상 latch는 senpi처럼 메모리에 둔다(상태 규칙 3).
+import type { Plugin } from "@opencode/plugin"
+import type { SessionContext, SessionIdle, SessionPrompt } from "@opencode/plugin/promise/session"
+import type { ToolHooks } from "@opencode/plugin/promise/tool"
+import { safeHook, type Log, type Warn } from "../hooks.ts"
+import { resultBlocks } from "../tool-result.ts"
+import { admitResultBlocks } from "./admission.ts"
+import { CLOSED, isTripped, recordFailure, recordSuccess, type BreakerState } from "./breaker.ts"
+import {
+  createContextReductionState, readContextReductionState, recordReductionUsage, reduceContextWithFrontier, snapshotReductionState,
+  type ContextReductionRequest, type ContextReductionState,
+} from "./frontier.ts"
+import { estimateTextTokens, estimateTotalTokens, type HookMessage } from "./messages.ts"
+import { DEFAULT_CONTEXT_WINDOW, createModelCatalog, type ModelRef } from "./models.ts"
+import {
+  computeEffectiveThreshold, getPromptContextWindow, isAtHardLimit, resolveReserveTokens, shouldTriggerCompaction, type CompactionYield,
+} from "./policy.ts"
+import { hardLimitEmergencyPrune, type EmergencyPruneLatch } from "./prune.ts"
+import { RESTORATION_MARK, consumePendingPayload, createRestorationTracker, preparePendingPayload, trackToolCall, type RestorationTracker } from "./restoration.ts"
+import { createSummarizer, type SummaryRequest } from "./summary.ts"
+
+/** senpi index.ts:104-106, idle.ts:6의 자동 압축 지시문이다. senpi처럼 요약 프롬프트의 `<custom-instructions>`로 간다. */
+const EMERGENCY_COMPACTION_INSTRUCTIONS =
+  "EMERGENCY: hard context limit reached. Produce an aggressive recovery summary that preserves current goal, constraints, files touched, tool outcomes, and exact next steps. Prefer concise factual state over transcript detail."
+const PROACTIVE_COMPACTION_INSTRUCTIONS = "Proactively compact before the next agent turn."
+const IDLE_COMPACTION_INSTRUCTIONS = "Proactively compact at idle before the next agent turn, while the user is not waiting."
+/** senpi `/compact` 설명(core/slash-commands.ts:57)이다. */
+const COMPACT_DESCRIPTION = "Manually compact the session context"
+const REDUCTION_KEY = (sessionID: string) => `compaction-reduction:${sessionID}`
+
+type Context = Pick<Plugin.Context, "event" | "storage"> & {
+  readonly session: Pick<Plugin.Context["session"], "hook" | "generate" | "compact">
+  readonly tool: Pick<Plugin.Context["tool"], "hook">
+  readonly model: Pick<Plugin.Context["model"], "list">
+  readonly command: Pick<Plugin.Context["command"], "transform">
+}
+
+export interface CompactionDeps {
+  readonly warn: Warn
+  readonly log: Log
+  readonly now?: () => number
+  readonly sleep?: (ms: number) => Promise<void>
+}
+
+export async function registerCompaction(ctx: Context, deps: CompactionDeps) {
+  const now = deps.now ?? Date.now
+  const sleep = deps.sleep ?? ((ms: number) => Bun.sleep(ms))
+  const modelInfo = createModelCatalog(ctx.model)
+  const sessionModels = new Map<string, ModelRef>()
+  const usage = new Map<string, number>()
+  const requests = new Map<string, SummaryRequest>()
+  const startedManual = new Map<string, boolean>()
+  const compacting = new Set<string>()
+  const breakers = new Map<string, BreakerState>()
+  const yields = new Map<string, CompactionYield>()
+  const suppliedYields = new Map<string, { readonly structuralYield: CompactionYield; readonly keptText: string; readonly contextTokens: number }>()
+  const trackers = new Map<string, RestorationTracker>()
+  const tracker = (sessionID: string) => trackers.get(sessionID) ?? trackers.set(sessionID, createRestorationTracker()).get(sessionID)!
+  const latches = new Map<string, EmergencyPruneLatch>()
+  const reductions = new Map<string, ContextReductionState>()
+  const reductionRequests = new Map<string, ContextReductionRequest>()
+  const handoffs = new Set<string>()
+  const breaker = (sessionID: string) => breakers.get(sessionID) ?? CLOSED
+  const tripped = (sessionID: string) => isTripped(breaker(sessionID), now())
+
+  const summarizer = createSummarizer({
+    generate: (input) => ctx.session.generate(input),
+    modelInfo,
+    takeRequest: (sessionID) => {
+      const request = requests.get(sessionID)
+      requests.delete(sessionID)
+      return request
+    },
+    startedManually: (sessionID) => startedManual.get(sessionID) === true,
+    breakerTripped: tripped,
+    recordFailure: (sessionID) => {
+      const next = recordFailure(breaker(sessionID), now())
+      if (!tripped(sessionID) && isTripped(next, now()))
+        deps.log(`compaction breaker_tripped ${JSON.stringify({ sessionID, failures: next.consecutiveFailures })}`)
+      breakers.set(sessionID, next)
+    },
+    lastYield: (sessionID) => yields.get(sessionID),
+    usage: (sessionID) => usage.get(sessionID),
+    sessionModel: (sessionID) => sessionModels.get(sessionID),
+    supplied: (sessionID, structuralYield, kept) => suppliedYields.set(sessionID, { structuralYield, ...kept }),
+    sleep, now, warn: deps.warn, log: deps.log,
+  })
+  await ctx.session.hook("compaction", safeHook(deps.warn, summarizer.compaction))
+  await ctx.session.hook("generate", safeHook(deps.warn, summarizer.generate))
+  await ctx.session.hook("experimental.model.resolve", safeHook(deps.warn, summarizer.resolve))
+
+  /** 압축을 큐에 넣는다. 이미 도는 압축이 있으면 다시 부르지 않는다. */
+  const requestCompaction = async (sessionID: string, request: SummaryRequest, route: string) => {
+    if (compacting.has(sessionID) && !request.manual) return
+    compacting.add(sessionID)
+    requests.set(sessionID, request)
+    deps.log(`compaction ${route} ${JSON.stringify({ sessionID, tokens: usage.get(sessionID) ?? null })}`)
+    try {
+      await ctx.session.compact({ sessionID })
+    } catch (error) {
+      compacting.delete(sessionID)
+      requests.delete(sessionID)
+      throw error
+    }
+  }
+
+  // 받아들인 압축 뒤의 첫 입력이 복원 내용을 꺼내 그 메시지와 함께 저장한다. 자동 시점보다 먼저 등록한다.
+  await ctx.session.hook("prompt", safeHook(deps.warn, (event: SessionPrompt) => {
+    const restored = trackers.get(event.sessionID) && consumePendingPayload(tracker(event.sessionID))
+    if (restored) event.metadata = { ...event.metadata, [RESTORATION_MARK]: restored }
+  }))
+
+  await ctx.session.hook("prompt", safeHook(deps.warn, async (event: SessionPrompt) => {
+    const tokens = usage.get(event.sessionID)
+    const model = sessionModels.get(event.sessionID)
+    if (tokens === undefined || model === undefined || compacting.has(event.sessionID)) return
+    const { contextWindow } = await modelInfo(model)
+    const pendingPromptTokens = estimateTextTokens(promptText(event))
+    if (tripped(event.sessionID)) return
+    if (isAtHardLimit(tokens, contextWindow, resolveReserveTokens(contextWindow), pendingPromptTokens))
+      return requestCompaction(event.sessionID, { instructions: EMERGENCY_COMPACTION_INSTRUCTIONS, manual: false }, "hard_limit_trigger")
+    if (shouldTriggerCompaction(tokens + pendingPromptTokens, contextWindow, yields.get(event.sessionID)))
+      return requestCompaction(event.sessionID, { instructions: PROACTIVE_COMPACTION_INSTRUCTIONS, manual: false }, "threshold_trigger")
+  }))
+
+  // idle 훅은 opencode 실행 루프 안에서 돈다. 루프는 훅 뒤에 입력만 보고 끝나므로(`core/src/session/runner/llm.ts:203-210`), 훅에서 부른
+  // `session.compact`는 큐에만 남고 돌지 않는다(QA E69 실측). 그래서 훅은 표시만 하고, 실행이 끝난 뒤에 압축을 요청한다.
+  const idleCompactions = new Set<string>()
+  await ctx.session.hook("experimental.idle", safeHook(deps.warn, async (event: SessionIdle) => {
+    const tokens = usage.get(event.sessionID)
+    const model = sessionModels.get(event.sessionID)
+    if (tokens === undefined || model === undefined || compacting.has(event.sessionID) || tripped(event.sessionID)) return
+    const { contextWindow } = await modelInfo(model)
+    if (shouldTriggerCompaction(tokens, contextWindow, yields.get(event.sessionID))) idleCompactions.add(event.sessionID)
+  }))
+
+  await ctx.command.transform((editor) => {
+    editor.add({
+      name: "compact",
+      description: COMPACT_DESCRIPTION,
+      execute: async ({ sessionID, prompt }) => {
+        const instructions = prompt.text.trim()
+        await requestCompaction(sessionID, { ...(instructions ? { instructions } : {}), manual: true }, "manual")
+      },
+    })
+  })
+
+  // 입구 상한(senpi tool-admission.ts). Code Mode 안쪽 호출의 결과는 모델에 바로 가지 않으므로 바꾸지 않는다.
+  await ctx.tool.hook("execute.after", safeHook(deps.warn, async (event: ToolHooks["execute.after"]) => {
+    if (event.status !== "completed") return
+    trackToolCall(tracker(event.sessionID), event.tool, event.input)
+    if (event.codemode) return
+    const model = sessionModels.get(event.sessionID)
+    const contextWindow = model ? (await modelInfo(model)).contextWindow : DEFAULT_CONTEXT_WINDOW
+    const admitted = admitResultBlocks(resultBlocks(event.result), contextWindow)
+    if (admitted) event.result = { ...event.result, content: admitted }
+  }))
+
+  const loadReduction = async (sessionID: string) => {
+    const cached = reductions.get(sessionID)
+    if (cached) return cached
+    const state = readContextReductionState(await ctx.storage.get(REDUCTION_KEY(sessionID))) ?? createContextReductionState()
+    reductions.set(sessionID, state)
+    return state
+  }
+  const persistReduction = async (sessionID: string, state: ContextReductionState, before: string) => {
+    const saved = snapshotReductionState(state)
+    if (JSON.stringify(saved) !== before) await ctx.storage.set(REDUCTION_KEY(sessionID), JSON.parse(JSON.stringify(saved)))
+  }
+
+  // 결정적 축소와 비상 가지치기(senpi context-pipeline.ts). 모든 플러그인의 `context` 훅 뒤에 오도록 마지막에 등록한다.
+  const reduceContext = async (event: SessionContext) => {
+    sessionModels.set(event.sessionID, { id: event.model.id, providerID: event.model.providerID })
+    const restored = withRestoration(event.messages as HookMessage[])
+    if (restored) event.messages = restored as SessionContext["messages"]
+    const info = await modelInfo(event.model)
+    const state = await loadReduction(event.sessionID)
+    if (!handoffs.has(event.sessionID)) delete state.compactionRequired
+    const before = JSON.stringify(snapshotReductionState(state))
+    const messages = event.messages as HookMessage[]
+    const lastYield = yields.get(event.sessionID)
+    const overheadTokens = estimateTotalTokens([{
+      role: "user", content: [{ type: "text", text: `${event.system.map((part) => part.text).join("\n")}\n${JSON.stringify(event.tools)}` }],
+    } as HookMessage])
+    const promptContextWindow = getPromptContextWindow(info.contextWindow, info.maxTokens)
+    const thresholdTokens = info.contextWindow * computeEffectiveThreshold(info.contextWindow, lastYield)
+    const tokens = usage.get(event.sessionID)
+    const breakerFallback = tripped(event.sessionID) && tokens !== undefined && tokens >= thresholdTokens
+    const managed = !info.native
+    const source = managed
+      ? reduceContextWithFrontier(messages, state, {
+          unreducedMessages: messages,
+          contextWindow: info.contextWindow,
+          ceilingTokens: Math.min(promptContextWindow, info.contextWindow - resolveReserveTokens(info.contextWindow), thresholdTokens),
+          overheadTokens,
+          force: breakerFallback,
+        })
+      : messages
+    const latch = latches.get(event.sessionID) ?? { engaged: false }
+    latches.set(event.sessionID, latch)
+    const emergency = hardLimitEmergencyPrune(source, managed && state.engaged ? Math.max(0, promptContextWindow - overheadTokens) : promptContextWindow, latch)
+    const beforePrune = estimateTotalTokens(source) + overheadTokens
+    const afterPrune = estimateTotalTokens(emergency.messages) + overheadTokens
+    if (emergency.needsAggressiveCompaction || emergency.messages !== source)
+      deps.log(`compaction emergency_prune ${JSON.stringify({ sessionID: event.sessionID, tokensBefore: beforePrune, tokens: afterPrune })}`)
+    if (managed && (state.engaged || emergency.messages !== source) &&
+      (emergency.needsAggressiveCompaction || (afterPrune < beforePrune && latch.engaged))) state.compactionRequired = true
+    if (emergency.messages !== messages) event.messages = emergency.messages as SessionContext["messages"]
+    await persistReduction(event.sessionID, state, before)
+    if (!managed) return
+    if (state.compactionRequired) {
+      reductionRequests.delete(event.sessionID)
+      if (handoffs.has(event.sessionID)) return
+      handoffs.add(event.sessionID)
+      await requestCompaction(event.sessionID, { instructions: EMERGENCY_COMPACTION_INSTRUCTIONS, manual: false }, "context_reduction_handoff")
+      return
+    }
+    reductionRequests.set(event.sessionID, { count: messages.length, cut: state.cutIndex, hash: state.prefixHash })
+  }
+
+  const events = ctx.event.subscribe({
+    types: ["session.execution.started", "session.execution.succeeded", "session.step.ended", "session.compaction.started", "session.compaction.ended", "session.compaction.failed", "session.deleted"],
+  })
+  // 하나의 처리 실패가 구독을 멈추지 않도록 사건마다 safeHook으로 감싼다.
+  const onEvent = safeHook(deps.warn, async (event: EventOf<typeof events>) => {
+    const sessionID = event.data.sessionID
+    switch (event.type) {
+      case "session.execution.started":
+        idleCompactions.delete(sessionID)
+        return
+      case "session.execution.succeeded":
+        if (!idleCompactions.delete(sessionID) || compacting.has(sessionID) || tripped(sessionID)) return
+        await requestCompaction(sessionID, { instructions: IDLE_COMPACTION_INSTRUCTIONS, manual: false }, "idle_trigger")
+        return
+      case "session.step.ended": {
+        const tokens = event.data.tokens
+        if (!tokens) return
+        const prompt = tokens.input + tokens.cache.read + tokens.cache.write
+        usage.set(sessionID, prompt)
+        const request = reductionRequests.get(sessionID)
+        const state = reductions.get(sessionID)
+        if (!request || !state) return
+        reductionRequests.delete(sessionID)
+        const before = JSON.stringify(snapshotReductionState(state))
+        recordReductionUsage(state, request, prompt)
+        await persistReduction(sessionID, state, before)
+        return
+      }
+      case "session.compaction.started":
+        compacting.add(sessionID)
+        startedManual.set(sessionID, event.data.reason === "manual")
+        return
+      case "session.compaction.ended": {
+        compacting.delete(sessionID)
+        startedManual.delete(sessionID)
+        handoffs.delete(sessionID)
+        usage.delete(sessionID)
+        reductions.delete(sessionID)
+        reductionRequests.delete(sessionID)
+        await ctx.storage.remove(REDUCTION_KEY(sessionID))
+        const supplied = suppliedYields.get(sessionID)
+        suppliedYields.delete(sessionID)
+        if (supplied) {
+          breakers.set(sessionID, recordSuccess())
+          yields.set(sessionID, supplied.structuralYield)
+        }
+        const model = sessionModels.get(sessionID)
+        const contextWindow = model ? (await modelInfo(model)).contextWindow : DEFAULT_CONTEXT_WINDOW
+        preparePendingPayload(tracker(sessionID), {
+          reason: event.data.reason, compactionID: event.id, contextWindow, usageTokens: supplied?.contextTokens ?? 0,
+          reserveTokens: resolveReserveTokens(contextWindow), keptText: supplied?.keptText ?? "",
+        })
+        return
+      }
+      case "session.compaction.failed":
+        compacting.delete(sessionID)
+        startedManual.delete(sessionID)
+        handoffs.delete(sessionID)
+        suppliedYields.delete(sessionID)
+        requests.delete(sessionID)
+        return
+      case "session.deleted":
+        for (const map of [sessionModels, usage, requests, startedManual, breakers, yields, suppliedYields, latches, reductions, reductionRequests, trackers])
+          map.delete(sessionID)
+        compacting.delete(sessionID)
+        handoffs.delete(sessionID)
+        idleCompactions.delete(sessionID)
+        await ctx.storage.remove(REDUCTION_KEY(sessionID))
+        return
+    }
+  })
+  void safeHook(deps.warn, async () => {
+    for await (const event of events) await onEvent(event)
+  })()
+
+  return { reduceContext }
+}
+
+type EventOf<T> = T extends AsyncIterable<infer E> ? E : never
+
+/** 복원 내용이 있는 사용자 메시지마다 그 바로 뒤에 숨은 사용자 메시지로 넣는다. 없으면 undefined이다. */
+function withRestoration(messages: readonly HookMessage[]): HookMessage[] | undefined {
+  if (!messages.some((message) => typeof message.metadata?.[RESTORATION_MARK] === "string")) return undefined
+  return messages.flatMap((message) => {
+    const restored = message.metadata?.[RESTORATION_MARK]
+    return typeof restored === "string" ? [message, { role: "user", content: [{ type: "text", text: restored }] } as HookMessage] : [message]
+  })
+}
+
+function promptText(event: SessionPrompt): string {
+  return event.prompt.text ?? ""
+}
