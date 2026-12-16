@@ -125,6 +125,23 @@ describe("compaction triggers and context", () => {
     expect(await compactPrompt(host, prompts)).toContain("<custom-instructions>\nProactively compact before the next agent turn.\n</custom-instructions>")
   })
 
+  test("cancelling the queued plugin compaction reopens the automatic trigger even when no compaction runs after it", async () => {
+    // given: 입력 때 임계로 플러그인이 압축을 큐에 넣었다
+    const { host, prompts } = await plugin(128_000, 8_000)
+    await host.fire("context", context([text("u0", "user", "hi")]))
+    await host.deliver(stepEnded(75_000))
+    await host.fire("prompt", prompt("word ".repeat(1_800)))
+
+    // when: E78 실측 순서이다. 그 항목을 취소하고, 압축 없이 다음 응답이 끝난 뒤 다시 임계를 넘는 입력이 온다
+    await host.deliver({ type: "session.inbox.cancelled", id: "evt", created: 0, data: { sessionID: "top", inboxID: "msg_compact1" } } as unknown as ServerEvent)
+    await host.deliver(stepEnded(75_000))
+    await host.fire("prompt", prompt("word ".repeat(1_800)))
+
+    // then: 플러그인이 새 압축을 요청한다
+    expect(host.compacts).toHaveLength(2)
+    expect(await compactPrompt(host, prompts)).toContain("<custom-instructions>\nProactively compact before the next agent turn.\n</custom-instructions>")
+  })
+
   test("an oversized tool result is projected when it is admitted, but a Code Mode inner call is left alone", async () => {
     // given
     const { host } = await plugin(200_000, 32_000)
