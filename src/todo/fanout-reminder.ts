@@ -2,14 +2,13 @@ import type { Plugin } from "@opencode/plugin"
 import type { ToolHooks } from "@opencode/plugin/promise/tool"
 import { safeHook } from "../hooks.ts"
 import type { Log, Warn } from "../hooks.ts"
+import { resultBlocks } from "../tool-result.ts"
 import { TODO_FANOUT_REMINDER } from "../ultrawork/directive.ts"
 import { storedUltraworkArming } from "../ultrawork/inject.ts"
 import { prepareTodoArguments } from "./normalize.ts"
 
 type Context = Pick<Plugin.Context, "tool" | "event"> & { readonly session: Pick<Plugin.Context["session"], "context"> }
 type AfterExecute = ToolHooks["execute.after"]
-type Completed = Extract<AfterExecute, { readonly status: "completed" }>
-type Content = Exclude<Completed["result"]["content"], string | undefined>[number]
 
 const TASK_ADDING_OPS: ReadonlySet<unknown> = new Set(["init", "append"])
 
@@ -17,19 +16,6 @@ function taskAddingOp(input: unknown) {
   const prepared = prepareTodoArguments(input)
   const op = typeof prepared === "object" && prepared !== null ? (prepared as Record<string, unknown>).op : undefined
   return TASK_ADDING_OPS.has(op) ? op : undefined
-}
-
-// opencode가 hook 뒤에 결과를 저장할 때 하는 변환(core tool/runtime.ts normalizeContent)과 같다. 문자열 결과는
-// text 블록 하나가 되고 바이트가 바뀌지 않는다. content가 없으면 output을 문자열로 바꾼다.
-function blocks({ content, output }: Completed["result"]): Content[] {
-  if (typeof content === "string") return [{ type: "text", text: content }]
-  if (content !== undefined && content.length > 0) return [...content]
-  if (typeof output === "string") return [{ type: "text", text: output }]
-  try {
-    return [{ type: "text", text: JSON.stringify(output) ?? String(output) }]
-  } catch { // no-excuse-ok: catch -- opencode's stringify falls back to String the same way
-    return [{ type: "text", text: String(output) }]
-  }
 }
 
 /**
@@ -55,7 +41,7 @@ export async function registerTodoFanoutReminder(ctx: Context, { warn, log }: { 
     if (reminded.has(event.sessionID)) return
     reminded.add(event.sessionID)
     log(`todo-fanout-reminder injected ${JSON.stringify({ sessionID: event.sessionID, op })}`)
-    event.result = { ...event.result, content: [...blocks(event.result), { type: "text", text: TODO_FANOUT_REMINDER }] }
+    event.result = { ...event.result, content: [...resultBlocks(event.result), { type: "text", text: TODO_FANOUT_REMINDER }] }
   }))
   const events = ctx.event.subscribe({ types: ["session.compaction.ended", "session.deleted"] })
   void safeHook(warn, async () => {
