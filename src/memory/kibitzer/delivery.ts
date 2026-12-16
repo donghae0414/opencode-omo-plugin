@@ -65,7 +65,8 @@ function isSteer(value: unknown): value is Steer {
     "text" in value && typeof value.text === "string"
 }
 
-function steerAnchors(messages: readonly RequestMessage[]): Map<string, RequestMessage> {
+/** 요청 메시지 ID마다 그 뒤에 숨은 문맥을 넣을 메시지이다. kibitzer 자식의 steer도 같은 규칙으로 넣는다. */
+export function steerAnchors(messages: readonly RequestMessage[]): Map<string, RequestMessage> {
   const anchors = new Map<string, RequestMessage>()
   let assistant: string | undefined
   for (const message of messages) {

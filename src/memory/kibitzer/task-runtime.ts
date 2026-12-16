@@ -17,6 +17,7 @@ import { KibitzerGrepParams } from "./tools/grep"
 import { KibitzerSessionEntriesParams } from "./tools/session-read"
 import { KibitzerMemoryExpansionParams } from "./tools/memory"
 import { KibitzerNudgeParams } from "./nudge-tool"
+import { steerAnchors } from "./delivery"
 import type { KibitzerToolResult } from "./tools"
 import type { SenpiModelPort } from "../worker/category"
 import { parseAvailableModels } from "../worker/category/registry-models"
@@ -84,11 +85,6 @@ export type KibitzerTaskRuntime = Awaited<ReturnType<typeof loadKibitzerTaskRunt
 
 /** 자식 대화 파일 `child.jsonl`의 크기 상한(바이트). 이 크기를 넘기는 줄은 쓰지 않는다. */
 export const KIBITZER_CHILD_TRANSCRIPT_MAX_BYTES = 1_048_576
-/** 한 줄 안의 글 필드 하나의 상한(문자). */
-const CHILD_TRANSCRIPT_FIELD_MAX_CHARS = 8192
-
-// omo의 자식 세션 JSONL처럼 자식 대화의 글은 가리지 않고 원문 그대로 쓴다. 상한까지만 쓴다.
-const auditText = (text: string) => text.slice(0, CHILD_TRANSCRIPT_FIELD_MAX_CHARS)
 
 /** 자식이 새로 만든 assistant 메시지의 내용(글, 추론, 도구 호출과 결과)을 대화 순서대로 감사 기록 항목으로 바꾼다. */
 function assistantAuditEntries(content: unknown): Array<Record<string, unknown>> {
@@ -97,14 +93,14 @@ function assistantAuditEntries(content: unknown): Array<Record<string, unknown>>
   for (const part of content) {
     if (!isRecord(part)) continue
     if ((part.type === "text" || part.type === "reasoning") && typeof part.text === "string") {
-      entries.push({ kind: part.type === "text" ? "assistant" : "reasoning", text: auditText(part.text) })
+      entries.push({ kind: part.type === "text" ? "assistant" : "reasoning", text: part.text })
     } else if (part.type === "tool" && isRecord(part.state)) {
       const state = part.state
-      entries.push({ kind: "tool_call", id: part.id, name: part.name, input: auditText(JSON.stringify(state.input ?? null)) })
+      entries.push({ kind: "tool_call", id: part.id, name: part.name, input: JSON.stringify(state.input ?? null) })
       if (state.status === "completed" || state.status === "error") {
         const error = isRecord(state.error) ? state.error.message : undefined
         const text = textOf(state.content) || (typeof error === "string" ? error : "")
-        entries.push({ kind: "tool_result", id: part.id, status: state.status, text: auditText(text) })
+        entries.push({ kind: "tool_result", id: part.id, status: state.status, text })
       }
     }
   }
@@ -123,6 +119,8 @@ const schemas = {
 const scoped = (name: string) => "omo_kibitzer_" + name
 const names = new Set(Object.keys(schemas).map(scoped))
 
+type Placed = { readonly anchor: string | undefined; readonly text: string }
+
 type Host = {
   readonly session: Pick<Plugin.Context["session"], "hook" | "get" | "list" | "create" | "prompt" | "context" | "interrupt" | "wait" | "remove">
   readonly tool: Pick<Plugin.Context["tool"], "transform">
@@ -137,6 +135,22 @@ export async function registerKibitzerRuntime(ctx: Host, directory: string, warn
     const done = task.then(() => {}, warn).finally(() => work.delete(done))
     work.add(done)
     return done
+  }
+  // 감사 파일은 부모 세션마다 하나이고 여러 자식 세대가 같이 쓴다. 크기 확인과 쓰기를 파일마다 한 줄로 세워
+  // 상한을 넘기지 않고 줄 순서도 섞이지 않게 한다.
+  const audits = new Map<string, Promise<void>>()
+  function appendAudit(dir: string, line: string) {
+    const file = join(dir, "child.jsonl")
+    const next = (audits.get(file) ?? Promise.resolve()).then(async () => {
+      await mkdir(dir, { recursive: true, mode: 0o700 })
+      const bytes = await stat(file).then((info) => info.size, (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error
+        return 0
+      })
+      if (bytes + Buffer.byteLength(line) <= KIBITZER_CHILD_TRANSCRIPT_MAX_BYTES) await appendFile(file, line, { mode: 0o600 })
+    })
+    const tail = track(next).finally(() => { if (audits.get(file) === tail) audits.delete(file) })
+    audits.set(file, tail)
   }
   const persona = loadKibitzerPersona()
   await ctx.agent.transform((editor) => {
@@ -206,26 +220,29 @@ export async function registerKibitzerRuntime(ctx: Host, directory: string, warn
     let lastAssistant: string | undefined
     let steers: string[] = []
     let submitted: string[] = []
-    let steeredContext: string[] = []
+    // senpi는 소비한 steer를 자식 세션 기록에 남긴다(agent-session.ts:5121-5132). 여기서는 steer가 opencode 기록에 없으므로
+    // 넣은 위치(기준 메시지 ID)와 함께 둔다. 소비를 확인한 steer(`kept`)는 이 자식의 뒤 요청마다 같은 위치에 한 번 넣는다.
+    // 이번 실행에서 아직 확인하지 못한 steer(`provisional`)는 실행이 끝나면 버린다. sidecar가 그 봉투를 follow-up으로 다시 보낸다.
+    let kept: Placed[] = []
+    let provisional: Placed[] = []
+    // assistant 차례 뒤에 들어간 steer의 감사 줄이다. 그 assistant 줄을 쓴 뒤에 쓴다.
+    let unaudited: Placed[] = []
     const calls = new Set<string>()
-    let audit = Promise.resolve()
-    // omo처럼 자식 대화 전체(입력, assistant 차례, 도구 호출과 결과)를 비공개 sidecar 디렉터리의 child.jsonl에 쓴다.
-    // 보존은 상위 디렉터리를 정리하는 observe 보존 규칙이 맡는다.
-    const record = (kind: string, fields: Record<string, unknown> = {}) => {
-      audit = track(audit.then(async () => {
-        await mkdir(spec.sessionDir, { recursive: true, mode: 0o700 })
-        const file = join(spec.sessionDir, "child.jsonl")
-        const bytes = await stat(file).then((info) => info.size, (error: NodeJS.ErrnoException) => {
-          if (error.code !== "ENOENT") throw error
-          return 0
-        })
-        const line = JSON.stringify({ at: now(), kind, ...fields }) + "\n"
-        if (bytes + Buffer.byteLength(line) <= KIBITZER_CHILD_TRANSCRIPT_MAX_BYTES) await appendFile(file, line, { mode: 0o600 })
-      }))
+    // omo처럼 자식 대화 전체(입력, assistant 차례, 도구 호출과 결과)를 비공개 sidecar 디렉터리의 child.jsonl에
+    // 가리거나 자르지 않고 쓴다. 보존은 상위 디렉터리를 정리하는 observe 보존 규칙이 맡는다.
+    const record = (kind: string, fields: Record<string, unknown> = {}) =>
+      appendAudit(spec.sessionDir, JSON.stringify({ at: now(), kind, ...fields }) + "\n")
+    const recordSteers = (anchor: string | undefined) => {
+      const due = unaudited.filter((placed) => anchor === undefined || placed.anchor === anchor)
+      unaudited = unaudited.filter((placed) => !due.includes(placed))
+      for (const placed of due) record("input", { source: "steer", text: placed.text })
     }
     const consumed = () => {
       for (const content of submitted) listener?.({ type: "message_end", message: { role: "user", content } })
+      for (const placed of provisional) listener?.({ type: "message_end", message: { role: "user", content: placed.text } })
       submitted = []
+      kept.push(...provisional)
+      provisional = []
     }
     function prepare(event: SessionContext) {
       const definitions = event.tools
@@ -247,12 +264,27 @@ export async function registerKibitzerRuntime(ctx: Host, directory: string, warn
         submitted.push(prompt)
         prompt = ""
       }
-      for (const text of steers) record("input", { source: "steer", text: auditText(text) })
       // steer로 새 실행을 만들지 않는다. 이 경계를 놓친 봉투만 settle에서 followUp으로 보낸다.
-      steeredContext.push(...steers)
-      submitted.push(...steers)
-      for (const text of steeredContext) event.messages.push({ role: "user", content: [{ type: "text", text }] })
+      const anchors = steerAnchors(event.messages)
+      const last = [...anchors.keys()].at(-1)
+      // 기준이 이번 실행의 assistant이면 그 차례의 감사 줄 뒤에 쓴다. 사용자 입력이면 지금 쓴다.
+      const afterAssistant = event.messages.some((message) => message.id === last && message.role === "assistant")
+      for (const text of steers) {
+        const placed = { anchor: last, text }
+        provisional.push(placed)
+        if (afterAssistant) unaudited.push(placed)
+        else record("input", { source: "steer", text })
+      }
       steers = []
+      const placedAt = new Map<SessionContext["messages"][number], string[]>()
+      for (const placed of [...kept, ...provisional]) {
+        const message = placed.anchor === undefined ? event.messages.at(-1) : anchors.get(placed.anchor)
+        if (message === undefined) continue
+        placedAt.set(message, [...placedAt.get(message) ?? [], placed.text])
+      }
+      for (let index = 0; index < event.messages.length; index++) {
+        for (const text of placedAt.get(event.messages[index]!) ?? []) event.messages.splice(++index, 0, { role: "user", content: [{ type: "text", text }] })
+      }
     }
     async function execute(name: string, id: string, args: unknown, signal: AbortSignal): Promise<KibitzerToolResult> {
       const tool = spec.memberScopedTools.find((entry) => entry.name === name)
@@ -278,10 +310,11 @@ export async function registerKibitzerRuntime(ctx: Host, directory: string, warn
       last = undefined
       steers = []
       submitted = []
-      steeredContext = []
+      provisional = []
+      unaudited = []
       calls.clear()
       record("start")
-      record("input", { source: promptKind, text: auditText(prompt) })
+      record("input", { source: promptKind, text: prompt })
       try {
         await ctx.session.prompt({ sessionID, text: prompt })
         if (aborted) await ctx.session.interrupt({ sessionID })
@@ -294,10 +327,12 @@ export async function registerKibitzerRuntime(ctx: Host, directory: string, warn
           lastAssistant = message.id
           last = textOf(message.content)
           for (const { kind, ...fields } of assistantAuditEntries(message.content)) record(String(kind), fields)
+          recordSteers(message.id)
           const tokens = message.tokens
           const usage = tokens && { input: tokens.input, output: tokens.output, cacheRead: tokens.cache.read, cacheWrite: tokens.cache.write }
           listener?.({ type: "message_end", message: { role: "assistant", provider: message.model.providerID, model: message.model.id, usage } })
         }
+        recordSteers(undefined)
         record("end", { outcome: info.outcome })
         if (aborted || info.outcome === "interrupted") return { status: "cancelled" }
         if (info.outcome !== "succeeded") return { status: "error", failure: { message: "kibitzer execution failed" } }
