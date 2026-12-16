@@ -90,7 +90,10 @@ export default Plugin.define({
     })
     await ctx.session.hook("title", (event) => capture("title", event))
     await ctx.session.hook("generate", (event) => capture("generate", event, event.tools))
-    await ctx.session.hook("compaction", (event) => capture("compaction", event, event.tools))
+    await ctx.session.hook("compaction", async (event) => {
+      capture("compaction", event, event.tools)
+      await e58.compaction(event)
+    })
     // 권한 평가마다 동작, 자원, 앞 플러그인의 훅이 지난 뒤의 결과를 남긴다. QA는 사람이 답할 수 없으므로 남은 `ask`는 기록한 뒤 `deny`로 바꾼다.
     const evaluations = new Map<string, Array<{ readonly action: string; readonly resources: readonly string[]; readonly effect: string }>>()
     await ctx.permission.hook("evaluate", (event) => {

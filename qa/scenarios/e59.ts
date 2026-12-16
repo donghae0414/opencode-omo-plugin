@@ -85,12 +85,28 @@ export async function e59(host: QaHost) {
   async function compactThenPrompt(round: number, previous: number, text: string, excluded: readonly string[]) {
     const before = await host.contexts(parent, `before${round}`)
     const cursor = feed.events.length
-    await host.client.session.compact({ sessionID: parent.sessionID }, host.options)
+    // 압축 요청을 멈춘 동안에도 힌트는 대기 중이어야 한다. 플러그인의 `compaction` 훅은 이미 지났다.
+    await noteControl("arm-compaction")
+    let heldPending: string | undefined
+    try {
+      await host.client.session.compact({ sessionID: parent.sessionID }, host.options)
+      check(await until(async () => (await noteControl("status")).compactionHeld === true ? true : undefined, 30_000, host.options.signal),
+        "the compaction request never reached the probe")
+      heldPending = await pending()
+    } finally {
+      await noteControl("compaction")
+    }
+    host.observations[`pendingWhileCompactionHeld${round}`] = heldPending ?? null
+    // 이번 압축 전에 받은 힌트(마지막)는 아직 대기 중이다. 그 전 힌트는 앞 압축이 이미 지웠다.
+    check(heldPending?.includes(excluded.at(-1)!) === true, "the compaction hook took the pending hint before the compaction finished")
     const ended = await feed.wait("session.compaction.ended", { after: cursor, match: parentEvent })
     check(ended.type === "session.compaction.ended" && ended.data.reason === "manual", "manual compaction did not finish")
     await host.idle(parent)
     const pendingBeforePrompt = await pending()
     await host.prompt(parent, text)
+    // `ended` 사건은 구독으로 온다. 그 처리 전에는 파일이 남아 있을 수 있다(관측만 한다). 다음 주 요청은 압축을 먼저 처리하므로
+    // 그 요청 뒤에는 압축 전 힌트가 대기 파일에도 요청에도 없어야 한다.
+    const pendingAfterPrompt = await pending()
     const requests = (await host.contexts(parent, `primaryAfter${round}`)).slice(before.length)
     const compactRequests = await host.contexts(parent, `compactionAfter${round}`, host.env.work, "compaction")
     const { data: list } = await host.client.message.list({ sessionID: parent.sessionID, order: "asc", limit: 100 }, host.options)
@@ -115,10 +131,10 @@ export async function e59(host: QaHost) {
     host.observations[`round${round}`] = {
       ended: ended.created, nextPrimary: next.at, gapMs, keepID: latest.metadata.keepID,
       expected, droppedIDs: dropped.map(message => message.id), finishedTools, countLines: countLines(next),
-      pendingBeforePrompt: pendingBeforePrompt ?? null,
+      pendingBeforePrompt: pendingBeforePrompt ?? null, pendingAfterPrompt: pendingAfterPrompt ?? null,
     }
     check(gapMs >= 0, "the next primary request preceded compaction end")
-    check(pendingBeforePrompt === undefined && compactRequests.length === round &&
+    check(!excluded.some(hint => pendingAfterPrompt?.includes(hint)) && compactRequests.length === round &&
       !JSON.stringify([next.messages, ...compactRequests.map(request => request.messages)]).includes("<recalled-memory source=") &&
       !excluded.some(hint => JSON.stringify([next.messages, ...compactRequests.map(request => request.messages)]).includes(hint)),
     "a pre-compaction nudge remained pending or appeared in a request")

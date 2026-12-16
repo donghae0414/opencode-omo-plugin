@@ -237,12 +237,6 @@ async function full(env: Env, host: QaHost, size: Size) {
   }
   const body = open.panel.body
   if (firstResult(open.panel) !== 1) record.fail("the open panel does not show result 1")
-  // 첫 결과의 스니펫은 패널 폭보다 길다. 접힌 행들에 빠진 글자 없이 순서대로 있어야 한다.
-  const snippet = lines[3]!
-  const wrapped = drawnRows(open.panel, snippet)
-  record.wrapped[snippet] = wrapped
-  if (wrapped === 0) record.fail(`the first snippet is not drawn whole and in order: ${JSON.stringify(snippet)}`)
-  else if (size.name === "narrow" && wrapped < 2) record.fail("the first snippet did not wrap on the narrow screen, so the check proves nothing")
   await record.shoot("open", open)
 
   /** 키를 보내고 본문이 `done`이 될 때까지 기다린다. 그렇게 되지 않으면 실패를 기록한다. */
@@ -267,6 +261,18 @@ async function full(env: Env, host: QaHost, size: Size) {
   const end = await press("end", panel => panel.body.findLast(row => row.trim() !== "")?.trim() === lines.at(-1)!.trim(),
     `show the last line ${JSON.stringify(lines.at(-1))}`)
   if (end) await record.shoot("end", end)
+  // 본문 폭보다 긴 스니펫은 여러 행으로 접힌다. 찍은 화면 가운데 하나에 그런 스니펫 하나가 빠진 글자 없이 연속 행에 순서대로 있어야 한다.
+  // 한 행이 결과의 일부인지만 보면(`exact`) 잘린 접두사나 빠진 중간 조각도 통과한다.
+  const width = open.panel.right - open.panel.left - 2 - 3
+  const long = lines.filter(line => /^ {3}(?!entry )\S/.test(line) && line.length - 3 > width)
+  for (const view of [open, down, page, end]) {
+    if (!view?.panel) continue
+    for (const snippet of long) {
+      const rows = drawnRows(view.panel, snippet)
+      if (rows > 0) record.wrapped[snippet] = Math.max(record.wrapped[snippet] ?? 0, rows)
+    }
+  }
+  if (!Object.values(record.wrapped).some(rows => rows >= 2)) record.fail(`no snippet longer than the panel (${long.length} of them) was drawn whole across wrapped rows`)
   await press("home", atTop, "move the text back to the top")
   terminal.write(wheelDown(open.panel.left + 8, open.panel.head + 4))
   const wheeled = await watch.panel(panel => !atTop(panel))
@@ -363,7 +369,7 @@ async function run(): Promise<number> {
       pass: failures.length === 0, failures, plugin: host.pluginSources[env.work], sizes: SIZES,
       queries: { full: QUERY, few: FEW, none: NO_MATCH },
       states: Object.fromEntries(records.flatMap(record => Object.entries(record.states).map(([state, shown]) => [`${record.prefix}-${state}`, shown]))),
-      wrapped: Object.fromEntries(records.map(record => [record.prefix, record.wrapped])),
+      wrapped: Object.fromEntries(records.filter(record => Object.keys(record.wrapped).length > 0).map(record => [record.prefix, record.wrapped])),
     }, null, 2)}\n`)
     for (const record of records) {
       for (const [state, shown] of Object.entries(record.states)) {

@@ -101,6 +101,9 @@ export async function e57(host: QaHost) {
   await seed(paths.repo)
   const fixture = join(host.env.work, "postgresql-vacuum-freeze.txt")
   await writeFile(fixture, "E57_WORKSPACE_READ_OK\n")
+  // 두 번째 입력은 두 번째 노트와 일치하는 낱말이 없다. 그 경로는 첫 read의 결과에만 있다. 그래서 그 노트의 wake는 두 번째 read 호출에서만 온다.
+  const pointer = join(host.env.work, "e57-pointer.txt")
+  await writeFile(pointer, `${fixture}\n`)
   await host.plugin()
   await host.plugin(host.env.work, "qa-tool-probe")
   const feed = await host.events()
@@ -133,13 +136,18 @@ export async function e57(host: QaHost) {
   check((await host.toolEvents(parent, "inputParentTools")).length === 0, "the input-only parent turn called a tool")
   await verifyMain(host, feed, parent, 1)
 
-  await host.prompt(parent, `For ${SECOND}, call read exactly once on the absolute path "${fixture}". Then reply DONE without any other tools.`)
+  const toolPrompt = `Call read exactly once on the absolute path "${pointer}". The file holds one absolute path; call read exactly once on that path. ` +
+    "Then reply DONE without any other tools."
+  check(!/postgres|vacuum|freeze|maintenance/i.test(toolPrompt), "the control input names the second note")
+  await host.prompt(parent, toolPrompt)
   const second = await waitWakes(wakesPath, 2, "toolTurnWakes")
   const hookEvents = await host.toolEvents(parent, "toolTurnParentTools")
-  check(hookEvents.length === 2 && hookEvents[0]?.hook === "before" && hookEvents[0].tool === "read" &&
-    hookEvents[1]?.hook === "after" && hookEvents[1].id === hookEvents[0].id &&
-    hookEvents[1].status === "completed" && JSON.stringify(hookEvents[1].content).includes("E57_WORKSPACE_READ_OK"),
-    "the tool turn did not complete exactly one call through the parent's own read tool")
+  const reads = [0, 2].map(index => ({ before: hookEvents[index], after: hookEvents[index + 1] }))
+  check(hookEvents.length === 4 && reads.every(({ before, after }) => before?.hook === "before" && before.tool === "read" &&
+    after?.hook === "after" && after.id === before.id && after.status === "completed") &&
+    JSON.stringify(reads[0]?.before?.input).includes("e57-pointer.txt") && JSON.stringify(reads[1]?.before?.input).includes("postgresql-vacuum-freeze.txt") &&
+    JSON.stringify(reads[1]?.after?.content).includes("E57_WORKSPACE_READ_OK"),
+    "the tool turn did not read the pointer and then the fixture through the parent's own read tool")
   const followUps = await verifyChild(host, childID, "toolTurnChild")
   check(followUps.length > initial.length && childCreations(feed, after).length === 1, "follow-up did not reuse the original kibitzer session")
   await verifyMain(host, feed, parent, 2)
@@ -162,12 +170,19 @@ export async function e57(host: QaHost) {
   const childAudit = await jsonLines<{ kind: string; source?: string }>(childPath)
   host.observations.finalWakes = finalWakes
   host.observations.childAudit = childAudit.map(({ kind, source }) => ({ kind, source }))
-  check(finalWakes.length >= second.length && finalWakes.length <= 3 &&
+  check(finalWakes.length === 2 &&
     finalWakes.every((wake, i) => wake.sessionId === parent.sessionID && wake.generation === 1 && wake.wake === i + 1) &&
-    finalWakes.slice(1).reduce((count, wake) => count + 1 + wake.steered, 0) <= 2,
-    "one tool call added more than one wake beyond the second input, or replaced the child")
+    finalWakes[1]!.steered === 0 && finalWakes[1]!.candidateCount >= 1,
+    "the non-matching input woke the child, or the matching read call did not start exactly one wake")
   check(childAudit.some(row => row.kind === "input" && row.source === "seed") &&
     childAudit.some(row => row.kind === "input" && row.source === "follow_up"), "the child JSONL did not record seed and follow-up inputs")
+  // 도구 호출이 깨운 wake의 입력만 두 번째 노트를 싣는다. 입력 wake(seed)는 그 노트를 싣지 않는다.
+  const childRows = await jsonLines<{ kind: string; source?: string; text?: string }>(childPath)
+  const toolWake = childRows.filter(row => row.kind === "input" && row.text?.includes("notes/vacuum.md"))
+  host.observations.toolCallWakeInputs = toolWake.map(({ source }) => source)
+  check(toolWake.length >= 1 && toolWake.every(row => row.source !== "seed") &&
+    !childRows.some(row => row.kind === "input" && row.source === "seed" && row.text?.includes("notes/vacuum.md")),
+    "the second note did not reach the child through a wake that the read call started")
   // omo처럼 자식 기록은 원문이다. 부모 쪽 wake 기록에는 이 값이 없다.
   const childText = await readFile(childPath, "utf8")
   const wakesText = await readFile(wakesPath, "utf8")

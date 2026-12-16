@@ -82,7 +82,7 @@ export async function e58(host: QaHost) {
     return reply.output
   }
 
-  async function waitGate(key: "toolHeld" | "childHeld") {
+  async function waitGate(key: "toolHeld" | "childHeld" | "compactionHeld") {
     check(await until(async () => (await control("status"))[key] === true ? true : undefined, 30_000, host.options.signal),
       `the E58 probe never reached ${key}`)
   }
@@ -230,8 +230,25 @@ export async function e58(host: QaHost) {
   const storedGenerate = await host.contexts(parent, "generateWithStoredRecall", host.env.work, "generate")
   check(storedGenerate.length === 1 && !hasRecall(storedGenerate[0]!), "generate replayed a stored recall block")
   await accepted(COMPACT, "stillPendingBeforeCompaction")
-  await host.client.session.compact({ sessionID: parent.sessionID }, host.options)
+  // 압축 요청을 멈춘다. 플러그인의 `compaction` 훅은 이미 지났다. 그 훅이 힌트를 지우면 안 되고, 압축이 끝난 뒤에만 지워야 한다.
+  await control("arm-compaction")
+  // 위의 재시작이 처음 사건 스트림을 닫았다. 재시작 뒤의 스트림을 쓴다.
+  const live = await host.events()
+  const compacted = live.events.length
+  try {
+    await host.client.session.compact({ sessionID: parent.sessionID }, host.options)
+    await waitGate("compactionHeld")
+    await accepted(COMPACT, "pendingWhileCompactionHeld")
+  } finally {
+    await control("compaction")
+  }
+  await live.wait("session.compaction.ended", { after: compacted, match: parentEvent })
   await host.idle(parent)
+  const cleared = await until(async () => await readFile(pending, "utf8").then(() => undefined, (error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error
+    return true
+  }), 30_000, host.options.signal)
+  check(cleared === true, "the pending hint survived the finished compaction")
   const compaction = await host.contexts(parent, "compactionRequests", host.env.work, "compaction")
   check(compaction.length > 0 && compaction.every(request => !hasRecall(request)), "compaction did not run cleanly")
 }
