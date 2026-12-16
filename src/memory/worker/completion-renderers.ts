@@ -1,3 +1,4 @@
+import { rememberedTitle, shortSha } from "../memory-notice-spec"
 import type { NoticeSpec } from "./notice-box"
 import { normalizeRendererText } from "./renderer-text"
 import {
@@ -15,19 +16,6 @@ import { sanitizeReflectionReport, type ReflectionRecap } from "./reflection-rec
 // health and park alerts instead.
 
 type ReflectionCompletionEntry = ReflectionCompletionRecord & { readonly recap?: ReflectionRecap }
-
-// opencode-omo-plugin: omo `memory-notice-spec.ts`의 `REMEMBERED_TITLE`, `rememberedTitle`, `shortSha`이다. 그 파일의 write notice
-// 부분은 이 플러그인에 없으므로 이 세 개만 여기에 둔다.
-const REMEMBERED_TITLE = "Remembered"
-
-function rememberedTitle(detail?: string): string {
-  return `● ${joinFields([REMEMBERED_TITLE, detail])}`
-}
-
-function shortSha(sha: string): string | undefined {
-  const normalized = normalizeRendererText(sha).slice(0, 7)
-  return normalized.length === 0 ? undefined : normalized
-}
 
 export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletionEntry> = (entry) => {
   const record = entry.data

@@ -105,6 +105,7 @@ export type MemoryAgentOverrides = {
   readonly recall?: MemoryRecallLayer
   /** 아무 코드도 읽지 않는다. omo도 `search.enabled`를 읽는 곳이 없다. */
   readonly search?: { readonly enabled?: boolean }
+  readonly write_notice?: { readonly enabled?: boolean }
 }
 
 /** omo `OmoMemoryPeopleSchema`(`schema/memory.ts:144-150`)와 같은 키와 같은 기본값이다. people 기록과 facts의 사람 라우팅이다. */
@@ -130,6 +131,8 @@ export type MemorySettings = {
   readonly reflection: MemoryReflectionSettings
   /** omo `OmoMemorySoulSchema`이다. */
   readonly soul: { readonly edit_notice: boolean }
+  /** omo `OmoMemoryWriteNoticeSchema`이다. 켜지면 커밋한 memory 쓰기와 거부된 쓰기마다 TUI 알림 하나를 보낸다(`src/memory/tool.ts`). */
+  readonly writeNotice: { readonly enabled: boolean }
   readonly dream: MemoryDreamSettings
   readonly runtime: MemoryRuntimeSettings
   readonly people: MemoryPeopleSettings
@@ -164,6 +167,7 @@ const MEMORY_DEFAULTS: MemorySettings = {
     sandbox: "auto",
   },
   soul: { edit_notice: true },
+  writeNotice: { enabled: true },
   dream: { enabled: true, idle_minutes: 30, min_hours_between: 24, shutdown_launch: true, auto_select_max: 5, auto_select_max_chars: 150000 },
   runtime: {
     retention_days: 7,
@@ -190,7 +194,7 @@ const MEMORY_DEFAULTS: MemorySettings = {
 }
 const MEMORY_KEYS = new Set([
   "enabled", "agent", "auto_identity", "projection", "compile_warn_tokens", "facts", "agreements", "nudge", "reflection", "soul", "dream",
-  "runtime", "people", "recall", "project_scope", "search", "agents",
+  "runtime", "people", "recall", "project_scope", "search", "write_notice", "agents",
 ])
 const RECALL_KEYS = new Set([
   "enabled", "max_items", "category", "event_caps", "sidecar_max_tokens", "max_concurrent_wakes", "tool_budget", "query_expansion",
@@ -206,7 +210,8 @@ const RUNTIME_KEYS = new Set([
 const REFLECTION_KEYS = new Set(["enabled", "trigger", "merge", "category", "timeout_minutes", "max_concurrent_runs", "sandbox"])
 const TRIGGER_KEYS = new Set(["step_count", "on_compaction"])
 const SOUL_KEYS = new Set(["edit_notice"])
-const AGENT_KEYS = new Set(["reflection", "soul", "nudge", "facts", "dream", "runtime", "people", "recall", "search"])
+const WRITE_NOTICE_KEYS = new Set(["enabled"])
+const AGENT_KEYS = new Set(["reflection", "soul", "nudge", "facts", "dream", "runtime", "people", "recall", "search", "write_notice"])
 const isMerge = (item: unknown): item is "auto" | "integration" => item === "auto" || item === "integration"
 const isSandbox = (item: unknown): item is "auto" | "required" | "off" => item === "auto" || item === "required" || item === "off"
 const isName = (item: unknown): item is string => typeof item === "string" && item.length > 0
@@ -281,6 +286,7 @@ function readMemory(value: unknown, report: (problem: string) => void): MemorySe
     },
     reflection: readReflection("memory.reflection", value.reflection, MEMORY_DEFAULTS.reflection, report),
     soul: { edit_notice: readSection("memory.soul", value.soul, SOUL_KEYS, report).pick("edit_notice", isBoolean, MEMORY_DEFAULTS.soul.edit_notice, "true or false") },
+    writeNotice: { enabled: section("write_notice", WRITE_NOTICE_KEYS).pick("enabled", isBoolean, MEMORY_DEFAULTS.writeNotice.enabled, "true or false") },
     dream: readDream("memory.dream", value.dream, MEMORY_DEFAULTS.dream, report),
     runtime: readRuntime("memory.runtime", value.runtime, MEMORY_DEFAULTS.runtime, report),
     people: readPeople("memory.people", value.people, MEMORY_DEFAULTS.people, report),
@@ -412,9 +418,11 @@ function readAgents(value: unknown, report: (problem: string) => void): Record<s
     const recallLayer = readRecall(`${name}.recall`, entry.recall, {}, report)
     const recall = { ...definedFields({ ...recallLayer, event_caps: undefined }), ...(Object.keys(definedFields(recallLayer.event_caps ?? {})).length === 0 ? {} : { event_caps: definedFields(recallLayer.event_caps ?? {}) }) }
     const search = definedFields({ enabled: readSection(`${name}.search`, entry.search, SEARCH_KEYS, report).pick("enabled", isBoolean, undefined, "true or false") })
+    const writeNotice = definedFields({ enabled: readSection(`${name}.write_notice`, entry.write_notice, WRITE_NOTICE_KEYS, report).pick("enabled", isBoolean, undefined, "true or false") })
     result[id] = {
       ...(entry.recall === undefined ? {} : { recall }),
       ...(entry.search === undefined ? {} : { search }),
+      ...(entry.write_notice === undefined ? {} : { write_notice: writeNotice }),
       ...(entry.people === undefined ? {} : { people }),
       ...(entry.dream === undefined ? {} : { dream }),
       ...(entry.runtime === undefined ? {} : { runtime }),

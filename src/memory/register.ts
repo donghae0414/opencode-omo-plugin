@@ -8,7 +8,7 @@ import { createMemoryRecallWiring, createSharedRecallCorpusCache, resolveAgentRe
 import { createProjectMemoryScope } from "./project-memory-nudge"
 import { memoryConfig } from "./worker/config"
 import { createModelRegistry } from "./worker/model-registry"
-import { noticeToast } from "./worker/notice-box"
+import { noticeToast, type NoticeSpec } from "./worker/notice-box"
 import { createKibitzerComposition, type KibitzerComposition } from "./kibitzer"
 import { bindKibitzerInputs, createKibitzerEvents } from "./kibitzer/hooks"
 import { registerKibitzerRuntime } from "./kibitzer/task-runtime"
@@ -111,6 +111,13 @@ export async function registerMemory(
   const tool = {
     session: ctx.session,
     warn: options.warn,
+    // omo `resolveWriteNoticeEnabled`: identity 덮어쓰기가 있으면 그 값이다. 오너 결정 B3-Q6에 따라 TUI toast이다.
+    writeNotice: {
+      enabled: (identity: string | undefined) =>
+        (identity === undefined ? undefined : settings.agents[identity]?.write_notice?.enabled) ?? settings.writeNotice.enabled,
+      notify: (sessionID: string, spec: NoticeSpec) => void options.notify(sessionID, noticeToast(spec)).catch(options.warn),
+      now,
+    },
     ...(options.callTimeoutMs === undefined ? {} : { callTimeoutMs: options.callTimeoutMs }),
   }
   if (!settings.enabled) {

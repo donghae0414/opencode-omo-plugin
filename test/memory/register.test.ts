@@ -551,7 +551,8 @@ describe("memory wiring", () => {
 
   it("/agreements adds, acknowledges and drops the person's agreements as human-command commits", async () => {
     // given: needs-human이 된 자동 항목 하나
-    const { run, identity, notices, command } = await fixture()
+    // 이 테스트는 agreements 알림만 본다. memory 쓰기 알림은 끈다.
+    const { run, identity, notices, command } = await fixture({ write_notice: { enabled: false } })
     await run("s1", create)
     const { paths } = await identity("s1")
     seedLedger(paths.repo, [flagged])
@@ -594,7 +595,8 @@ describe("memory wiring", () => {
 
   it("announces a newly needs-human agreement once, next to the prompt it was read on", async () => {
     // given: 원장에 needs-human 항목 하나가 커밋되어 있다
-    const { host, run, identity, notices } = await fixture()
+    // 이 테스트는 agreements 알림만 본다. memory 쓰기 알림은 끈다.
+    const { host, run, identity, notices } = await fixture({ write_notice: { enabled: false } })
     await run("s1", create)
     const { paths } = await identity("s1")
     seedLedger(paths.repo, [flagged])
