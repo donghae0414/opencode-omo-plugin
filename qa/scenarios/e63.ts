@@ -80,28 +80,8 @@ export async function e63(host: QaHost) {
     "the outer read result has no separate project memory nudge block")
   check((await toolText(host, session, "touchTranscript")).includes(`[Project memory: ${child}]`), "the model-facing read result has no nudge")
 
-  // when / then: grant된 노트는 묻지 않고 읽힌다
-  await host.prompt(session, once(`Call the read tool exactly once with path "${note}".`))
-  check((await toolText(host, session, "noteTranscript")).includes(NOTE_BODY), "the granted project note was not read")
-  const noteDir = `${join(project.paths.repo, "reference")}/*`
-  const evaluations = await host.permissions(session, "noteEvaluations")
-  check(evaluations.some((entry) => entry.action === "external_directory" && entry.resources.includes(noteDir) && entry.effect === "allow"),
-    "the granted note's external_directory ask was not allowed")
-
-  // when / then: 사용자 deny 규칙이 있는 grant된 노트는 계속 막힌다
-  await host.prompt(session, once(`Call the read tool exactly once with path "${denied}".`))
-  check(!(await toolText(host, session, "deniedTranscript")).includes(DENIED_BODY), "the user's deny rule did not block the granted note")
-  const deniedDir = `${join(project.paths.repo, "reference-denied")}/*`
-  check((await host.permissions(session, "deniedEvaluations")).some((entry) =>
-    entry.action === "external_directory" && entry.resources.includes(deniedDir) && entry.effect === "deny"), "the deny rule was not kept as deny")
-
-  // when / then: 같은 repo의 git 메타데이터는 guard가 막는다
-  const gitConfig = join(project.paths.repo, ".git", "config")
-  await host.prompt(session, once(`Call the read tool exactly once with path "${gitConfig}".`))
-  check((await toolText(host, session, "gitTranscript")).includes(`cross-identity memory access denied: read to ${gitConfig} belongs to another memory identity`),
-    "the granted project's git metadata read was not denied with the omo text")
-
-  // when: 자식 노트와 맞는 입력을 보낸다
+  // when: 자식 노트와 맞는 입력을 보낸다. recall은 대화가 파일 경로로 이미 읽은 프로젝트 노트를 다시 내지 않으므로(omo
+  // `project-recall-mentions.ts`) 노트를 읽기 전에 확인한다.
   await host.prompt(session, `Acknowledge this topic: ${TOPIC}. Reply DONE and do not call tools.`)
 
   // then: kibitzer 자식의 요청에 프로젝트 노트 후보가 있다
@@ -117,6 +97,29 @@ export async function e63(host: QaHost) {
     return undefined
   }, 60_000, host.options.signal)
   check(seeded !== undefined, "no kibitzer request carried the touched project's note as a recall candidate")
+
+  // when / then: grant된 노트는 묻지 않고 읽힌다
+  await host.prompt(session, once(`Call the read tool exactly once with path "${note}".`))
+  check((await toolText(host, session, "noteTranscript")).includes(NOTE_BODY), "the granted project note was not read")
+  const noteDir = `${join(project.paths.repo, "reference")}/*`
+  const evaluations = await host.permissions(session, "noteEvaluations")
+  check(evaluations.some((entry) => entry.action === "external_directory" && entry.resources.includes(noteDir) && entry.effect === "allow"),
+    "the granted note's external_directory ask was not allowed")
+
+  // when / then: 사용자 deny 규칙이 있는 grant된 노트는 계속 막힌다. opencode는 설정의 deny를 플러그인 훅보다 먼저 확정하므로
+  // (`core/src/permission.ts:251-254`) 훅은 그 평가를 보지 못한다(실측: 도구 오류 "Permission denied: external_directory", 프로브 기록 없음).
+  await host.prompt(session, once(`Call the read tool exactly once with path "${denied}".`))
+  const deniedText = await toolText(host, session, "deniedTranscript")
+  check(!deniedText.includes(DENIED_BODY) && deniedText.includes("Permission denied: external_directory"), "the user's deny rule did not block the granted note")
+  const deniedDir = `${join(project.paths.repo, "reference-denied")}/*`
+  check(!(await host.permissions(session, "deniedEvaluations")).some((entry) => entry.resources.includes(deniedDir)),
+    "a plugin hook saw the evaluation the user's deny rule settled")
+
+  // when / then: 같은 repo의 git 메타데이터는 guard가 막는다
+  const gitConfig = join(project.paths.repo, ".git", "config")
+  await host.prompt(session, once(`Call the read tool exactly once with path "${gitConfig}".`))
+  check((await toolText(host, session, "gitTranscript")).includes(`cross-identity memory access denied: read to ${gitConfig} belongs to another memory identity`),
+    "the granted project's git metadata read was not denied with the omo text")
 
   // when: 서버를 다시 시작하고 새 손댐 없이 노트를 읽는다
   await host.restart()

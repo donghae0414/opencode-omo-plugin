@@ -46,7 +46,8 @@ export async function e64(host: QaHost) {
   check(!JSON.stringify(tools(await host.transcript(session, "innerTranscript"), "execute")).includes("[Project memory:"), "the execute result carried a nudge")
 
   // when: 다음 바깥 read로 프로젝트 밖의 파일을 읽는다
-  await host.prompt(session, once(`Call the read tool exactly once with path "${join(host.env.work, "plain.txt")}".`))
+  // `full_codemode`에서 모델은 read를 execute 안에서 부르기도 한다(실측). 그래서 바깥 read를 직접 부르라고 지시한다.
+  await host.prompt(session, once(`Call the read tool directly, not through the execute tool, exactly once with path "${join(host.env.work, "plain.txt")}".`))
 
   // then: 그 결과에 미룬 nudge가 별도 블록으로 붙는다
   const outerEvents = await host.toolEvents(session, "outerEvents")
