@@ -1,6 +1,7 @@
 // omo 원본 utils `src/path-containment.ts`(oh-my-openagent 4cda6c98f2)의 경로 해석기를 옮겼다.
 // oh-my-openagent 4cda6c98f2까지의 수정(6bf0887a19, e718a26729, e04fd565f8, a683abc783)을 반영했다.
 // 바꾼 점: 기본 파일시스템 조회에는 이 플러그인의 재시도 래퍼를 쓴다.
+// `containedRelativePath`(oh-my-openagent 12aa4f6e90 `path-containment.ts:33-37,54-68`)는 project-memory-grants를 위해 옮겼다.
 import { posix, win32 } from "node:path"
 import { lstatSync, realpathSync } from "./core/fs/resilient"
 
@@ -11,6 +12,29 @@ type PathLookup = {
 }
 
 type SegmentwiseResolveOptions = Partial<PathLookup> & { readonly platform?: NodeJS.Platform }
+
+export interface PathContainmentOptions {
+  readonly platform?: NodeJS.Platform
+  /** Native filesystem realpath lookup; injected only for alternate filesystems/tests. */
+  readonly realpath?: (path: string) => string
+}
+
+/** The canonical child's path relative to the canonical parent ("" for the parent itself), or undefined when outside. */
+export function containedRelativePath(
+  child: string,
+  parent: string,
+  options: PathContainmentOptions = {},
+): string | undefined {
+  const paths = (options.platform ?? process.platform) === "win32" ? win32 : posix
+  // Injected filesystems own whole-path resolution; the native resolver needs the segment-wise walk.
+  const resolve =
+    options.realpath ?? ((input: string) => resolveSegmentwise(input, { ...options, allowMissing: false }))
+  const canonicalChild = paths.normalize(resolve(child))
+  const canonicalParent = paths.normalize(resolve(parent))
+  const relative = paths.relative(canonicalParent, canonicalChild)
+  const escapes = relative === ".." || relative.startsWith(`..${paths.sep}`) || paths.isAbsolute(relative)
+  return escapes ? undefined : relative
+}
 
 /**
  * Canonicalizes `target` the way `open(2)` resolves it: symlinks expand one segment at a time, so a

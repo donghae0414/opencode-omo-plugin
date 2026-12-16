@@ -67,6 +67,10 @@ import { E59_OPTIONS, e59 } from "./scenarios/e59.ts"
 import { E60_OPTIONS, e60 } from "./scenarios/e60.ts"
 import { E61_OPTIONS, e61 } from "./scenarios/e61.ts"
 import { E62_OPTIONS, e62 } from "./scenarios/e62.ts"
+import { E63_CONFIG, E63_OPTIONS, e63 } from "./scenarios/e63.ts"
+import { E64_CONFIG, e64 } from "./scenarios/e64.ts"
+import { e65, e66, palaceServerEnv } from "./scenarios/e65.ts"
+import { E67_CONFIG, e67 } from "./scenarios/e67.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
@@ -74,7 +78,7 @@ const scenarios = {
   E30: e30, E31: e31, E32: e32, E33: e33, E34: e34, E35: e35, E36: e36, E37: e37, E38: e38, E39: e39,
   E40: e40, E41: e41, E42: e42, E43: e43, E44: e44, E45: e45, E46: e46, E47: e47, E48: e48, E49: e49, E50: e50, E51: e51, E52: e52, E53: e53, E54: e54,
   E55: e55, E56: e56, E57: e57, E58: e58, E59: e59,
-  E60: e60, E61: e61, E62: e62,
+  E60: e60, E61: e61, E62: e62, E63: e63, E64: e64, E65: e65, E66: e66, E67: e67,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12는 일부 시나리오만 실행한다. 기본값은 opt-in 시나리오를 뺀 모든 시나리오이다.
@@ -119,6 +123,24 @@ async function save(path: string, entry: unknown) {
   await writeEvidence(path, text)
 }
 
+// 실패하거나 기한을 넘긴 시도의 원인을 보도록 서버 로그 끝부분을 receipt에 담는다. 서버 로그는 `env.stop()`이 실행 루트와 함께 지운다.
+// 비밀 모양의 줄은 `assertEvidenceSafe`를 지나지 못하므로 그 줄 대신 표시만 남긴다.
+const SERVER_LOG_TAIL_LINES = 200
+const SERVER_LOG_TAIL_CHARS = 64_000
+
+async function serverLogTail(path: string): Promise<readonly string[]> {
+  const text = await readFile(path, "utf8").catch(() => undefined)
+  if (text === undefined) return ["server.log was not readable"]
+  return text.slice(-SERVER_LOG_TAIL_CHARS).split("\n").slice(-SERVER_LOG_TAIL_LINES).map((line) => {
+    try {
+      assertEvidenceSafe(path, line)
+      return line
+    } catch (error) {
+      return `[line withheld: ${describe(error)}]`
+    }
+  })
+}
+
 async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Attempt> {
   const receipt = join(suiteDir, `${id}-attempt-${index}.json`)
   // E27은 comment-checker 패키지가 없는 플러그인 사본을 로드한다.
@@ -129,6 +151,7 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
   let cleanup: Awaited<ReturnType<NonNullable<typeof env>["stop"]>> | undefined
   let reason: string | undefined
   let unavailable = false
+  let serverLog: readonly string[] | undefined
   try {
     signal.throwIfAborted()
     const lspOff = { package: spec, options: { lsp: { enabled: false } } }
@@ -189,6 +212,13 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       // E61은 E57 설정과 프로브로 steer를 실행 중인 자식에 넣는다. E62는 memory를 끈 플러그인이다.
       id === "E61" ? { pluginSpec: { package: spec, options: E61_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E61_OPTIONS }, probe], config: E34_CONFIG } :
       id === "E62" ? { pluginSpec: { package: spec, options: E62_OPTIONS } } :
+      // E63은 recall을 켠 E57 설정, 프로브, 사용자 deny 규칙 하나를 더한 E34 권한을 쓴다. E64는 E42처럼 `full_codemode`를 켠다.
+      id === "E63" ? { pluginSpec: { package: spec, options: E63_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E63_OPTIONS }, probe], config: E63_CONFIG } :
+      id === "E64" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E64_CONFIG } :
+      // E65는 원격 표시가 없는 서버 환경, E66은 TMUX가 있는 서버 환경에서 `/palace`를 실행한다. 둘 다 서버 PATH에 대역 opener가 있다.
+      id === "E65" || id === "E66" ? { pluginSpec, env: palaceServerEnv(id === "E66") } :
+      // E67은 git이 아닌 작업 공간에 링크한 프로젝트를 보므로 모든 권한을 허용하고 프로브를 로드한다.
+      id === "E67" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E67_CONFIG } :
       // E39는 nudge를 2 user turn마다로 줄인 플러그인과 프로브를 로드한다.
       id === "E39" ? { pluginSpec: nudgeFast, plugins: ["-opencode.goal", nudgeFast, probe] } :
       // E43은 첫 settle에서 reflection을 예약하는(step_count 1) 플러그인과 프로브를 로드한다. quick 자식은 프로브를 끈다.
@@ -218,6 +248,7 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       await host?.close()
     } finally {
       try {
+        if (reason !== undefined && env !== undefined) serverLog = await serverLogTail(env.serverLog)
         cleanup = await env?.stop()
       } catch (error) {
         cleanupFailed = true
@@ -236,6 +267,7 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       model: "openai/gpt-6-luna", pluginSources: host?.pluginSources ?? {},
       observations: host?.observations ?? {}, transcripts: host?.transcripts ?? {},
       events: host?.streams.map(feed => feed.events) ?? [], cleanup,
+      ...(serverLog === undefined ? {} : { serverLogTail: serverLog }),
     })
     return outcome
   } catch (error) {

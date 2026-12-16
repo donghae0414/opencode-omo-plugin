@@ -15,7 +15,7 @@
 //   읽는다(`recall-session-read.ts`). `collectCandidates`와 `snapshotSession`의 첫 인자가 ctx가 아니라 세션 ID이다.
 // - 설정은 플러그인 `MemorySettings`(`src/options.ts`)를 읽는다. 값은 이미 기본값이 채워져 있으므로 omo `resolveMemorySettings` 단계가
 //   없다. agent 덮어쓰기와 `event_caps` 필드별 병합은 omo와 같다.
-// - 프로젝트 corpus(`projectCorpora`, `projectSource`)는 omo와 같은 선택 옵션이다. 묶음 6 전에는 연결 코드가 넘기지 않는다(오너 결정 Q6).
+// - 프로젝트 corpus(`projectCorpora`, `projectSource`)는 omo와 같은 선택 옵션이다. 연결 코드는 project scope(`project-memory-nudge.ts`)의 값을 넘긴다.
 import type { MemorySettings, ResolvedMemoryRecallSettings } from "../options.ts"
 import type { ComponentLogger } from "./component-logger"
 import type { MemoryIdentityContext } from "./context"

@@ -15,10 +15,19 @@
 // - 첫 구성 요소가 `.git`이면 허용하지 않는다. senpi처럼 모든 플랫폼에서 소문자로 바꾸어 비교한다. 대소문자를 구분하지 않는
 //   볼륨(win32, macOS 기본 APFS, Linux casefold)에서는 `.GIT`도 실제 git 메타데이터이다. 루트 비교는 win32에서만 소문자로 한다.
 // `read`로 repo 안의 디렉터리를 읽으면(디렉터리 목록) 같은 규칙으로 허용한다. senpi는 자기 repo 읽기를 묻지 않기 때문이다.
+//
+// project-memory-grants(omo 원본 12aa4f6e90 `project-memory-grants.ts`)로 grant된 프로젝트 노트의 `read`도 같은 출처 규칙으로 허용한다
+// (오너 결정 Q4). 판정은 `isGrantedProjectMemoryNoteRead`이다. omo `isGrantedProjectMemoryRead`(루트 자신, `.git`, `system/` 제외)에
+// 디렉터리 대상과 없는 대상 제외를 더한다. opencode `read`는 디렉터리 목록과 없는 파일의 비슷한 이름을 돌려주고 senpi `read`는 그렇지 않기 때문이다. 그래서 grant는 노트
+// 파일 읽기만 연다. `read` 평가의 자원은 그 판정을 지나야 한다. `external_directory` 평가의 자원(`<디렉터리>/*`, opencode
+// `core/src/file-access.ts:322-324`)은 같은 호출이 읽는 grant된 노트 파일의 디렉터리일 때만 허용한다. 그래서 grant보다 넓은 디렉터리 허용은
+// 생기지 않는다.
 import { posix, win32 } from "node:path"
 import { realpathSync } from "./core/fs/resilient"
 import { resolveSegmentwise } from "./guard-path-resolution.ts"
 import { isDarwinAutomountTriggerPath, readPath } from "./read-path.ts"
+import { identityContext } from "./context"
+import { isGrantedProjectMemoryNoteRead, type ProjectMemoryNoteReadOptions } from "./project-memory-grants.ts"
 import type { MemorySessions } from "./sessions.ts"
 
 type Evaluation = {
@@ -28,26 +37,36 @@ type Evaluation = {
   readonly source?: unknown
   effect: string
 }
-type ToolEvent = { readonly tool: string; readonly sessionID: string; readonly messageID: string; readonly id: string; readonly codemode: boolean }
-type Call = Omit<ToolEvent, "id">
+type ToolEvent = {
+  readonly tool: string; readonly sessionID: string; readonly messageID: string; readonly id: string; readonly codemode: boolean; readonly input?: unknown
+}
+type Call = Omit<ToolEvent, "id" | "input"> & { readonly path?: string }
 type Paths = typeof posix
 
-export function createOwnRepoReadPermission(sessions: MemorySessions, directory: string, platform: NodeJS.Platform = process.platform) {
+/** 테스트만 넘긴다. `platform`은 경로 표기를, `fs`는 grant 판정의 파일시스템을 바꾼다. */
+export interface OwnRepoReadPermissionOptions {
+  readonly platform?: NodeJS.Platform
+  readonly fs?: Pick<ProjectMemoryNoteReadOptions, "realpath" | "lstat" | "stat">
+}
+
+export function createOwnRepoReadPermission(sessions: MemorySessions, directory: string, options: OwnRepoReadPermissionOptions = {}) {
+  const platform = options.platform ?? process.platform
   const windows = platform === "win32"
   const paths = windows ? win32 : posix
   const calls = new Map<string, Call>()
   const roots = new Map<string, string>()
 
-  const isReadCall = (sessionID: string, source: unknown): boolean => {
+  /** 평가의 출처가 읽기 호출이면 그 `read` 호출들(직접 호출이면 그것 하나, Code Mode이면 하위 호출)이다. 아니면 undefined이다. */
+  const readCalls = (sessionID: string, source: unknown): readonly Call[] | undefined => {
     const id = isRecord(source) && typeof source.id === "string" ? source.id : undefined
     const call = id === undefined ? undefined : calls.get(id)
-    if (call === undefined || call.sessionID !== sessionID || call.codemode) return false
-    if (call.tool === "read") return true
-    if (call.tool !== "execute") return false
+    if (call === undefined || call.sessionID !== sessionID || call.codemode) return undefined
+    if (call.tool === "read") return [call]
+    if (call.tool !== "execute") return undefined
     const sameMessage = [...calls.values()].filter((entry) => entry.sessionID === sessionID && entry.messageID === call.messageID)
     const executes = sameMessage.filter((entry) => !entry.codemode && entry.tool === "execute")
     const nested = sameMessage.filter((entry) => entry.codemode)
-    return executes.length === 1 && nested.length > 0 && nested.every((entry) => entry.tool === "read")
+    return executes.length === 1 && nested.length > 0 && nested.every((entry) => entry.tool === "read") ? nested : undefined
   }
 
   /** 고정한 정규 루트이다. 처음이면 지금 값을 고정한다. 지금 루트가 고정한 값과 다르면 undefined이다. */
@@ -83,7 +102,10 @@ export function createOwnRepoReadPermission(sessions: MemorySessions, directory:
 
   return {
     before(event: ToolEvent): void {
-      calls.set(event.id, { tool: event.tool, sessionID: event.sessionID, messageID: event.messageID, codemode: event.codemode })
+      const path = event.tool === "read" ? readTarget(event.input) : undefined
+      calls.set(event.id, {
+        tool: event.tool, sessionID: event.sessionID, messageID: event.messageID, codemode: event.codemode, ...(path === undefined ? {} : { path }),
+      })
     },
     after(event: Pick<ToolEvent, "id">): void {
       calls.delete(event.id)
@@ -95,25 +117,55 @@ export function createOwnRepoReadPermission(sessions: MemorySessions, directory:
       // 사용자가 설정한 deny는 그대로 둔다. 묻기(ask)만 허용으로 바꾼다.
       if (event.effect !== "ask" || event.resources.length === 0) return
       if (event.action !== "external_directory" && event.action !== "read") return
-      if (!isReadCall(event.sessionID, event.source)) return
+      const reads = readCalls(event.sessionID, event.source)
+      if (reads === undefined) return
       const session = sessions.peek(event.sessionID)
       if (session === undefined) return
-      const root = canonicalRoot(event.sessionID, session.paths.repo)
-      if (root === undefined) return
-      const inside =
-        event.action === "external_directory"
-          ? event.resources.every((resource) => {
-              const dir = directoryOfPattern(resource, paths)
-              return dir !== undefined && insideRoot(root, dir) !== undefined
-            })
-          : event.resources.every((resource) => {
-              const path = readPath(resource, directory)
-              const rel = path === undefined ? undefined : insideRoot(root, path)
-              return rel !== undefined && rel !== ""
-            })
-      if (inside) event.effect = "allow"
+      if (ownRepoRead(event, session.paths.repo) || grantedProjectRead(event, identityContext(session), reads)) event.effect = "allow"
     },
   }
+
+  function ownRepoRead(event: Evaluation, repo: string): boolean {
+    const root = canonicalRoot(event.sessionID, repo)
+    if (root === undefined) return false
+    return event.action === "external_directory"
+      ? event.resources.every((resource) => {
+          const dir = directoryOfPattern(resource, paths)
+          return dir !== undefined && insideRoot(root, dir) !== undefined
+        })
+      : event.resources.every((resource) => {
+          const path = readPath(resource, directory, paths.resolve)
+          const rel = path === undefined ? undefined : insideRoot(root, path)
+          return rel !== undefined && rel !== ""
+        })
+  }
+
+  function grantedProjectRead(event: Evaluation, context: ReturnType<typeof identityContext>, reads: readonly Call[]): boolean {
+    const granted = (path: string) => isGrantedProjectMemoryNoteRead(context, path, { ...options.fs, platform })
+    if (event.action === "read")
+      return event.resources.every((resource) => {
+        const path = readPath(resource, directory, paths.resolve)
+        return path !== undefined && granted(path)
+      })
+    const targets = reads.flatMap((call) => {
+      const path = call.path === undefined ? undefined : readPath(call.path, directory, paths.resolve)
+      return path !== undefined && granted(path) ? [path] : []
+    })
+    return event.resources.every((resource) => {
+      const dir = directoryOfPattern(resource, paths)
+      return dir !== undefined && targets.some((target) => samePath(dir, paths.dirname(target), paths, windows))
+    })
+  }
+}
+
+/** opencode `read`의 경로 인자이다(`core/src/tool/plugin/read.ts`). */
+function readTarget(input: unknown): string | undefined {
+  if (!isRecord(input)) return undefined
+  for (const name of ["path", "filePath", "file_path"]) {
+    const value = input[name]
+    if (typeof value === "string" && value.length > 0) return value
+  }
+  return undefined
 }
 
 /** `external_directory`의 자원은 `<디렉터리>/*`이다. */

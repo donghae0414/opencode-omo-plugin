@@ -1,7 +1,8 @@
 // omo 원본 omo-senpi `components/memory/kibitzer/index.ts`(oh-my-openagent 3be31222a0)를 이식했다.
 // 바꾼 점: 세션은 sessionID로 opencode에서 읽는다. 모델 레지스트리는 `options.modelRegistry`에서 온다.
 // 바꾼 점: branch 스냅샷 대신 대화 기록 창(`createTranscriptWindow`)을 쓴다. 부모 압축 뒤에는 창을 좁힌다.
-// 바꾼 점: 프로젝트 말뭉치(`projectScope`), idle 주입 조정자, telemetry 관측자, `agentDir`가 없다.
+// 바꾼 점: idle 주입 조정자, telemetry 관측자, `agentDir`가 없다. 프로젝트 말뭉치(`projectScope`)는 omo 원본 12aa4f6e90
+// `kibitzer/index.ts:65,122,185-187`과 같다.
 // 바꾼 점: `appendEntry`는 sessionID를 받는다. `sendMessage`는 선택이다.
 // 바꾼 점: sidecar가 바뀜 뒤에는 offer를 버린다. 종료는 그 세션의 대기 중인 capture를 먼저 기다린다.
 //
@@ -31,6 +32,7 @@ import { sessionIdFrom, createTranscriptWindow, type KibitzerEvents } from "./ho
 import { toolArgTexts, ToolArgWindow } from "../recall-query-planner-tools"
 import type { RecallSessionSnapshot } from "../recall-session-read"
 import { resolveAgentRecallSettings, type MemoryRecallWiring } from "../recall-wiring"
+import type { ProjectMemoryScope } from "../project-memory-nudge"
 import { createKibitzerDelivery, type KibitzerDelivery, type KibitzerDeliveryOptions } from "./delivery"
 import { registerKibitzerHooks } from "./hooks"
 import { createKibitzerObservability, kibitzerSidecarSessionDir } from "./observe"
@@ -58,6 +60,7 @@ export interface KibitzerCompositionOptions {
   readonly recall: Pick<MemoryRecallWiring, "snapshotSession" | "collectCandidatesFromSnapshot">
   /** recall과 공유한다. 그래서 sidecar의 `memory` 도구는 후보가 온 말뭉치를 읽는다. */
   readonly corpusCache?: RecallCorpusCache
+  readonly projectScope?: Pick<ProjectMemoryScope, "recallCorpora" | "sourceFor">
   readonly sendMessage?: KibitzerDeliveryOptions["sendMessage"]
   readonly appendEntry: (sessionId: string, customType: string, data?: unknown) => void
   readonly childStarter?: KibitzerChildStarterSeams
@@ -106,6 +109,7 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
     pendingFor: (context) => new PendingNudges(context.identityPaths.recallPending),
     ...(options.sendMessage ? { sendMessage: options.sendMessage } : {}),
     appendEntry: (type, data) => options.appendEntry(reporting, type, data),
+    ...(options.projectScope === undefined ? {} : { resolveSource: options.projectScope.sourceFor }),
     ...(logger === undefined ? {} : { logger }),
   })
 
@@ -165,6 +169,9 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
             repo,
             cache: corpusCache,
             queryExpansion: settings.queryExpansion,
+            ...(options.projectScope === undefined
+              ? {}
+              : { projectCorpora: () => options.projectScope?.recallCorpora(sessionId) ?? Promise.resolve([]) }),
           },
           nudge: binding.nudge,
           budget: binding.budget,

@@ -18,7 +18,7 @@ export function isDarwinAutomountTriggerPath(path: string): boolean {
 }
 
 /** 도구 입력의 경로를 절대 경로로 바꾼다. `@` 앞머리, `file://`, `~/`를 senpi와 같게 처리한다. */
-export function readPath(raw: string, cwd: string): string | undefined {
+export function readPath(raw: string, cwd: string, resolvePath: (...parts: string[]) => string = resolve): string | undefined {
   const path = raw.replace(/^@/, "")
   if (path.startsWith("file://")) {
     try {
@@ -27,7 +27,7 @@ export function readPath(raw: string, cwd: string): string | undefined {
       return undefined
     }
   }
-  return path.startsWith("~/") ? resolve(userHomeDir(), path.slice(2)) : resolve(cwd, path)
+  return path.startsWith("~/") ? resolvePath(userHomeDir(), path.slice(2)) : resolvePath(cwd, path)
 }
 
 /**

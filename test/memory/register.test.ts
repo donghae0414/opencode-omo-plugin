@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test"
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -10,6 +10,7 @@ import { registerMemory } from "../../src/memory/register.ts"
 import { MEMORY_PROMPT_SNIPPET } from "../../src/memory/tool.ts"
 import { MEMORY_NOTICE_MARK } from "../../src/memory/notice.ts"
 import { renderAgreementsFile } from "../../src/memory/core/agreements/ledger-file"
+import { resolveAutoIdentity } from "../../src/memory/core/identity/resolve"
 
 // 기대값 출처: senpi가 만든 실제 memory repo에서 관찰한 `git config --local --list`와 `git log` 출력이다.
 let root = ""
@@ -356,6 +357,80 @@ describe("memory wiring", () => {
 
     // then
     expect(results.map((result) => result.effect)).toEqual(["allow", "allow", "ask", "ask", "ask", "deny"])
+  })
+
+  // 오너 결정 Q2·Q3·Q4: 바깥 read 결과에 nudge 블록, grant된 노트 읽기는 묻지 않고 허용, 사용자 deny와 루트·.git은 그대로, 세션 삭제 뒤 grant 없음.
+  it("nudges an outer read of a child project, allows its granted notes, and drops the grant when the session is deleted", async () => {
+    // given
+    const { host } = await fixture()
+    const child = join(work, "child")
+    mkdirSync(child)
+    const childRepo = resolveAutoIdentity(child, memoryRoot).paths.repo
+    mkdirSync(join(childRepo, "reference"), { recursive: true })
+    writeFileSync(join(childRepo, "reference", "deploy.md"), "---\ndescription: how the child deploys\n---\nShip on Fridays.\n")
+    git(childRepo, "init", "-q")
+    git(childRepo, "add", "-A")
+    git(childRepo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "seed")
+    const note = join(childRepo, "reference", "deploy.md")
+    const touch = { tool: "read", sessionID: "s1", messageID: "m1", id: "t1", codemode: false, input: { path: join(child, "a.ts") } }
+    const result = { content: [{ type: "text", text: "file body" }] }
+
+    // when
+    await host.fireTool("execute.before", touch as never)
+    await host.fireTool("execute.after", { ...touch, status: "completed", result } as never)
+    await host.fireTool("execute.before", { tool: "read", sessionID: "s1", messageID: "m2", id: "r1", codemode: false, input: { path: note } } as never)
+    const evaluate = async (action: string, resources: string[], effect = "ask") =>
+      (await host.evaluate({ sessionID: "s1", action, resources, source: { type: "tool", id: "r1" }, effect } as never)).effect
+    const before = [
+      await evaluate("external_directory", [`${join(childRepo, "reference")}/*`]),
+      await evaluate("read", [note]),
+      await evaluate("read", [note], "deny"),
+      await evaluate("read", [join(childRepo, ".git", "config")]),
+      await evaluate("read", [childRepo]),
+      await evaluate("external_directory", [`${childRepo}/*`]),
+    ]
+    const removed = Promise.withResolvers<void>()
+    const remove = host.context.storage.remove.bind(host.context.storage)
+    spyOn(host.context.storage, "remove").mockImplementation(async (key) => { await remove(key); if (key === "memory-binding:s1") removed.resolve() })
+    host.emit({ type: "session.deleted", data: { sessionID: "s1" } } as never)
+    await removed.promise
+    const after = await evaluate("read", [note])
+
+    // then
+    expect(result.content).toHaveLength(2)
+    expect(result.content[1]?.text).toContain(`[Project memory: ${child}]`)
+    expect(result.content[1]?.text).toContain("- reference/deploy.md: how the child deploys")
+    expect(before).toEqual(["allow", "allow", "deny", "ask", "ask", "ask"])
+    expect(after).toBe("ask")
+  })
+
+  // 리뷰 6364695502 major: opencode `read`는 디렉터리 목록을 돌려준다. grant는 노트 파일 읽기만 열고 디렉터리 read는 ask로 둔다.
+  it("denies a read of a directory inside a granted child project repo and leaves its ask", async () => {
+    // given
+    const { host } = await fixture()
+    const child = join(work, "child")
+    mkdirSync(child)
+    const childRepo = resolveAutoIdentity(child, memoryRoot).paths.repo
+    const reference = join(childRepo, "reference")
+    mkdirSync(reference, { recursive: true })
+    writeFileSync(join(reference, "deploy.md"), "---\ndescription: how the child deploys\n---\nShip on Fridays.\n")
+    git(childRepo, "init", "-q")
+    git(childRepo, "add", "-A")
+    git(childRepo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "seed")
+    const touch = { tool: "read", sessionID: "s1", messageID: "m1", id: "t1", codemode: false, input: { path: join(child, "a.ts") } }
+    await host.fireTool("execute.before", touch as never)
+    await host.fireTool("execute.after", { ...touch, status: "completed", result: { content: [{ type: "text", text: "file body" }] } } as never)
+    const evaluate = async (action: string, resources: string[]) =>
+      (await host.evaluate({ sessionID: "s1", action, resources, source: { type: "tool", id: "d1" }, effect: "ask" } as never)).effect
+
+    // when
+    const guarded = await host.fireTool("execute.before", { tool: "read", sessionID: "s1", messageID: "m2", id: "d1", codemode: false, input: { path: reference } } as never)
+      .then(() => "allowed", (error: unknown) => (error instanceof Error ? error.message : String(error)))
+    const results = [await evaluate("external_directory", [`${reference}/*`]), await evaluate("read", [reference])]
+
+    // then
+    expect(guarded).toBe(`cross-identity memory access denied: read to ${reference} belongs to another memory identity`)
+    expect(results).toEqual(["ask", "ask"])
   })
 
   it("allows only paths whose real location is inside the repo it saw first, like senpi's project grants", async () => {

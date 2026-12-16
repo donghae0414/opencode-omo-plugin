@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import { mkdir, mkdtemp, open, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
+import { appendFile, mkdir, mkdtemp, open, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 
@@ -150,7 +150,8 @@ async function within<T>(operation: Promise<T>, ms: number): Promise<T | undefin
   }
 }
 
-async function serverURL(stdout: ReadableStream<Uint8Array>, publish: (url: string) => void): Promise<void> {
+// 서버 stdout의 줄도 서버 로그에 쓴다. 플러그인의 info 로그(`console.info`)는 stdout으로 간다(stderr는 이미 서버 로그이다).
+async function serverURL(stdout: ReadableStream<Uint8Array>, publish: (url: string) => void, serverLog: string): Promise<void> {
   const reader = stdout.getReader()
   const decoder = new TextDecoder()
   let pending = ""
@@ -159,6 +160,7 @@ async function serverURL(stdout: ReadableStream<Uint8Array>, publish: (url: stri
       pending += decoder.decode(value, { stream: true })
       const lines = pending.split("\n")
       pending = lines.pop() ?? ""
+      if (lines.length > 0) await appendFile(serverLog, `${lines.join("\n")}\n`)
       const found = lines.join("\n").match(/^server listening on (http:\/\/127\.0\.0\.1:\d+)$/m)?.[1]
       if (found) publish(found)
     }
@@ -229,7 +231,7 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
       cwd: work, env, stdin: "ignore", stdout: "pipe", stderr: log.fd,
     }))
     const ready = Promise.withResolvers<string>()
-    void serverURL(server.stdout, ready.resolve).then(
+    void serverURL(server.stdout, ready.resolve, serverLog).then(
       () => ready.reject(new QaError("OpenCode exited without printing its listen URL")),
       error => ready.reject(error),
     )
