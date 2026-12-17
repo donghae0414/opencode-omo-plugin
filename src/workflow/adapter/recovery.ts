@@ -1,0 +1,54 @@
+// omo packages/senpi-task/src/dag/recovery.ts (oh-my-openagent 26b30fd7af)의 재연결 전에 끊긴 opencode 실행을 복구한다.
+import { defaultSignaller } from "../engine/lifecycle/context"
+import { observeRecordOwners, ownerProcessViewFor, recordOwnerAlive } from "../engine/lifecycle/owner-process"
+import { isTerminalRecord } from "../engine/manager/manager-helpers"
+import type { Executions } from "./executions"
+
+export async function recoverDropped(runs: Executions) {
+  const { records, port, slots } = runs
+  const { store, hostPid } = records
+  const view = ownerProcessViewFor(undefined, undefined)
+  const tasks = records.findOwnedTasks({ kind: "dag" }).filter((task) => task.execution_mode === "opencode")
+  await observeRecordOwners(view, tasks, hostPid)
+  for (const task of tasks) {
+    const id = task.task_id
+    if (records.disposed.signal.aborted) return
+    if (records.resident.has(id) || slots.position(task) !== undefined || runs.starting.has(id)) continue
+    if (task.host_pid !== hostPid && recordOwnerAlive(defaultSignaller.isAlive, view, task)) continue
+    if (task.residency_state === "disposed" || task.status === "paused") continue
+    const claimed = store.mutate(id, (fresh) => {
+      if (fresh.host_pid !== task.host_pid || fresh.notification.run_epoch !== task.notification.run_epoch) return fresh
+      return fresh.host_pid === hostPid ? fresh : { ...fresh, host_pid: hostPid, host_claim: undefined }
+    })
+    if (claimed?.host_pid !== hostPid) continue
+    const sessionID = claimed.child_session_id
+    if (isTerminalRecord(claimed)) {
+      if (sessionID) records.attach(id, sessionID)
+      continue
+    }
+    if (sessionID) {
+      const info = await port.get(sessionID)
+      if (!info) {
+        runs.finish(claimed, { status: "lost", error_message: "Node session no longer exists" })
+        continue
+      }
+      const { busy, idle } = info.time
+      if (idle !== undefined && (busy === undefined || idle >= busy) && info.outcome) {
+        records.attach(id, sessionID)
+        await runs.fold(claimed, info)
+        continue
+      }
+    }
+    // 엔진은 대기열에 있거나 이 프로세스가 관찰하는 작업만 다시 연결한다.
+    const pending = store.mutate(id, (record) => ({
+      ...record, status: "pending",
+      spawn_spec: record.status === "pending" || !sessionID ? record.spawn_spec : {
+        version: 1, cwd: store.stateDir, prompt: "Continue the interrupted task from where you left off.",
+      },
+    }))
+    if (!pending) continue
+    // 기존 세션은 launch가 프롬프트 전에 연결한다. 프롬프트는 플러그인 등록이 끝나야 진행한다.
+    if (slots.reserve(pending)) void runs.launch(pending)
+    else slots.enqueue(pending)
+  }
+}

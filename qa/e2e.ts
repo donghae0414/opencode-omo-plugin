@@ -88,6 +88,16 @@ import { E87_CONFIG, e87 } from "./scenarios/e87.ts"
 import { e88 } from "./scenarios/e88.ts"
 import { E89_CONFIG, e89, e90 } from "./scenarios/e89.ts"
 import { e91 } from "./scenarios/e91.ts"
+import { e92 } from "./scenarios/e92.ts"
+import { e93 } from "./scenarios/e93.ts"
+import { e94 } from "./scenarios/e94.ts"
+import { e95 } from "./scenarios/e95.ts"
+import { e96 } from "./scenarios/e96.ts"
+import { e97 } from "./scenarios/e97.ts"
+import { e98 } from "./scenarios/e98.ts"
+import { e99 } from "./scenarios/e99.ts"
+import { e100 } from "./scenarios/e100.ts"
+import { E101_CONFIG, e101 } from "./scenarios/e101.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
@@ -97,6 +107,7 @@ const scenarios = {
   E55: e55, E56: e56, E57: e57, E58: e58, E59: e59,
   E60: e60, E61: e61, E62: e62, E63: e63, E64: e64, E65: e65, E66: e66, E67: e67, E68: e68, E69: e69, E70: e70, E71: e71, E72: e72, E73: e73, E74: e74, E75: e75, E76: e76, E77: e77, E78: e78,
   E79: e79, E80: e80, E81: e81, E82: e82, E83: e83, E84: e84, E85: e85, E86: e86, E87: e87, E88: e88, E89: e89, E90: e90, E91: e91,
+  E92: e92, E93: e93, E94: e94, E95: e95, E96: e96, E97: e97, E98: e98, E99: e99, E100: e100, E101: e101,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12는 일부 시나리오만 실행한다. 기본값은 opt-in 시나리오를 뺀 모든 시나리오이다.
@@ -105,7 +116,7 @@ const OPT_IN: ReadonlySet<ID> = new Set(["E45", "E51"])
 // dream 시나리오는 분리된 자식 실행이나 idle 창을 기다리므로 기한을 더 길게 준다. E54는 추출 두 번, 셀 대기, goal, 재시작을 한 실행에서 한다.
 // E55는 facts 추출과 `/people --ask` 자식 턴을 한 실행에서 기다린다.
 // E68~E71은 큰 입력과 모델 압축을 여러 번 한다. E90은 두 세션에서 계획 세션이 승인 질문에 이를 때까지 기다린다.
-const LONG: ReadonlySet<ID> = new Set(["E46", "E47", "E48", "E49", "E50", "E51", "E52", "E54", "E55", "E68", "E69", "E70", "E71", "E72", "E74", "E75", "E77", "E78", "E90"])
+const LONG: ReadonlySet<ID> = new Set(["E46", "E47", "E48", "E49", "E50", "E51", "E52", "E54", "E55", "E68", "E69", "E70", "E71", "E72", "E74", "E75", "E77", "E78", "E90", "E95", "E97", "E99"])
 const selected = (Object.keys(scenarios) as ID[])
   .filter(id => process.env.QA_SCENARIOS ? process.env.QA_SCENARIOS.split(",").includes(id) : !OPT_IN.has(id))
 type Attempt = {
@@ -202,6 +213,9 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       // E86은 같은 plan-reviewer에 opencode `codemode_agents` 실험 플래그를 켜서 Code Mode 재시도와 소유 확인 순서를 본다.
       // 모델 요청은 프로브로 본다.
       id === "E86" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E86_CONFIG } :
+      // E94는 표시가 있는 workflow 노드 요청을 실패시키는 프로브를 로드한다. E101은 `full_codemode`를 켜서 `workflow`를 Code Mode 안에서 부른다.
+      id === "E94" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe] } :
+      id === "E101" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E101_CONFIG } :
       // E87은 같은 plan-reviewer에 `full_codemode`도 켜서, 스크립트가 계획을 쓰는 동안 Code Mode 작업자의 계약이 고정되는지 본다.
       id === "E87" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E87_CONFIG } :
       // E15는 QA 기본 전역 `permission: "allow"`를 그대로 둔다. explore는 이 설정에서도 읽기 전용이어야 한다.

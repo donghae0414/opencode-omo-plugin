@@ -14,6 +14,9 @@ import { resetTestDeadline } from "./memory/facts/test-deadline.test-support"
 const home = mkdtempSync(join(tmpdir(), "opencode-omo-test-home-"))
 process.env.HOME = home
 process.env.USERPROFILE = home
+// workflow 상태 위치(`resolveProjectStateDirectory`)는 이 변수가 있으면 HOME보다 먼저 쓴다. omo·senpi 안에서 테스트를 돌리면 실제
+// `~/.omo/agent`를 가리키므로 지운다. 그러면 테스트의 workflow 상태는 임시 HOME 아래에 생긴다.
+for (const name of ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"]) delete process.env[name]
 
 beforeEach(resetTestDeadline)
 afterAll(() => rmSync(home, { recursive: true, force: true }))

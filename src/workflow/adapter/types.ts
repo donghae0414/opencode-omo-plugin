@@ -1,0 +1,72 @@
+// workflow 엔진의 TaskManager 포트를 opencode 세션으로 구현하는 어댑터의 경계 타입이다(결정 Q1).
+// 노드 세션은 parentID 없이 만든다(결정 Q3). 세션 동작은 실제 `opencode serve`에서 본 것을 따른다(qa/workflow-observe.ts):
+// - prompt는 큐에 넣으면 바로 돌아온다. 기본 delivery는 steer이다.
+// - wait는 실행이 끝날 때 돌아오고, 그 뒤 세션의 outcome과 time.idle이 정해진다. 쉬는 세션의 wait는 바로 돌아온다.
+// - interrupt는 실행 중이면 true, 쉬고 있으면 false이다.
+// - 서버가 다시 시작하면 플러그인이 시작한 실행은 이어지지 않는다. 세션은 time.busy만 있고 그 뒤의 idle과 outcome이 없다.
+// - 지운 세션의 get과 prompt는 404이다.
+import type { Warn } from "../../hooks"
+import type { TaskManager } from "../engine/manager/manager-contract"
+import type { ManagerStartSpec, PlanResolutionError } from "../engine/manager/types"
+import type { OwnerResumeFence } from "../engine/manager/owner-resume"
+
+export type WorkflowSessionOutcome = "succeeded" | "failed" | "interrupted"
+
+export type WorkflowSessionInfo = {
+  readonly id: string
+  readonly outcome?: WorkflowSessionOutcome
+  readonly time: { readonly busy?: number; readonly idle?: number }
+  readonly metadata?: Readonly<Record<string, unknown>>
+}
+
+export type WorkflowSessionEvent =
+  | { readonly type: "session.execution.started"; readonly sessionID: string }
+  | { readonly type: "session.execution.succeeded"; readonly sessionID: string }
+  | { readonly type: "session.execution.failed"; readonly sessionID: string }
+  | { readonly type: "session.execution.interrupted"; readonly sessionID: string }
+  | { readonly type: "session.deleted"; readonly sessionID: string }
+
+/** 어댑터가 쓰는 opencode 세션 API이다. 운영 코드는 플러그인의 `ctx.session`과 `ctx.event`로 만든다. */
+export interface WorkflowSessionPort {
+  create(input: {
+    readonly agent: string
+    readonly title: string
+    readonly model?: { readonly providerID: string; readonly id: string }
+    readonly metadata: Readonly<Record<string, string>>
+  }): Promise<{ readonly id: string }>
+  prompt(input: { readonly sessionID: string; readonly text: string; readonly delivery?: "steer" | "queue" }): Promise<void>
+  /** 실행 중인 실행을 멈추었으면 true이다. */
+  interrupt(sessionID: string): Promise<boolean>
+  wait(sessionID: string): Promise<void>
+  /** 지운 세션이면 undefined이다. */
+  get(sessionID: string): Promise<WorkflowSessionInfo | undefined>
+  lastAssistantText(sessionID: string): Promise<string | undefined>
+  subscribe(listener: (event: WorkflowSessionEvent) => void): () => void
+}
+
+/** 노드 하나를 실행할 opencode 에이전트, 모델, 첫 프롬프트이다. */
+export type WorkflowNodeRoute = {
+  readonly agent: string
+  readonly model?: { readonly providerID: string; readonly id: string }
+  readonly prompt: string
+}
+
+export type OpencodeTaskManagerDeps = {
+  readonly sessions: WorkflowSessionPort
+  /** task record를 둘 상태 디렉터리이다. workflow 저장소와 같은 `resolveStateDir` 결과이다. */
+  readonly stateDir: string
+  readonly route: (spec: ManagerStartSpec) => Promise<WorkflowNodeRoute | PlanResolutionError>
+  /** 모델별 동시 실행 노드 수이다(결정 Q4, omo `task.default_concurrency` 기본 5). 0은 제한 없음이다. */
+  readonly defaultConcurrency: number
+  /** 사건 처리에서 실패한 것을 보고한다. 처리는 멈추지 않는다. */
+  readonly warn: Warn
+  readonly hostPid?: number
+  readonly now?: () => number
+}
+
+export type OpencodeTaskManager = TaskManager & {
+  registerOwnerResumeFence(fence: OwnerResumeFence): () => void
+  /** 서버가 다시 시작한 뒤 이 프로세스가 끊긴 노드 세션을 다시 프롬프트한다(결정 Q6). */
+  recoverDropped(): Promise<void>
+  dispose(): void
+}

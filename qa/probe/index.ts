@@ -100,7 +100,16 @@ export default Plugin.define({
     // 그대로 쓴다(`packages/core/src/session/model-request.ts:557-562`). 시도 수를 센다.
     let failGenerate = false
     let generateAttempts = 0
-    await ctx.session.hook("http.request", (event) => {
+    await ctx.session.hook("http.request", async (event) => {
+      // E94: workflow 노드 세션의 주 요청 본문에 이 표시가 있으면 보내지 않고 400 오류로 답한다. 그 노드의 실행은 실패로 끝난다.
+      // 부모 세션의 요청도 정의 JSON으로 같은 표시를 가지므로 노드 세션(내부 세션 표시 `workflow`)만 본다.
+      if (event.kind === "primary" && (await event.request.clone().text()).includes("E94-FAIL-MARKER") &&
+          (await ctx.session.get({ sessionID: event.sessionID })).metadata?.["opencode-omo-plugin.internal"] === "workflow") {
+        event.response = new Response(JSON.stringify({ error: { message: "QA forced failure for E94-FAIL-MARKER", type: "invalid_request_error" } }), {
+          status: 400, headers: { "content-type": "application/json" },
+        })
+        return
+      }
       if (event.kind !== "generate") return
       generateAttempts++
       if (!failGenerate) return

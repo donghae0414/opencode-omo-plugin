@@ -2,7 +2,7 @@
 // 옮긴 선언의 본문은 바꾸지 않았다. 쓰지 않는 선언과 인터페이스 멤버는 옮기지 않았다.
 import type { DagTaskOwner } from "../dag/owner"
 import type { TaskStartFailureRecordFields } from "./start-failure"
-import type { HostSessionIdentity, ResidencyState, RunnerKind, SuspensionReason, TaskStatus } from "./types"
+import type { ResolvedModelRecord, HostSessionIdentity, ResidencyState, RunnerKind, SuspensionReason, TaskStatus } from "./types"
 import type { TaskRunStats } from "./run-stats-types"
 
 /** An interrupt the parent did not request: the host replaced the child's session mid-turn. */
@@ -19,6 +19,10 @@ export type TaskRecordInput = {
   readonly parent_session_id: string
   readonly root_session_id: string
   readonly depth: number
+  readonly task_summary?: string
+  readonly description?: string
+  readonly agent_type?: string
+  readonly resolved_model?: ResolvedModelRecord
   readonly category?: string
   readonly execution_mode: string
   readonly model: string
@@ -37,6 +41,10 @@ export type TaskRecord = TaskRecordInput &
     readonly residency_state: ResidencyState
     readonly created_at: string
     readonly updated_at: string
+    readonly child_session_id?: string
+    readonly terminal_at?: string
+    readonly run_start_epoch?: number
+    readonly spawn_spec?: { readonly version: 1; readonly cwd: string; readonly prompt: string }
     readonly started_at?: string
     readonly host_pid?: number
     /**
