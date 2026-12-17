@@ -24,6 +24,7 @@ export class EventReceipt {
             "session.execution.interrupted", "session.revert.staged", "session.revert.committed",
             "session.compaction.started", "session.compaction.ended", "session.compaction.failed",
             "rpc.opencode-omo-plugin.changed", "rpc.opencode-omo-plugin.notice", "rpc.opencode.goal.changed",
+            "form.created",
           ],
           signal: subscription,
         })) {
