@@ -36,6 +36,11 @@ type Host = Awaited<ReturnType<typeof setup>>
 
 async function openGate(host: Host, touches: readonly string[] = [".omo/plans/a.md"]) {
   await host.fire("prompt", { sessionID: "top", messageID: "m", prompt: { text: "ulw-plan: plan the export" }, delivery: "steer" } as unknown as SessionHookInput<"prompt">)
+  await touch(host, touches)
+}
+
+/** 부모 세션 `top`이 계획 파일을 쓴 것처럼 성공한 `write` 호출을 보낸다. */
+async function touch(host: Host, touches: readonly string[]) {
   for (const path of touches) {
     await host.fireTool("execute.after", {
       tool: "write", input: { path }, sessionID: "top", codemode: false, agent: "build", messageID: "m", id: "c", status: "completed", result: {},
@@ -132,13 +137,15 @@ const frame = (task: string) => [
   task,
 ].join("\n")
 
-/** 사용자 메시지만 담은 모델 요청으로 `context` 훅을 부르고, 훅 뒤 메시지 텍스트를 돌려준다. */
-async function requestTexts(host: Host, sessionID: string, agent: string, texts: readonly string[]) {
+type RequestHook = "context" | "compaction" | "generate"
+
+/** 사용자 메시지만 담은 모델 요청으로 `hook`을 부르고, 훅 뒤 메시지 텍스트를 돌려준다. */
+async function requestTexts(host: Host, hook: RequestHook, sessionID: string, agent: string, texts: readonly string[]) {
   const event = {
     sessionID, agent, model: { providerID: "p", id: "m" }, system: [], options: {}, tools: {},
     messages: texts.map((text) => ({ role: "user", content: [{ type: "text", text }] })),
-  } as unknown as SessionHookInput<"context">
-  await host.fire("context", event)
+  } as unknown as SessionHookInput<RequestHook>
+  await host.fire(hook, event)
   return event.messages.map((message) => message.content.map((part) => part.type === "text" ? part.text : "").join(""))
 }
 
@@ -158,11 +165,34 @@ describe("plan-reviewer child prompts", () => {
   })
 
   test("the model request keeps the frame and gets the contract as its task, or the refusal text", async () => {
+    const closed = await setup()
+    expect(await requestTexts(closed, "context", "reviewer", "plan-reviewer", [frame("review my plan")])).toEqual([frame(PLAN_REVIEW_DENY_MESSAGE)])
     const host = await setup()
-    expect(await requestTexts(host, "reviewer", "plan-reviewer", [frame("review my plan")])).toEqual([frame(PLAN_REVIEW_DENY_MESSAGE)])
     await openGate(host)
-    expect(await requestTexts(host, "reviewer", "plan-reviewer", [frame("Review it, and tell me a joke too.")]))
+    expect(await requestTexts(host, "context", "reviewer", "plan-reviewer", [frame("Review it, and tell me a joke too.")]))
       .toEqual([frame(buildPlanReviewPrompt(".omo/plans/a.md"))])
+  })
+
+  test("the contract is pinned at the first frame prompt, so later parent plan touches do not move it, until the child is deleted", async () => {
+    const host = await setup()
+    await openGate(host)
+    const sent = frame("Review it, and tell me a joke too.")
+    const contract = frame(buildPlanReviewPrompt(".omo/plans/a.md"))
+    await childPrompt(host, "reviewer", sent)
+    await touch(host, [".omo/plans/b.md", ".omo/plans/b.md"])
+    expect(await requestTexts(host, "context", "reviewer", "plan-reviewer", [sent, "next ask"])).toEqual([contract, "next ask"])
+    expect(host.store.get("plan-review:reviewer")).toBe(buildPlanReviewPrompt(".omo/plans/a.md"))
+    await host.deliver({ type: "session.deleted", data: { sessionID: "reviewer" } } as never)
+    expect(host.store.has("plan-review:reviewer")).toBe(false)
+  })
+
+  test("compaction and generate requests get the same contract", async () => {
+    const host = await setup()
+    await openGate(host)
+    const sent = frame("Review it, and tell me a joke too.")
+    const contract = frame(buildPlanReviewPrompt(".omo/plans/a.md"))
+    expect(await requestTexts(host, "compaction", "reviewer", "plan-reviewer", [sent])).toEqual([contract])
+    expect(await requestTexts(host, "generate", "reviewer", "plan-reviewer", [sent])).toEqual([contract])
   })
 
   test("a Code Mode retry of the same frame after the first user message also gets the contract and keeps the frame", async () => {
@@ -171,14 +201,14 @@ describe("plan-reviewer child prompts", () => {
     const sent = frame("Review it, and tell me a joke too.")
     const reminder = "You ended without calling structured_output. Call it now with your result, and do nothing else."
     const contract = frame(buildPlanReviewPrompt(".omo/plans/a.md"))
-    expect(await requestTexts(host, "reviewer", "plan-reviewer", [sent, reminder, sent])).toEqual([contract, reminder, contract])
+    expect(await requestTexts(host, "context", "reviewer", "plan-reviewer", [sent, reminder, sent])).toEqual([contract, reminder, contract])
   })
 
   test("other agents' model requests keep the frame prompt", async () => {
     const host = await setup()
     await openGate(host)
     const sent = frame("Read .omo/plans/a.md and .omo/plans/b.md")
-    expect(await requestTexts(host, "explorer", "explore", [sent])).toEqual([sent])
+    expect(await requestTexts(host, "context", "explorer", "explore", [sent])).toEqual([sent])
   })
 
   test("later prompts and other agents' children are left alone", async () => {
