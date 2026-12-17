@@ -36,6 +36,8 @@ import { addTaskSection } from "./todo/system.ts"
 import { registerTodoTool } from "./todo/tool.ts"
 import { createUltraworkMarker, injectUltrawork } from "./ultrawork/inject.ts"
 
+import { registerWorkflow } from "./workflow/register.ts"
+
 const warn: Warn = (error) => console.warn("opencode-omo-plugin: hook or notification failed", error)
 const log: Log = (message) => console.info(`opencode-omo-plugin: ${message}`)
 const clock = {
@@ -169,7 +171,7 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
     await memory?.stop()
     await stopLsp?.()
   }
-  return { ...todo, store, stopLsp, stop, planGate }
+  return { ...todo, store, stopLsp, stop, planGate, settings }
 }
 
 export default Plugin.define({
@@ -179,6 +181,14 @@ export default Plugin.define({
     // 없다. 이 플러그인도 그 에이전트와 요청 줄이기만 등록한다.
     const persona = reflectionPersonaPath(process.env)
     if (persona !== undefined) return registerReflectionChild(ctx, persona)
-    return (await setupPlugin(ctx)).stop
+    const { settings, planGate, stop } = await setupPlugin(ctx)
+    const stopWorkflow = await registerWorkflow(ctx, settings, { planStateFor: planGate.stateFor, warn, log })
+    return async () => {
+      try {
+        await stopWorkflow()
+      } finally {
+        await stop()
+      }
+    }
   },
 })

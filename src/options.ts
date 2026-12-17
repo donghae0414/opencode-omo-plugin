@@ -1,5 +1,7 @@
 import type { PluginOptions } from "@opencode/plugin"
 import { CATEGORIES } from "./category/definitions.ts"
+import { DAG_SETTINGS_DEFAULTS } from "./workflow/engine/dag/types"
+import type { DagSettings } from "./workflow/engine/dag/types"
 
 /** omo.json `categories.<이름>.models`와 `fallback_models`의 항목이다. `"<provider>/<model>"` 또는 그 모델과 reasoning 값이다. */
 export type CategoryModelEntry =
@@ -34,6 +36,32 @@ export type Settings = {
   /** omo.json `exclude_models`이다. memory 모델 사다리의 모든 단에서 뺀다. */
   readonly excludeModels: readonly string[]
   readonly memory: MemorySettings
+  readonly task: WorkflowTaskSettings
+}
+
+// omo packages/omo-config-core/src/schema/task.ts (oh-my-openagent 26b30fd7af)의 workflow 옵션이다.
+type WorkflowDagKey = "max_nodes_per_run" | "max_runs_per_session" | "retention_days" | "subscriber_ring" | "heartbeat_ms" | "history_default_limit"
+export type WorkflowTaskSettings = {
+  readonly default_concurrency: number
+  readonly state_dir?: string
+  readonly dag: Pick<DagSettings, WorkflowDagKey>
+}
+const TASK_DAG_KEYS = new Set(["max_nodes_per_run", "max_runs_per_session", "retention_days", "subscriber_ring", "heartbeat_ms", "history_default_limit"])
+
+function readTask(value: unknown, report: (problem: string) => void): WorkflowTaskSettings {
+  const task = readSection("task", value, new Set(["default_concurrency", "state_dir", "dag"]), report)
+  const dag = readSection("task.dag", isRecord(value) ? value.dag : undefined, TASK_DAG_KEYS, report)
+  const limit = (key: WorkflowDagKey) => dag.pick(key, (item): item is number => isCount(item, 1), DAG_SETTINGS_DEFAULTS[key], "a positive integer")
+  const stateDir = task.pick("state_dir", (item): item is string => typeof item === "string", undefined, "a string")
+  return {
+    default_concurrency: task.pick("default_concurrency", (item): item is number => isCount(item, 0), 5, "an integer of 0 or more"),
+    ...(stateDir === undefined ? {} : { state_dir: stateDir }),
+    dag: {
+      max_nodes_per_run: limit("max_nodes_per_run"), max_runs_per_session: limit("max_runs_per_session"),
+      retention_days: limit("retention_days"), subscriber_ring: limit("subscriber_ring"),
+      heartbeat_ms: limit("heartbeat_ms"), history_default_limit: limit("history_default_limit"),
+    },
+  }
 }
 
 /** omo `OmoMemoryReflectionSchema`(`schema/memory.ts`)와 같은 키와 같은 기본값이다. 이식한 reflection 코드가 이 모양을 그대로 읽는다. */
@@ -573,7 +601,7 @@ function readExcludeModels(value: unknown, report: (problem: string) => void): s
 }
 
 /**
- * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`, `todo_fanout_reminder`, `categories`, `exclude_models`, `memory`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
+ * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`, `todo_fanout_reminder`, `categories`, `exclude_models`, `memory`, `task`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
  */
 export function readSettings(options: PluginOptions | undefined, report: (problem: string) => void): Settings {
   const lsp = options?.lsp
@@ -603,5 +631,6 @@ export function readSettings(options: PluginOptions | undefined, report: (proble
     categories: readCategories(options?.categories, report),
     excludeModels: readExcludeModels(options?.exclude_models, report),
     memory: readMemory(options?.memory, report),
+    task: readTask(options?.task, report),
   }
 }
