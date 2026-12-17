@@ -61,7 +61,11 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
     findOwnedTasks, get, selfResumeStopPending,
     list: (scope) => store.list().records.filter((record) =>
       scope.scope === "all" || scope.session_id === record.parent_session_id,
-    ).map((record) => ({ record, queue_position: slots.position(record) })),
+    ).map((record) => ({
+      record,
+      // 슬롯을 받은 작업도 세션을 만드는 동안에는 복구 엔진이 대기 중인 작업으로 본다.
+      queue_position: record.status === "pending" && runs.starting.has(record.task_id) ? 0 : slots.position(record),
+    })),
     waitFor: records.waitFor,
     subscribeChild: records.children.subscribe,
     subscribeSelfResumed: records.resumed.subscribe,

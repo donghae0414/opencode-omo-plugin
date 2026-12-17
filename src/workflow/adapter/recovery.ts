@@ -47,7 +47,8 @@ export async function recoverDropped(runs: Executions) {
       },
     }))
     if (!pending) continue
-    if (slots.reserve(pending)) await runs.launch(pending)
+    // 기존 세션은 launch가 프롬프트 전에 연결한다. 프롬프트는 플러그인 등록이 끝나야 진행한다.
+    if (slots.reserve(pending)) void runs.launch(pending)
     else slots.enqueue(pending)
   }
 }
