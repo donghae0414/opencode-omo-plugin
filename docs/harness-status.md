@@ -20,11 +20,11 @@
 
 | 상태 | 개수 |
 |---|---|
-| 완료 | 140 |
+| 완료 | 142 |
 | 진행 중 | 2 |
 | 예정 | 0 |
-| 미정 | 48 |
-| 제외 | 21 |
+| 미정 | 45 |
+| 제외 | 22 |
 
 ## todo
 
@@ -251,11 +251,11 @@ omo ulw 개발 세션에서 동작하는 omo-senpi 컴포넌트 중 위 표에 �
 | 훅 | todo fan-out 리마인더 | `components/todo-fanout-reminder/` | 완료 | #12 | `src/todo/fanout-reminder.ts`, `src/ultrawork/directive.ts`, `src/ultrawork/inject.ts` | 없음: `opencode:packages/core/src/tool/plugin/todo.ts`는 목록만 관리함 | 이식: 작은 리마인더 하나이고 이미 있는 todo 훅과 ultrawork 훅에 붙음 | ultrawork가 켜진 세션에서 처음 작업을 추가한 todo 결과(`init`·`append`)에 위임 판단 리마인더를 별도 text 블록으로 붙임. tool `execute.after` 훅이 저장하는 결과를 바꿈. "이미 줬음" 기록은 메모리 Set이고 압축이 끝나거나 세션을 지우면 지움. 붙일 때 서버 로그에 한 줄을 남김. senpi-parity 참고 |
 | 옵션 | `omo-senpi-todo-fanout-reminder-disabled` | `components/todo-fanout-reminder/` | 완료 | #12 | `src/options.ts`, `src/server.ts` | 없음: opencode에는 senpi 플래그가 없음 | 이식: 리마인더만 끄는 스위치 | 플러그인 옵션 `todo_fanout_reminder: false`. ultrawork 키워드는 그대로 둠. README 옵션 표 참고 |
 | 훅 | 스킬 포인터(입력 키워드로 스킬 안내) | `components/skill-pointers/` | 미정 | — | — | 없음: `opencode:packages/core/src/tool/plugin/skill.ts`는 모델이 설명을 보고 부름. 입력 키워드 감지는 없음 | 보류: 가리킬 번들 스킬을 먼저 정해야 함 | `mass ulw`, `ulw-research` 등 |
-| 명령 | `/<스킬>`을 `/skill:<스킬>`로 바꿈 | `components/skill-commands/` | 미정 | — | — | 일부만: `opencode:packages/tui/src/component/dialog-skill.tsx`(스킬 선택 창), `opencode:packages/core/src/session/command.ts`(프롬프트 `skills` 입력) | 제외: opencode의 스킬 선택 기능으로 충분함 | |
+| 명령 | `/<스킬>`을 `/skill:<스킬>`로 바꿈 | `components/skill-commands/` | 완료 | #34 | `src/skills/command.ts`, `src/server.ts` | 일부만: `opencode:packages/tui/src/component/dialog-skill.tsx`(스킬 선택 창), `opencode:packages/core/src/session/command.ts`(프롬프트 `skills` 입력) | 이식: 스킬 문구가 쓰는 명령임 | `/ulw-plan`, `/ulw-execute` 두 명령만(오너 결정). 인자를 텍스트로, 그 스킬을 첨부로 담은 프롬프트를 같은 세션에 보냄. plan 게이트는 이것을 사용자 요청으로 셈. 같은 이름의 사용자 명령이 이김(omo와 같음, E2E E91). 자동 완성의 argument-hint는 제외(opencode 명령 정보에 자리 없음). E2E E89 |
 | 옵션 | 번들 스킬 제공과 `disabled_skills` | `components/bundled-skills/` | 미정 | — | — | 일부만: `opencode:packages/core/src/skill/discovery.ts`가 스킬 디렉터리를 찾음. 끄기 목록은 없음 | 이식: 번들 스킬을 하나라도 옮기면 이 경로가 필요함 | `resources_discover`로 스킬 경로를 추가함. #11은 `skill.transform`으로 스킬 3개를 실음(`src/skills/register.ts`). `disabled_skills`는 아직 없음 |
 | 훅 | ulw-loop 계속 진행·상태 표시 | `components/ulw-loop/` | 미정 | — | — | 일부만: `opencode:packages/core/src/plugin/goal.ts`(내장 `/goal` 계속 진행) | 보류: 이 플러그인의 goal이 계속 진행을 이미 함. ulw-loop 스킬을 옮긴 뒤 차이를 다시 봄 | `agent_end`·`tool_result`에서 다음 단계를 넣음 |
 | 훅 | ulw-execute 계속 진행 | `components/ulw-execute-continuation/` | 미정 | — | — | 없음: `opencode:packages/core/src/plugin/goal.ts`는 goal만 보고 계획(Boulder) 상태는 읽지 않음 | 보류: ulw-execute 스킬과 함께 정함 | 계획 실행 중에 턴이 끝나면 다음 작업을 넣음 |
-| 훅 | 승인 질문을 필수로 함(question-gates) | `components/question-gates/` | 미정 | — | — | 대체됨: `opencode:packages/core/src/tool/plugin/question.ts`, `opencode:packages/core/src/form.ts`. 질문에 시간 제한이 없고, 사용자가 닫으면 도구가 실패함 | 제외: opencode 질문은 답이 없으면 진행하지 않음 | 머리말이 `Approval`·`승인` 등이면 `required: true`를 넣음 |
+| 훅 | 승인 질문을 필수로 함(question-gates) | `components/question-gates/` | 제외 | #34 | — | 대체됨: `opencode:packages/core/src/tool/plugin/question.ts`, `opencode:packages/core/src/form.ts`. 질문에 시간 제한이 없고, 사용자가 닫으면 도구가 실패함 | 제외: opencode 질문은 답이 없으면 진행하지 않음 | 머리말이 `Approval`·`승인` 등이면 `required: true`를 넣음. ulw-plan 문구에서 `required`와 대기 플래그를 뺐고 취소 결과는 바꾸지 않음(오너 결정). E2E E90 |
 | 훅 | 근거 없는 완료 주장 기록(claim-receipt) | `components/claim-receipt/` | 미정 | — | — | 없음 | 보류: 기본값은 기록만 하는 shadow 모드임. 모델에 보이는 안내는 플래그로만 켬 | 검사 없이 "통과"를 말한 문장을 찾음. 이식할 때 압축에서 nudge epoch를 초기화하는 반응(`omoa:packages/omo-senpi/src/components/claim-receipt/index.ts:182-185`)도 같이 넣는다 |
 | 훅 | 편집 뒤 주석 검사(comment-checker) | `components/comment-checker/` | 완료 | #13 | `src/comment-checker/hook.ts`, `src/comment-checker/runner.ts`, `src/comment-checker/resolver.ts`, `src/server.ts` | 없음 | 이식: 편집 결과 훅 하나이고 외부 바이너리를 그대로 씀 | `write`·`edit`·`patch` 뒤 경고를 결과에 붙임. 바이너리는 `@code-yeongyu/comment-checker` 0.8.2 의존성에서 옴. 실행 중 다운로드는 없음. 폐쇄망 준비는 `docs/comment-checker-closed-network.md`. senpi-parity Comment checker 참고 |
 | 훅 | 편집 뒤 포매터 실행 | `components/formatter/formatter.ts`, `components/lsp/index.ts` | 제외 | — | — | 대체됨: `opencode:packages/core/src/formatter.ts`, `opencode:packages/core/src/formatter/builtins.ts`, `opencode:packages/core/src/file-write.ts` | 제외: opencode가 파일을 쓴 뒤 포매터를 실행함 | biome, prettier, rustfmt, gofmt, ruff 등 |
@@ -288,7 +288,7 @@ omo-senpi가 싣는 스킬이다. `omoa:packages/omo-senpi/skills/`의 스킬과
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | opencode 대체 | 추천 | 비고 |
 |---|---|---|---|---|---|---|---|---|
 | 스킬 | `ultrawork` | `senpi-skills/ultrawork/` | 완료 | #11 | `skills/ultrawork/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: senpi처럼 스킬 본문이 지시문이고 키워드 훅도 같은 본문을 넣음 | 스킬을 불러온 기록에는 키워드 훅이 다시 넣지 않음. senpi-parity 참고 |
-| 스킬 | `ulw-plan` | `senpi-skills/ulw-plan/` | 미정 | — | — | 없음 | 이식: plan-consultant·plan-reviewer(#32)와 한 묶음임 | |
+| 스킬 | `ulw-plan` | `senpi-skills/ulw-plan/` | 완료 | #34 | `skills/ulw-plan/`(SKILL.md, references 4개, scripts 2개), `src/skills/register.ts` | 없음 | 이식: plan-consultant·plan-reviewer(#32)와 한 묶음임 | omo 원문에서 senpi 도구 이름만 opencode 도구로 바꿈. `Senpi Harness Tool Compatibility` 절을 뺌. 승인 질문의 `required`·대기 플래그를 뺌. 계획 템플릿의 증거 경로는 `.omo/evidence/task-<N>-<slug>.<ext>`. ultrawork 지시문의 ulw-plan 문장을 되돌림. E2E E89, E90 |
 | 스킬 | `ulw-execute` | `shared-skills/ulw-execute/` | 진행 중 | #11 | `skills/ulw-execute/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: ulw-plan 계획을 실행하는 짝임 | 이식 중이어서 #11은 초안을 실음. frontmatter는 원문 그대로. **원문 복원 또는 구현 필요** |
 | 스킬 | `ulw-loop` | `senpi-skills/ulw-loop/` | 진행 중 | #11 | `skills/ulw-loop/SKILL.md`, `src/skills/register.ts` | 일부만: `opencode:packages/core/src/plugin/goal.ts`(내장 `/goal`) | 이식: gate-reviewer(#11)와 한 묶음임 | 이식 중이어서 #11은 초안을 실음. frontmatter는 원문 그대로. **원문 복원 또는 구현 필요** |
 | 스킬 | `review-work` | `shared-skills/review-work/` | 미정 | — | — | 없음 | 이식: gate-reviewer(예정)를 쓰는 검토 절차임 | |

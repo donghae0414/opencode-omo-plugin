@@ -44,6 +44,13 @@ Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, n
 
 `src/ultrawork/inject.ts` (the prompt and context hooks) and `src/todo/fanout-reminder.ts` (the fan-out reminder hook) are this package's own MIT code.
 
+## senpi ulw-plan skill and skill commands (Sustainable Use License 1.0)
+
+Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 5579848571:
+
+- `packages/omo-senpi/skills/ulw-plan/`: the `ulw-plan` skill in `skills/ulw-plan/` (`SKILL.md`, the four files in `references/`, and `scripts/scaffold-plan.mjs` and `scripts/plan-templates.mjs`). The files have no license header, because the plugin gives the text to the model and runs the scripts as files, with no header added. Modified: senpi tool names are replaced with opencode tools (`task` with `subagent`, `task_send` with a `subagent` call that gives the `sessionID`, the `ast_grep` MCP server with the three `ast_grep_*` tools, the question tool with `question`, and `category=` with the category agents); the `Senpi Harness Tool Compatibility` sections are removed; the `required` field and the wait flags of the approval questions are removed; and the plan template's evidence path is `.omo/evidence/task-<N>-<slug>.<ext>`. `docs/senpi-parity.md` lists each change with the original text.
+- `packages/omo-senpi/src/components/skill-commands/`: the `/ulw-plan` and `/ulw-execute` commands in `src/skills/command.ts`. Modified: omo changes the typed input `/<skill> args` to `/skill:<skill> args`. opencode has no `/skill:` input syntax, so the plugin registers two opencode commands. Each command sends the arguments as text and the skill as a `skills` attachment in a prompt to the same session. Only the two commands that the skill text uses are registered. As in omo, a user command with the same name wins, because opencode applies the config commands after the plugin commands.
+
 ## senpi comment-checker (Sustainable Use License 1.0)
 
 Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 3979885dd1, `packages/omo-senpi/src/components/comment-checker/` and `packages/comment-checker-core/src/`: the hook, the binary lookup, the checker runner and the patch parser in `src/comment-checker/` (`hook.ts`, `resolver.ts`, `runner.ts`). Modified: an opencode `execute.after` hook instead of a senpi `tool_result` handler, no binary download, and patch edits sent with their content. Each file's header names its changes.
