@@ -55,7 +55,7 @@ export type FakeServerContext = {
   readonly rpc: Pick<ServerContext["rpc"], "register">
   readonly command: Pick<ServerContext["command"], "transform" | "reload">
   readonly plugin: ServerContext["plugin"]
-  readonly agent: Pick<ServerContext["agent"], "transform">
+  readonly agent: Pick<ServerContext["agent"], "transform" | "list">
   readonly skill: Pick<ServerContext["skill"], "transform">
   readonly permission: Pick<ServerContext["permission"], "assert" | "hook">
   readonly location: { readonly directory: string }
@@ -502,6 +502,9 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
         callback(agentEditor)
         return registration
       },
+      // opencode의 `agent.list`처럼 모든 transform 뒤의 에이전트를 돌려준다(E2E E84: `disabled` 에이전트는 목록에 없다).
+      list: async () => ({ location: { directory: options.directory ?? "/test" }, data: [...agents.values()] }) as unknown as
+        Awaited<ReturnType<ServerContext["agent"]["list"]>>,
     },
     skill: {
       transform: async (callback) => {

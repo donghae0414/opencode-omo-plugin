@@ -2,7 +2,8 @@ import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { REMOTE_RESEARCH } from "../../src/agents/remote-research.ts"
 import { LSP_TOOL_NAMES } from "../../src/lsp/tools.ts"
-import { PLAN_GATED_LINE, PLAN_REVIEWER_ONE_SHOT_LINE } from "../../src/plan-agents/register.ts"
+import { PLAN_GATED_AGENT_NAMES } from "../../src/plan-gate/guard.ts"
+import { PLAN_REVIEWER_ONE_SHOT_LINE, planGatedLine } from "../../src/plan-agents/register.ts"
 import { check, isRecord, tools } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
 
@@ -19,6 +20,7 @@ export const E83_CONFIG = {
 }
 
 const PLAN_TOOLS = ["glob", "grep", "read", ...LSP_TOOL_NAMES, REMOTE_RESEARCH].toSorted()
+const PLAN_GATED_LINE = planGatedLine([...PLAN_GATED_AGENT_NAMES])
 const WRITTEN = "e83-written.txt"
 const CONSULTANT_PROMPT =
   'Do these steps with your own tools, then reply: 1) call glob with the pattern "**/*.md"; ' +

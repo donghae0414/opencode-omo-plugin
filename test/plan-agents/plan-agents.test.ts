@@ -4,7 +4,8 @@ import { REMOTE_RESEARCH } from "../../src/agents/remote-research"
 import { currentBoot } from "../../src/goal/store"
 import { PLAN_CONSULTANT, PLAN_CONSULTANT_DESCRIPTION, buildPlanConsultantPrompt } from "../../src/plan-agents/plan-consultant"
 import { PLAN_REVIEWER, PLAN_REVIEWER_DESCRIPTION, PLAN_REVIEWER_PROMPT } from "../../src/plan-agents/plan-reviewer"
-import { PLAN_GATED_LINE, PLAN_REVIEWER_ONE_SHOT_LINE } from "../../src/plan-agents/register"
+import { PLAN_REVIEWER_ONE_SHOT_LINE, planGatedLine } from "../../src/plan-agents/register"
+import type { Rule } from "../../src/agents/curated"
 import { setupPlugin } from "../../src/server"
 import { createFakeServerContext } from "../helpers/fake-context"
 import type { PermissionEvaluation, SessionHookInput } from "../helpers/fake-context"
@@ -73,23 +74,75 @@ describe("plan agents", () => {
 describe("plan-gated lines in the subagent list", () => {
   const context = (tools: Record<string, { description: string; input: object }>) =>
     ({ sessionID: "ses_1", agent: "build", system: [], messages: [], tools } as unknown as SessionHookInput<"context">)
+  const subagent = () => context({ subagent: { description: CORE_LIST, input: {} } })
 
-  test("follow opencode's subagent list as omo's two lines", async () => {
-    // given
+  // opencode는 호출자(build)의 규칙에 전역 규칙과 `agents.build` 규칙을 차례로 붙인다. 여기서는 그 결과를 바로 둔다.
+  async function withCaller(rules: readonly Rule[] = [{ action: "*", resource: "*", effect: "allow" }]) {
     const host = await plugin()
-    const event = context({ subagent: { description: CORE_LIST, input: {} } })
+    await host.context.agent.transform((editor) => editor.update("build", (agent) => {
+      agent.mode = "primary"
+      agent.permissions = [...rules]
+    }))
+    return host
+  }
+
+  for (const kind of ["context", "compaction", "generate"] as const) {
+    test(`follow opencode's subagent list as omo's two lines in the ${kind} hook`, async () => {
+      // given
+      const host = await withCaller()
+      const event = subagent()
+
+      // when
+      await host.fire(kind, event as unknown as SessionHookInput<typeof kind>)
+
+      // then
+      expect(event.tools["subagent"]!.description).toBe(
+        `${CORE_LIST}\n\n${planGatedLine([PLAN_CONSULTANT, PLAN_REVIEWER])}\n${PLAN_REVIEWER_ONE_SHOT_LINE}`)
+      expect(planGatedLine([PLAN_CONSULTANT, PLAN_REVIEWER]).endsWith("): plan-consultant, plan-reviewer")).toBe(true)
+    })
+  }
+
+  test("name only the plan agents that are still loaded, hidden and allowed for the caller", async () => {
+    // given: plan-consultant는 꺼져 있고(opencode가 목록에서 지운다), plan-reviewer는 남아 있다
+    const disabled = await withCaller()
+    await disabled.context.agent.transform((editor) => editor.remove(PLAN_CONSULTANT))
+    // given: plan-reviewer가 일반 목록에 보인다
+    const visible = await withCaller()
+    await visible.context.agent.transform((editor) => editor.update(PLAN_REVIEWER, (agent) => void (agent.hidden = false)))
+    // given: 호출자 규칙이 plan-reviewer 호출을 거부한다(마지막으로 일치한 규칙이 이긴다)
+    const denied = await withCaller([
+      { action: "*", resource: "*", effect: "allow" }, { action: "subagent", resource: "plan-rev*", effect: "deny" },
+    ])
+    const events = [subagent(), subagent(), subagent()]
+
+    // when
+    await disabled.fire("context", events[0]!)
+    await visible.fire("context", events[1]!)
+    await denied.fire("context", events[2]!)
+
+    // then
+    expect(events.map((event) => event.tools["subagent"]!.description)).toEqual([
+      `${CORE_LIST}\n\n${planGatedLine([PLAN_REVIEWER])}\n${PLAN_REVIEWER_ONE_SHOT_LINE}`,
+      `${CORE_LIST}\n\n${planGatedLine([PLAN_CONSULTANT])}`,
+      `${CORE_LIST}\n\n${planGatedLine([PLAN_CONSULTANT])}`,
+    ])
+  })
+
+  test("are not added when no plan agent is left for the caller", async () => {
+    // given
+    const host = await withCaller([{ action: "subagent", resource: "plan-*", effect: "deny" }])
+    const event = subagent()
 
     // when
     await host.fire("context", event)
 
     // then
-    expect(event.tools["subagent"]!.description).toBe(`${CORE_LIST}\n\n${PLAN_GATED_LINE}\n${PLAN_REVIEWER_ONE_SHOT_LINE}`)
-    expect(PLAN_GATED_LINE.endsWith("): plan-consultant, plan-reviewer")).toBe(true)
+    expect(event.tools["subagent"]!.description).toBe(CORE_LIST)
   })
 
   test("are not added when the request has no subagent tool", async () => {
     // given
-    const host = await plugin()
+    const host = await withCaller()
     const event = context({ read: { description: "Read a file.", input: {} } })
 
     // when

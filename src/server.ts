@@ -55,7 +55,7 @@ type TodoContext = Omit<Parameters<typeof createTodoReader>[0], "session"> & Pic
 }
 type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick<Plugin.Context, "options">> & {
   readonly skill: Pick<Plugin.Context["skill"], "transform">
-  readonly agent: Pick<Plugin.Context["agent"], "transform">
+  readonly agent: Pick<Plugin.Context["agent"], "transform" | "list">
   readonly permission: Pick<Plugin.Context["permission"], "assert" | "hook">
   readonly location: { readonly directory: string }
   readonly session: Pick<Plugin.Context["session"], "interrupt" | "wait" | "list" | "create" | "prompt" | "remove" | "generate" | "compact">
