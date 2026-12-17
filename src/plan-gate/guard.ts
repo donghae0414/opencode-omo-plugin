@@ -34,7 +34,8 @@ export type PlanArtifactReference = {
  * - `hasInvoked`: 모든 호출 경로(스킬 로드, SKILL.md 읽기, 사용자 스킬 첨부)를 본다. 금지 조건에만 쓴다.
  * - `hasUserRequested`: 사용자 입력만 본다. 모델이 만들 수 없다. 필요 조건은 이 값만 채운다.
  * - `hasPlanArtifact`: 이 세션에서 `.omo/plans/*.md` 파일(어느 루트이든)을 건드렸는지 알려 준다.
- * - `planArtifactReferences`: 경로별 횟수이다. 횟수 내림차순, 같으면 최근 순이다. ulw-execute가 가장 많이 쓴 계획을 고를 때 쓴다.
+ * - `planArtifactReferences`: 경로별 횟수이다. 횟수 내림차순, 같으면 최근 순이다. plan-reviewer 계약이 경로 없는 호출의 계획을 고를 때만 쓴다.
+ *   ulw-execute는 이 값으로 계획을 고르지 않는다.
  */
 export type SkillInvocationState = {
   readonly hasInvoked: (skill: string) => boolean
