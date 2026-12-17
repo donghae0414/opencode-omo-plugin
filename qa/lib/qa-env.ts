@@ -214,6 +214,10 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
     OPENCODE_SERVER_PASSWORD: password,
     HOME: home,
     USERPROFILE: home,
+    // workflow 상태 위치는 이 변수가 있으면 HOME보다 먼저 쓴다. omo·senpi 안에서 QA를 돌리면 실제 `~/.omo/agent`를 가리키므로 뺀다.
+    OMO_CODING_AGENT_DIR: undefined,
+    SENPI_CODING_AGENT_DIR: undefined,
+    PI_CODING_AGENT_DIR: undefined,
     ...override,
     [marker]: runID,
   }
