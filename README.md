@@ -21,7 +21,8 @@ Built for opencode 2.5.1. Twelve features so far, all following senpi:
 - **bundled skills**: the `ast-grep` and `ultrawork` skills, and draft `ulw-loop` and `ulw-execute` skills, loaded with opencode's `skill` tool.
 - **loop guard**: when the agent repeats the same tool call, it gets senpi's loop-guard reminder; when it keeps going, the call is blocked and then the turn is stopped.
 - **compaction**: senpi's compaction policy: the summary prompt, the kept tail, the adaptive auto-compaction threshold, `/compact <instructions>`, and the tool-result reductions. opencode's own auto compaction stays as a safety net.
-- **plan gate**: the `plan-consultant` and `plan-reviewer` subagents (not shipped yet) can start only after you ask for the `ulw-plan` workflow yourself and the session touched a `.omo/plans/*.md` file, and never after the `ulw-execute` skill was loaded.
+- **plan agents**: read-only `plan-consultant` and `plan-reviewer` subagents with senpi's prompts. They are hidden from the general subagent list, and the list ends with senpi's two lines about them.
+- **plan gate**: the `plan-consultant` and `plan-reviewer` subagents can start only after you ask for the `ulw-plan` workflow yourself and the session touched a `.omo/plans/*.md` file, and never after the `ulw-execute` skill was loaded.
 
 The todo and goal code started from [opencode-todo-goal](https://github.com/donghae0414/opencode-todo-goal) v0.2.0 and was then brought up to senpi's latest behavior. [docs/senpi-parity.md](docs/senpi-parity.md) (Korean) lists, item by item, what matches senpi, what was adapted for opencode, and what was left out and why. [docs/harness-status.md](docs/harness-status.md) (Korean) tracks every hook, subagent, tool, command, option and TUI piece: done, in progress, planned or undecided.
 
@@ -106,8 +107,9 @@ How the models are chosen:
 - **`gate-reviewer`** is a separate subagent, not a category. It borrows the model of `categories.deep`, else of `categories.unspecified-high`, and runs it at variant `high`. If neither has a model, it runs on the caller's model.
 - Only the plugin's `categories` count for `gate-reviewer`. opencode's `agents.deep` changes the `deep` subagent, not `gate-reviewer`.
 - opencode's `agents.gate-reviewer.model` (`"<provider>/<model>#<variant>"`) sets `gate-reviewer` directly and wins over all of the above.
+- **`plan-consultant`** and **`plan-reviewer`** have no model of their own and borrow no category. They run on opencode's `agents.plan-consultant.model` and `agents.plan-reviewer.model`, else on the caller's model. There is no fallback chain. A `model` in the `subagent` call wins, as for every opencode subagent.
 
-This `opencode.json` sets every category and `gate-reviewer` to senpi's default models. Replace the model ids with your own providers and models:
+This `opencode.json` sets every category, `gate-reviewer`, `plan-consultant` and `plan-reviewer` to senpi's default models (the first entry of senpi's chain for the two plan agents). Replace the model ids with your own providers and models:
 
 ```json
 {
@@ -131,7 +133,9 @@ This `opencode.json` sets every category and `gate-reviewer` to senpi's default 
     }
   ],
   "agents": {
-    "gate-reviewer": { "model": "openai/gpt-6.3-astra#high" }
+    "gate-reviewer": { "model": "openai/gpt-6.3-astra#high" },
+    "plan-consultant": { "model": "anthropic/claude-fable-5-2#max" },
+    "plan-reviewer": { "model": "openai/gpt-6.3-astra#xhigh" }
   }
 }
 ```
@@ -251,7 +255,15 @@ Remote reads go through the `remote_research` tool. The tool takes `{ program: "
 
 The broker refuses all other requests before they run. Examples are shell syntax, clones, redirects, output files, uploads and request bodies. A call can take up to 120 seconds (default 30). The tool keeps only the first 50 KB or 2,000 lines of output. `gh` uses your existing login or `GH_TOKEN`.
 
-Only explore and the librarian get `remote_research`. Every other agent gets a deny rule that hides the tool. The tool also refuses calls from other agents. Thus later allow rules cannot give the tool to another agent. To remove the tool, put `remote_research` in `disabled_tools`. The librarian's prompt then says that remote retrieval is not available. As with explore, opencode applies your `agents.librarian` config after the plugin, so your config wins.
+Only explore, the librarian, `plan-consultant` and `plan-reviewer` get `remote_research`. Every other agent gets a deny rule that hides the tool. The tool also refuses calls from other agents. Thus later allow rules cannot give the tool to another agent. To remove the tool, put `remote_research` in `disabled_tools`. The librarian's prompt then says that remote retrieval is not available. As with explore, opencode applies your `agents.librarian` config after the plugin, so your config wins.
+
+## Plan agents
+
+The plugin adds senpi's `plan-consultant` (a pre-planning consultant that finds hidden intentions, ambiguities and AI failure points) and `plan-reviewer` (a reviewer that checks that a `.omo/plans/*.md` plan is executable and its references are valid). Each one has senpi's description and prompt. The consultant's prompt uses opencode tool names: `glob` and `remote_research`.
+
+Both are curated read-only agents with the same two-step limits as the librarian. They can call `read`, `glob`, `grep`, the registered `lsp_*` tools and `remote_research`. They have no shell, no `edit`, `write` or `patch`, no Code Mode `execute`, and no subagents. With `remote_research` in `disabled_tools`, the consultant's prompt leaves out its remote-research lines.
+
+As in senpi, they are not in the general list of the `subagent` tool. The description of that tool ends with senpi's two lines instead: which agents are plan-gated and when they can start, and that `plan-reviewer` is one-shot. The plan gate (see the feature list) decides when a call can start them. For their models, see the categories section.
 
 ## LSP tools
 

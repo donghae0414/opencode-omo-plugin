@@ -89,7 +89,7 @@ oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/senpi-task/src/agents/bui
 | `tools` 허용 목록(`read`, `find`, `grep`, `ls`, `bash`, `lsp_*`) | `src/librarian/agent.ts`, `src/agents/curated.ts` | adapted | 공통 헬퍼 `registerCuratedAgent`가 규칙을 만든다. 먼저 모든 도구를 거부한다. 그 뒤에 `grep`, `glob`, `read`, 등록된 `lsp_*` 도구, `remote_research`를 허용한다. 그 뒤에 opencode explore의 `.env` 확인 규칙을 두고, 서브에이전트를 거부하고, `external_directory`를 허용한다. 셸, `edit`, `write`, `patch`, `webfetch`, `websearch`, Code Mode `execute`는 허용하지 않는다. opencode는 전부 거부된 도구를 직접 도구 목록과 Code Mode에서 모두 뺀다. 그래서 librarian은 이 도구들을 보지 못한다. 목록 밖의 동작은 `permission.evaluate` 훅이 거부한다. 그래서 사용자 설정의 전역 `"permission": "allow"`나 도구별 allow도 제한을 넓히지 못한다(explore와 같다). |
 | `x_search`, `executionMode: "in-process"` | 없음 | skipped | opencode에는 그 도구와 실행 모드가 없다. |
 | 큐레이션된 읽기 전용 `bash` 브로커(허용 목록, curl의 `--disable`, 인자 64개, 시간 제한 1-120초와 기본 30초, 버퍼 512 KiB, 앞부분 50 KB / 2,000줄과 잘림 안내) | `src/agents/remote-research.ts` | match | 같은 허용 목록과 한도를 직접 구현한다. 이것을 `remote_research` 도구로 등록한다. 명령은 플러그인 디렉터리에서 `execFile`로 실행한다(셸 없음). 알려진 제한(senpi와 같다): `gh api`의 endpoint에 전체 URL을 주거나 `--hostname`을 주면, gh는 `GH_ENTERPRISE_TOKEN`을 GitHub이 아닌 호스트로 보낼 수 있다. |
-| 큐레이션 에이전트의 도구 세트에만 있는 브로커 | `src/agents/remote-research.ts` | adapted | opencode 도구는 모든 에이전트에 공통이다. 그래서 explore와 librarian을 뺀 모든 에이전트에 `remote_research` 거부 규칙을 추가한다(전부 거부된 도구는 숨겨진다). 또 도구는 `explore`나 `librarian`이 아닌 에이전트의 호출을 거부한다. |
+| 큐레이션 에이전트의 도구 세트에만 있는 브로커 | `src/agents/remote-research.ts` | adapted | opencode 도구는 모든 에이전트에 공통이다. 그래서 읽기 전용 큐레이션 에이전트(explore, librarian, plan-consultant, plan-reviewer)를 뺀 모든 에이전트에 `remote_research` 거부 규칙을 추가한다(전부 거부된 도구는 숨겨진다). 또 도구는 이 네 에이전트가 아닌 에이전트의 호출을 거부한다. |
 | omo-opencode `disabled_tools` | `src/server.ts` | adapted | `disabled_tools`에 `remote_research`가 있으면 도구, 그 허용 규칙, 그 프롬프트 줄을 건너뛴다. |
 | 실제 실행 | `qa/scenarios/e17.ts`, `qa/scenarios/e18.ts` | adapted | E2E 시나리오 E17로 확인한다. 부모 에이전트가 `librarian`에 작업을 맡긴다. librarian은 `remote_research`로 실제 커밋 SHA를 읽는다. POST, clone, 셸 문법 요청은 거부된다. E18은 기본 권한 설정(전역 규칙 없음)에서 같은 조회를 확인한다. 서버에 셸과 `automation.create` 도구가 있는지 확인한다. 그리고 librarian이 셸, `automation.create`, Code Mode `execute`를 완료하지 못하는지, 셸 결과 값이 없는지, automation이 생기지 않는지 확인한다. |
 
@@ -324,7 +324,7 @@ oh-my-openagent 커밋 `3979885dd1`의 `packages/omo-senpi/src/components/format
 
 ## Plan 게이트
 
-oh-my-openagent 커밋 `428ec99350`의 `packages/senpi-task/src/agents/invocation-guard.ts`, `packages/senpi-task/src/tools/task/invocation-gate.ts`, `packages/omo-senpi/src/components/task/skill-invocation-tracker.ts`, `skill-invocation-handoff.ts`와 비교한다. plan-consultant와 plan-reviewer는 아직 이 플러그인에 없다(harness-status 예정). 게이트는 에이전트 이름으로만 정하므로 두 에이전트를 등록하면 바로 적용된다.
+oh-my-openagent 커밋 `428ec99350`의 `packages/senpi-task/src/agents/invocation-guard.ts`, `packages/senpi-task/src/tools/task/invocation-gate.ts`, `packages/omo-senpi/src/components/task/skill-invocation-tracker.ts`, `skill-invocation-handoff.ts`와 비교한다. 게이트는 에이전트 이름으로만 정한다. 두 에이전트는 아래 Plan 에이전트 절에서 등록한다.
 
 | senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
 |---|---|---|---|
@@ -338,7 +338,23 @@ oh-my-openagent 커밋 `428ec99350`의 `packages/senpi-task/src/agents/invocatio
 | `load_skills`는 자식만 무장 | 없음 | skipped | opencode에는 `load_skills`가 없다. |
 | 상태 유지: 메모리, `session_start` 기록 재생(`inputSource` `interactive`·`rpc`만 신뢰), reload handoff, `quit`에서 지움 | `src/plan-gate/tracker.ts`, `src/plan-gate/register.ts` | adapted | 상태를 `ctx.storage`의 `plan-gate:<sessionID>` 키에 둔다(상태 저장 규칙 2, 오너 결정). opencode 플러그인이 읽을 수 있는 세션 기록(`session.context`)은 마지막 압축 뒤의 메시지뿐이고 입력 출처도 없다. 그래서 기록 재생 대신 저장소를 쓴다. senpi와 같이 서버 재시작, 플러그인 다시 로드(opencode는 로컬 플러그인 소스가 바뀌면 다시 로드한다), 압축 뒤에도 상태가 남는다. 세션을 지우면(`session.deleted`) 키를 지운다. 키 하나를 지우지 못하면 경고만 남기고 다음 세션의 키는 계속 지운다. 지운 세션은 메모리에 기록해서, 삭제 전에 시작한 도구의 결과가 늦게 와도 키를 다시 만들지 않는다. 서버가 꺼져 있을 때 지운 세션의 키는 플러그인이 시작할 때 백그라운드에서 지운다(`session.get`이 core 오류 `Session.NotFoundError`를 내는 세션만). senpi의 `quit` 구분은 없다. 한 세션의 읽기와 갱신은 세션별 대기열에서 차례로 실행한다. 그래서 동시에 들어온 도구 결과도 빠지지 않는다. 계획 파일 접촉 순번은 senpi의 tracker 전체 순번 대신 세션별 순번이다(정렬은 세션 안에서만 쓴다). |
 | `planArtifactReferences` 노출 | `src/server.ts` | adapted | `setupPlugin`이 `planGate.stateFor(sessionID)`를 돌려준다. ulw-execute가 가장 많이 쓴 계획을 고를 때 쓴다. |
-| 실제 실행 | `qa/scenarios/e32.ts` | adapted | E32: opencode.json `agents`의 임시 `plan-reviewer` 서브에이전트로 확인한다. 사용자 요청 없음이면 거부, 사용자의 `ulw-plan` 요청과 `.omo/plans/e32.md` 쓰기 뒤에는 허용(자식 세션 생성), 서버를 다시 시작한 뒤에도 허용, `ulw-execute` 스킬 로드 뒤에는 금지 메시지로 거부. |
+| 실제 실행 | `qa/scenarios/e32.ts` | adapted | E32: opencode.json `agents.plan-reviewer`로 OK만 답하게 바꾼 `plan-reviewer`로 확인한다. 사용자 요청 없음이면 거부, 사용자의 `ulw-plan` 요청과 `.omo/plans/e32.md` 쓰기 뒤에는 허용(자식 세션 생성), 서버를 다시 시작한 뒤에도 허용, `ulw-execute` 스킬 로드 뒤에는 금지 메시지로 거부. |
+
+## Plan 에이전트
+
+oh-my-openagent 커밋 `5579848571`의 `packages/senpi-task/src/agents/builtin/plan-consultant.ts`, `plan-reviewer.ts`, `fallback-chains.ts`, `packages/senpi-task/src/tools/task/description.ts`, `validation.ts`와 비교한다.
+
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| `PLAN_CONSULTANT_AGENT.description`, `PLAN_REVIEWER_AGENT.description` | `src/plan-agents/plan-consultant.ts`, `src/plan-agents/plan-reviewer.ts` | match | 원문 그대로이다. |
+| `PLAN_REVIEWER_AGENT.prompt` | `src/plan-agents/plan-reviewer.ts` | match | 원문 그대로이다. 도구 이름이 없다. |
+| `PLAN_CONSULTANT_AGENT.prompt` | `src/plan-agents/plan-consultant.ts` | adapted | 도구 이름만 다르고 원문 그대로이다. `(grep, find, read, bash)` -> `(grep, glob, read, remote_research)`(두 곳), `` `grep`/`find` `` -> `` `grep`/`glob` ``(두 곳), `` `grep` / `find` / `read` `` -> `` `grep` / `glob` / `read` ``, 구조화된 읽기 전용 `bash` 브로커 -> `remote_research`(네 줄). `remote_research`가 꺼져 있으면 괄호 목록에서 그 이름을 빼고 브로커 네 줄을 뺀다. LSP 도구 이름(`lsp_rename` 추천 포함)은 원문 그대로 둔다. |
+| `tools`(`read`, `find`, `grep`, `ls`, `bash`, `lsp_*`) | `src/plan-agents/register.ts`, `src/agents/curated.ts` | adapted | librarian과 같은 `registerCuratedAgent`와 같은 도구 목록(`curatedReadTools`)이다. `read`, `glob`, `grep`, 등록된 `lsp_*`, `remote_research`를 허용한다. `find`는 `glob`이다. `ls`는 옮기지 않는다. opencode `read`가 디렉터리도 나열한다. `bash` 브로커는 `remote_research`이다. 셸, `edit`, `write`, `patch`, Code Mode `execute`, `subagent`는 전역 `allow`에서도 거부한다. 오너 결정이다. E2E E83으로 확인한다. |
+| `fallback-chains.ts`의 에이전트별 모델 사슬, omo.json `agents.<이름>.models` | `src/plan-agents/register.ts`, `README.md` | adapted | 플러그인은 모델을 두지 않는다. opencode 설정의 `agents.<id>.model`이 있으면 그 모델, 없으면 호출한 에이전트의 모델로 실행한다. 폴백 사슬과 category 빌리기는 없다. README는 각 사슬의 첫 모델(`anthropic/claude-fable-5-2#max`, `openai/gpt-6.3-astra#xhigh`)을 설정 예시로만 보여 준다. 오너 결정이다. E2E E83으로 확인한다. |
+| 내장 에이전트에 준 `model`을 `agent_with_model`로 거부(`validation.ts`) | 없음 | adapted | 거부하지 않는다. opencode `subagent`는 모든 에이전트에 `model`을 받는다. 모델을 설정으로 정하는 방식과 맞춘다. 오너 결정이다. E2E E83으로 확인한다. |
+| task 도구 설명에서 plan 에이전트를 일반 목록에서 빼고 `Plan-gated agents ...` 줄과 `plan-reviewer is one-shot ...` 줄을 둠(`description.ts`) | `src/plan-agents/register.ts` | adapted | 두 에이전트를 `hidden`으로 둔다. 그래서 opencode의 `Available subagents:` 목록에 없다. `context`, `compaction`, `generate` 훅이 `subagent` 도구 설명 끝에 빈 줄 하나와 두 줄을 붙인다. opencode core 훅이 먼저 실행되므로 두 줄은 목록 뒤에 온다(E2E E83). omo는 두 줄을 목록 항목 아래에 두 칸 들여 쓴다. opencode 목록은 설명 맨 아래에 있으므로 들여 쓰지 않는다. 첫 줄은 원문 그대로이다. 둘째 줄은 ultrawork 지시문과 같은 대응으로 도구 이름만 바꾼다: `read task_output, optionally task_cancel; task_send is always refused` -> `read its result when it arrives, optionally cancel it; calling subagent again with its sessionID is always refused`. one-shot과 프롬프트 계약의 강제는 다음 PR(plan-reviewer 호출 정책)에서 옮긴다. `subagent` 도구가 없는 요청(큐레이션 에이전트 등)에는 붙이지 않는다. 오너 결정이다. |
+| `mode: "subagent"`, `executionMode: "in-process"` | `src/plan-agents/register.ts` | adapted | `mode: "subagent"`는 같다. opencode 서브에이전트는 항상 서버 안의 자식 세션이다. |
+| 실제 실행 | `qa/scenarios/e83.ts` | adapted | E83(`openai/gpt-6-luna`, 기본 권한 설정): 두 에이전트가 숨긴 서브에이전트이고, plan-consultant는 모델이 없다. 부모 요청의 `subagent` 설명에 두 에이전트의 목록 줄이 없고, 목록 뒤에 두 줄이 있다. plan-consultant 요청의 도구는 허용 목록뿐이고, `remote_research` 조회가 되고, 파일을 만들지 못한다. plan-consultant는 호출자 모델, plan-reviewer는 `agents.plan-reviewer.model`, `model`을 준 호출은 그 모델로 실행한다. |
 
 ## memory
 
