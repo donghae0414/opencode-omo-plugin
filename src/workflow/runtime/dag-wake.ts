@@ -14,19 +14,37 @@ type WakeHost = {
   readonly warn: (error: unknown) => void | Promise<void>
 }
 
+// 깨우기는 부모가 run 끝을 아는 유일한 길이다(결정 Q3). omo는 coordinator 버퍼가 주입을 잃지 않는다.
+// 그래서 전송이 성공한 뒤에만 사건을 보낸 것으로 적는다. 실패하면 한 번 다시 보내고, 그래도 실패하면 같은 사건이 다시 오면 보낸다.
+const SEND_ATTEMPTS = 2
+
 export function createDagWake(host: WakeHost) {
   const delivered = new Map<string, number>()
   const pending = new Map<string, Promise<void>>()
+  const sent = (runId: string, seq: number) => (delivered.get(runId) ?? 0) >= seq
   return {
     onRunEvent(run: Pick<DagRunRecordV1, "runId" | "name" | "parentSessionId">, event: DagWakeEvent) {
-      if ((delivered.get(run.runId) ?? 0) >= event.seq) return
-      delivered.set(run.runId, event.seq)
+      if (sent(run.runId, event.seq)) return
       const sessionID = run.parentSessionId
       const prior = pending.get(sessionID) ?? Promise.resolve()
       const queued = prior.then(async () => {
-        const model = event.type === "dag.run.paused" ? undefined : await host.modelFor(sessionID)
-        await host.send({ sessionID, text: wakeText(run.name, event, model), runId: run.runId, seq: event.seq,
-          resume: event.type !== "dag.run.paused" || event.reason !== "session_shutdown" })
+        if (sent(run.runId, event.seq)) return
+        // 부모 모델은 지시문 하나만 고른다. 읽지 못하면 기본 지시문을 쓴다.
+        const model = event.type === "dag.run.paused" ? undefined : await host.modelFor(sessionID).catch(async (error: unknown) => {
+          await host.warn(error)
+          return undefined
+        })
+        const message = { sessionID, text: wakeText(run.name, event, model), runId: run.runId, seq: event.seq,
+          resume: event.type !== "dag.run.paused" || event.reason !== "session_shutdown" }
+        for (let attempt = 1; ; attempt++) {
+          try {
+            await host.send(message)
+            break
+          } catch (error) {
+            if (attempt >= SEND_ATTEMPTS) throw error
+          }
+        }
+        delivered.set(run.runId, Math.max(delivered.get(run.runId) ?? 0, event.seq))
       }).catch(host.warn).finally(() => {
         if (pending.get(sessionID) === queued) pending.delete(sessionID)
       })

@@ -32,6 +32,59 @@ test("a repeated event sequence sends one wake to its owner, but a pause and a t
   ])
 })
 
+// 부모가 run 끝을 아는 길은 이 깨우기 하나뿐이다(결정 Q3). 모델을 못 읽어도, 전송이 실패해도 사건을 잃지 않는다.
+function failingFixture(options: { readonly modelFails?: boolean; readonly sendFailures?: number }) {
+  const delivered: { seq: number; text: string }[] = []
+  const warnings: unknown[] = []
+  let failures = options.sendFailures ?? 0
+  const wake = createDagWake({
+    async modelFor() {
+      if (options.modelFails) throw new Error("session.get failed")
+      return "gpt-6.2-astra"
+    },
+    async send(message) {
+      if (failures > 0) {
+        failures--
+        throw new Error("session.synthetic failed")
+      }
+      delivered.push(message)
+    },
+    warn(error) { warnings.push(error) },
+  })
+  return { wake, delivered, warnings }
+}
+const terminal = { ...event, type: "dag.run.completed", counts, seq: 30 } as const
+
+test("a parent model lookup failure still wakes the parent with the default directive", async () => {
+  const { wake, delivered, warnings } = failingFixture({ modelFails: true })
+  wake.onRunEvent(run, terminal)
+  await wake.drain()
+  expect(delivered.map((item) => item.seq)).toEqual([30])
+  expect(delivered[0]?.text).toContain("DAG SUBAGENT COMPLETION")
+  expect(warnings).toHaveLength(1)
+})
+
+test("a failed send is retried once and the delivered event is not sent again", async () => {
+  const { wake, delivered, warnings } = failingFixture({ sendFailures: 1 })
+  wake.onRunEvent(run, terminal)
+  await wake.drain()
+  wake.onRunEvent(run, terminal)
+  await wake.drain()
+  expect(delivered.map((item) => item.seq)).toEqual([30])
+  expect(warnings).toEqual([])
+})
+
+test("an event whose sends all failed is sent when it is reported again", async () => {
+  const { wake, delivered, warnings } = failingFixture({ sendFailures: 2 })
+  wake.onRunEvent(run, terminal)
+  await wake.drain()
+  expect(delivered).toEqual([])
+  expect(warnings).toHaveLength(1)
+  wake.onRunEvent(run, terminal)
+  await wake.drain()
+  expect(delivered.map((item) => item.seq)).toEqual([30])
+})
+
 test("two different runs do not share a wake sequence dedupe key", async () => {
   const { wake, delivered } = fixture()
   const other = { runId: "dag_2" as DagRunId, name: "docs", parentSessionId: "other-session" }
