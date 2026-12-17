@@ -34,8 +34,8 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
     }
     if (event.type !== "session.execution.started" || !isTerminalRecord(task) || refused.has(id)) return
     const verdict = fence?.(task)
-    if (verdict?.kind === "refuse" || !slots.reserve(task)) {
-      const retire = verdict?.kind === "refuse" && verdict.disposition === "retire"
+    if (verdict?.kind === "refuse") {
+      const retire = verdict.disposition === "retire"
       const stop = interrupt(sessionID).then(() => {
         refused.delete(id)
         if (records.disposed.signal.aborted) return
@@ -45,11 +45,21 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
       refused.set(id, stop)
       records.children.emit(id, { type: "task_self_resume_refused" })
       void stop.catch(() => records.children.emit(id, { type: "task_self_resume_stop_unconfirmed" }))
-      if (verdict?.kind === "refuse") verdict.record?.()
+      // omo self-resumed-turn.ts `recordRefusal`: 기록이 실패해도 거부는 그대로이다.
+      try {
+        verdict.record?.()
+      } catch (error) {
+        void deps.warn(error)
+      }
       return
     }
+    // omo self-resumed-turn.ts: 다시 시작한 실행은 이미 일하고 있다. 모델 슬롯이 차 있으면 슬롯 없이 결과만 따라간다.
+    const reserved = slots.reserve(task)
     const reopened = runs.reopen(task, true)
-    if (!reopened) return runs.release(id)
+    if (!reopened) {
+      if (reserved) runs.release(id)
+      return
+    }
     records.resumed.emit(id)
     records.children.emit(id, { type: "task_self_resumed" })
     void runs.watch(reopened, sessionID)

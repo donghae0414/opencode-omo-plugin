@@ -17,7 +17,7 @@ test("startup resumes a shutdown-paused DAG before plugin activation releases th
   const logger = { info: () => undefined, warn: () => undefined, error: () => undefined }
   const open = (hostPid: number) => {
     const taskManager = createOpencodeTaskManager({
-      stateDir, sessions, hostPid, defaultConcurrency: 1,
+      stateDir, sessions, hostPid, defaultConcurrency: 1, warn(error) { throw error },
       route: async (spec) => ({ agent: "test", prompt: spec.prompt }),
     })
     const runtime = createDagRuntime({ projectDir, settings, logger, taskManager })

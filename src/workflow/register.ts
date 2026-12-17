@@ -46,6 +46,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
     stateDir: resolveStateDir({ project_dir: projectDir, task: settings.task }),
     route: createWorkflowRoute(ctx, { categories: settings.categories, planStateFor: deps.planStateFor }),
     defaultConcurrency: settings.task.default_concurrency,
+    warn: deps.warn,
   })
   const logMessage = (message: string, context?: Readonly<Record<string, unknown>>) =>
     context === undefined ? message : `${message} ${JSON.stringify(context)}`

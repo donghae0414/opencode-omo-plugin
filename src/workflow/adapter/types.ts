@@ -5,6 +5,7 @@
 // - interrupt는 실행 중이면 true, 쉬고 있으면 false이다.
 // - 서버가 다시 시작하면 플러그인이 시작한 실행은 이어지지 않는다. 세션은 time.busy만 있고 그 뒤의 idle과 outcome이 없다.
 // - 지운 세션의 get과 prompt는 404이다.
+import type { Warn } from "../../hooks"
 import type { TaskManager } from "../engine/manager/manager-contract"
 import type { ManagerStartSpec, PlanResolutionError } from "../engine/manager/types"
 import type { OwnerResumeFence } from "../engine/manager/owner-resume"
@@ -55,8 +56,10 @@ export type OpencodeTaskManagerDeps = {
   /** task record를 둘 상태 디렉터리이다. workflow 저장소와 같은 `resolveStateDir` 결과이다. */
   readonly stateDir: string
   readonly route: (spec: ManagerStartSpec) => Promise<WorkflowNodeRoute | PlanResolutionError>
-  /** 모델별 동시 실행 노드 수이다(결정 Q4, omo `task.default_concurrency` 기본 5). */
+  /** 모델별 동시 실행 노드 수이다(결정 Q4, omo `task.default_concurrency` 기본 5). 0은 제한 없음이다. */
   readonly defaultConcurrency: number
+  /** 사건 처리에서 실패한 것을 보고한다. 처리는 멈추지 않는다. */
+  readonly warn: Warn
   readonly hostPid?: number
   readonly now?: () => number
 }

@@ -89,6 +89,7 @@ export function createE2eFixture(options: E2eFixtureOptions & { readonly project
   runner.onInfrastructureFailure = (id) => taskStore.mutate(id, (task) => ({ ...task, failure_kind: "child-unresponsive" }))
   const adapter = createOpencodeTaskManager({
     sessions: runner, stateDir: taskStore.stateDir, defaultConcurrency: options.defaultConcurrency ?? 16,
+    warn(error) { throw error },
     route: async (spec) => {
       if (spec.prompt === options.refusePrompt) return { code: "unknown_target", message: "no route for the replacement" }
       const agent = spec.category ?? spec.subagent_type ?? "default"

@@ -24,7 +24,11 @@ function ownerLockPath(stateDir: string, owner: DagTaskOwnerKey): string {
 export class ModelSlots {
   readonly #active = new Map<string, string>()
   readonly #waiting = new Map<string, TaskRecord>()
-  constructor(readonly limit: number) {}
+  readonly limit: number
+  // omo packages/senpi-task/src/manager/concurrency-routing.ts `getTaskLimit`처럼 0은 제한 없음이다.
+  constructor(limit: number) {
+    this.limit = limit === 0 ? Number.POSITIVE_INFINITY : limit
+  }
 
   reserve(record: TaskRecord): boolean {
     if ([...this.#active.values()].filter((model) => model === record.model).length >= this.limit) return false

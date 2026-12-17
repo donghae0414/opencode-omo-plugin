@@ -1,10 +1,16 @@
 import type { Plugin } from "@opencode/plugin"
-import { safeHook, type Warn } from "../../hooks"
+import type { Warn } from "../../hooks"
 import type { WorkflowSessionPort } from "./types"
 
 type Context = Pick<Plugin.Context, "event"> & {
   readonly session: Pick<Plugin.Context["session"], "create" | "prompt" | "interrupt" | "wait" | "get" | "context">
 }
+
+const SESSION_EVENTS = [
+  "session.execution.started", "session.execution.succeeded", "session.execution.failed",
+  "session.execution.interrupted", "session.deleted",
+] as const
+const RESUBSCRIBE_DELAY_MS = 1000
 
 export function createWorkflowSessionPort(ctx: Context, warn: Warn): WorkflowSessionPort {
   return {
@@ -28,14 +34,30 @@ export function createWorkflowSessionPort(ctx: Context, warn: Warn): WorkflowSes
     },
     subscribe(listener) {
       const controller = new AbortController()
-      const events = ctx.event.subscribe({ signal: controller.signal, types: [
-        "session.execution.started", "session.execution.succeeded", "session.execution.failed",
-        "session.execution.interrupted", "session.deleted",
-      ] })
-      void safeHook(warn, async () => {
-        for await (const { type, data } of events) {
-          if (controller.signal.aborted) break
-          listener({ type, sessionID: data.sessionID })
+      const { signal } = controller
+      // 사건 하나의 실패나 끝난 스트림이 self-resume과 세션 삭제 사건을 끊지 않게, 구독을 멈출 때까지 다시 연다.
+      void (async () => {
+        while (!signal.aborted) {
+          let delivered = false
+          try {
+            for await (const { type, data } of ctx.event.subscribe({ signal, types: SESSION_EVENTS })) {
+              if (signal.aborted) return
+              delivered = true
+              try {
+                listener({ type, sessionID: data.sessionID })
+              } catch (error) {
+                await warn(error)
+              }
+            }
+          } catch (error) {
+            if (signal.aborted) return
+            await warn(error)
+          }
+          // 사건 없이 끝난 스트림은 잠깐 기다린 뒤 다시 연다. 바로 끝나는 스트림을 쪽으로 돌지 않는다.
+          if (!delivered) await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, RESUBSCRIBE_DELAY_MS)
+            signal.addEventListener("abort", () => { clearTimeout(timer); resolve() }, { once: true })
+          })
         }
       })()
       return () => controller.abort()

@@ -9,12 +9,13 @@ import { completed, ControlledRunner, failed } from "../engine/dag/__fixtures__/
 const cleanup: (() => void)[] = []
 afterEach(() => { for (const close of cleanup.splice(0)) close() })
 
-function fixture() {
+function fixture(defaultConcurrency = 1) {
   const stateDir = mkdtempSync(join(tmpdir(), "workflow-adapter-"))
   const sessions = new ControlledRunner()
+  const warnings: unknown[] = []
   function open() {
     const manager = createOpencodeTaskManager({
-      stateDir, sessions, defaultConcurrency: 1,
+      stateDir, sessions, defaultConcurrency, warn: (error) => void warnings.push(error),
       route: async (spec) => ({
         agent: "test-agent", model: { providerID: "test", id: spec.model ?? "first" }, prompt: "do " + spec.prompt,
       }),
@@ -31,7 +32,7 @@ function fixture() {
     if (result.kind !== "started") throw new Error(result.kind)
     return result.task_id
   }
-  return { manager, start, open, sessions }
+  return { manager, start, open, sessions, warnings }
 }
 
 test("a concurrent owner claim creates one internal session and persists its result", async () => {
@@ -112,6 +113,51 @@ test.each(["allow", "hold", "retire"] as const)("self-resume follows the %s verd
   expect(manager.get(id)?.status).toBe("completed")
   const sent = await manager.sendToTask({ idOrName: id, message: "continue" })
   expect(sent.kind).toBe(verdict === "hold" ? "revived" : "not_continuable")
+})
+
+// omo senpi-task/src/manager/concurrency-routing.ts `getTaskLimit`: 0은 제한 없음이다.
+test("a default concurrency of 0 starts every node of one model at once", async () => {
+  const { manager, sessions, start } = fixture(0)
+  const ids = [await start("A"), await start("B"), await start("C")]
+  expect(ids.map((id) => manager.get(id)?.status)).toEqual(["running", "running", "running"])
+  expect(sessions.startedSpecs.map((s) => s.prompt)).toEqual(["do A", "do B", "do C"])
+})
+
+// omo senpi-task/src/manager/self-resumed-turn.ts: 슬롯이 차 있어도 다시 연 실행의 결과는 따라간다.
+test("an allowed self-resume reopens without a free slot and leaves the queue to the slot holder", async () => {
+  const { manager, sessions, start } = fixture()
+  const id = await start("A")
+  sessions.settle("A", completed("A"))
+  await manager.waitFor(id)
+  await start("B")
+  const queued = await start("C")
+  manager.registerOwnerResumeFence(() => ({ kind: "allow" }))
+  await sessions.selfResume("A")
+  expect(manager.get(id)?.status).toBe("running")
+  sessions.settle("A", completed("resumed"))
+  expect((await manager.waitFor(id)).final_response).toBe("output:resumed")
+  expect(sessions.child("A").stops.aborted).toBe(0)
+  expect(manager.get(queued)?.status).toBe("pending")
+  sessions.settle("B", completed("B"))
+  await sessions.whenStarted(3)
+  expect(manager.get(queued)?.status).toBe("running")
+})
+
+// omo senpi-task/src/manager/self-resumed-turn.ts `recordRefusal`: 기록이 실패해도 거부는 그대로이다.
+test("a refusal whose record throws still stops the turn and keeps the event listener alive", async () => {
+  const { manager, sessions, start, warnings } = fixture()
+  const id = await start("A")
+  sessions.settle("A", completed("A"))
+  await manager.waitFor(id)
+  const failure = new Error("record failed")
+  manager.registerOwnerResumeFence(() => ({ kind: "refuse", disposition: "hold", reason: "owner decision", record() { throw failure } }))
+  const confirmed = new Promise<void>((resolve) => manager.subscribeChild(id, (e) => {
+    if (e.type === "task_self_resume_stop_confirmed") resolve()
+  }))
+  await sessions.selfResume("A")
+  await confirmed
+  expect(sessions.child("A").stops.aborted).toBe(1)
+  expect(warnings).toEqual([failure])
 })
 
 test("restart re-prompts only dropped executions and reattaches the same child once", async () => {
