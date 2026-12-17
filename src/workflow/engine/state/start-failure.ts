@@ -83,3 +83,14 @@ export type TaskStartFailureRecordFields = {
   readonly failure_kind?: TaskStartFailureKind
   readonly failure_reason?: TaskStartFailureReason
 }
+
+const taskStartFailureReasons = new Set<string>(TASK_START_FAILURE_REASONS)
+const taskStartFailureKinds = new Set<string>(TASK_START_FAILURE_KINDS)
+
+export function isTaskStartFailureKind(value: unknown): value is TaskStartFailureKind {
+  return typeof value === "string" && taskStartFailureKinds.has(value)
+}
+
+export function isTaskStartFailureReason(value: unknown): value is TaskStartFailureReason {
+  return typeof value === "string" && taskStartFailureReasons.has(value)
+}
