@@ -182,13 +182,24 @@ export default Plugin.define({
     const persona = reflectionPersonaPath(process.env)
     if (persona !== undefined) return registerReflectionChild(ctx, persona)
     const { settings, planGate, stop } = await setupPlugin(ctx)
-    const stopWorkflow = await registerWorkflow(ctx, settings, { planStateFor: planGate.stateFor, warn, log })
-    return async () => {
-      try {
-        await stopWorkflow()
-      } finally {
-        await stop()
-      }
-    }
+    return startWorkflow(stop, () => registerWorkflow(ctx, settings, { planStateFor: planGate.stateFor, warn, log }))
   },
 })
+
+/** `setupPlugin`이 켬 기능 위에 workflow를 켠다. workflow를 켜지 못하면 켬 기능(LSP, memory 등)을 끄고 오류를 다시 던진다. */
+export async function startWorkflow(stop: () => Promise<void>, register: () => Promise<() => Promise<void>>) {
+  let stopWorkflow: () => Promise<void>
+  try {
+    stopWorkflow = await register()
+  } catch (error) {
+    await stop()
+    throw error
+  }
+  return async () => {
+    try {
+      await stopWorkflow()
+    } finally {
+      await stop()
+    }
+  }
+}
