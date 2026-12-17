@@ -26,6 +26,7 @@ import { registerPlanAgents } from "./plan-agents/register.ts"
 import { registerPlanGate } from "./plan-gate/register.ts"
 import { todoRpc } from "./rpc.ts"
 import type { TodoSnapshot } from "./rpc.ts"
+import { registerSkillCommands } from "./skills/command.ts"
 import { registerBundledSkills } from "./skills/register.ts"
 import { registerTodoCommand } from "./todo/command.ts"
 import { registerTodoFanoutReminder } from "./todo/fanout-reminder.ts"
@@ -149,6 +150,7 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
   await registerPlanAgents(ctx, lspNames, research, options.warn)
   await registerCategoryAgents(ctx, settings.categories, options.warn)
   await registerBundledSkills(ctx.skill)
+  await registerSkillCommands(ctx.command, ctx.session)
   if (settings.ultrawork) {
     await ctx.session.hook("prompt", safeHook(options.warn, createUltraworkMarker(ctx.session)))
     await ctx.session.hook("context", safeHook(options.warn, injectUltrawork))
