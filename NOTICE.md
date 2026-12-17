@@ -71,6 +71,14 @@ Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, n
 
 `src/memory/register.ts` is this package's own MIT code. senpi's memory design is inspired by letta-code (Apache-2.0); senpi states that no letta-code source was copied.
 
+## senpi workflow engine (Sustainable Use License 1.0)
+
+Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 26b30fd7af:
+
+- `packages/senpi-task/src/dag/`: the workflow (DAG) engine in `src/workflow/engine/dag/`, unchanged except one import path in `held-trigger.ts`, and the engine tests, fixtures and harnesses in `test/workflow/engine/dag/`, with import paths adapted to the `test/` directory.
+- `packages/senpi-task/src/` (`agents`, `isolation`, `lifecycle`, `manager`, `pause`, `runners`, `state`, `steering`, `store`, `tools/task`): only the declarations that the engine and its tests use, in the same layout under `src/workflow/engine/` and `test/workflow/engine/`. Modified: `CURATED_READONLY_AGENT_NAMES` lists the four agent names directly, and `createFsSkillLoader` reads skill files directly because senpi's skill discovery is not available. `docs/senpi-parity.md` lists each copied declaration and each change.
+- `packages/utils/src/logger.ts`: `src/workflow/engine/utils/logger.ts`, unchanged.
+
 ## comment-checker
 
 Copyright (c) YeonGyu Kim. MIT License. The `@code-yeongyu/comment-checker` dependency provides the `comment-checker` binary; it is installed from npm, not copied into this package.

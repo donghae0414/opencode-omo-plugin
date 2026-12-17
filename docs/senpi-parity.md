@@ -730,3 +730,64 @@ opencode 대응: 요약은 opencode `compaction` 훅에서 만들어 `result`로
 - **요약이 실패한 압축.** senpi는 요약이 실패하면 압축을 거절하거나 결정적 대체 요약을 쓴다. 이 플러그인에서는 opencode가 자기 템플릿(Objective … Important Context)으로 요약한다(오너 결정 Q6, QA E71).
 - **수동 압축의 꼬리.** 요약할 메시지가 없는 작은 세션의 수동 압축을 senpi는 거절한다. 이 플러그인은 opencode에 넘기고, opencode는 마지막 교환을 남기고 요약한다.
 - **표시.** `/compact`의 결과와 실패는 opencode TUI가 그린다.
+
+## workflow 엔진
+
+omo 원본 `26b30fd7af`의 `packages/senpi-task/src/dag/`(아래 `dag/`)와 비교한다. 엔진은 결정 Q1(엔진을 바꾸지 않고 복사하고, opencode 세션 어댑터는 따로 만든다)에 따라 `src/workflow/engine/`에 senpi-task의 `src/`와 같은 배치로 둔다. 이 단계에서는 모델에 보이는 도구, 어댑터, `/dag`, mass-ulw 스킬이 없다.
+
+| omo 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| `dag/`의 엔진 파일 64개(테스트, fixture, harness 제외, 10,200줄) | `src/workflow/engine/dag/` | match | 바이트가 같다. `dag/held-trigger.ts` 한 곳만 import 경로가 다르다(아래 행). |
+| `dag/held-trigger.ts`의 `import { log } from "@oh-my-opencode/utils"` | `src/workflow/engine/dag/held-trigger.ts`, `src/workflow/engine/utils/logger.ts` | adapted | 이 플러그인에는 `@oh-my-opencode/utils` 패키지가 없다. omo `packages/utils/src/logger.ts`를 바꾸지 않고 `utils/logger.ts`로 옮기고 import 경로만 바꾸었다. 바꾼 줄 위에 주석이 있다. |
+| 엔진이 import하는 senpi-task 파일(`state`, `manager`, `lifecycle`, `pause`, `steering`, `store`, `tools/task`, `agents`, `isolation`, `runners`) | `src/workflow/engine/<같은 경로>`(38개 파일, 아래 목록) | adapted | 파일을 통째로 옮기면 senpi-task 거의 전부(약 4만5천 줄, senpi 런타임 포함)가 따라온다. 그래서 엔진과 옮긴 테스트가 실제로 쓰는 선언만 TypeScript 검사기로 찾아 옮겼다. 옮긴 선언의 본문은 바꾸지 않았다. 인터페이스와 객체 타입은 쓰는 멤버만 남겼다. 각 파일의 머리 주석이 원본 파일을 적는다. |
+| `@oh-my-opencode/utils/home-directory`, `@oh-my-opencode/memory-core/process-identity` import | `src/memory/core/identity/home-directory.ts`, `src/memory/core/locks/process-identity.ts` | adapted | 이 플러그인에 이미 있는 같은 코드의 복사본(memory 이식)을 가리키게 import 경로만 바꾸었다. |
+| `agents/builtin/index.ts` `CURATED_READONLY_AGENT_NAMES` | `src/workflow/engine/agents/builtin/index.ts` | adapted | 원본은 explore, librarian, plan-consultant, plan-reviewer 정의(프롬프트 포함)의 `name`으로 집합을 만든다. 엔진은 이름만 쓰므로 같은 이름 4개를 바로 쓴다. 값은 같다. |
+| `tools/task/skills.ts` `createFsSkillLoader` | `src/workflow/engine/tools/task/skills.ts` | adapted | 원본은 senpi의 스킬 탐색(`loadSkillsFromDir`, senpi 런타임), skills-loader-core의 출처·symlink 검사, 스킬 이름 별칭을 쓴다. 이 플러그인에는 senpi 런타임이 없다. 복사본은 같은 검색 디렉터리에서 `<이름>/SKILL.md`와 `<이름>.md`만 찾는다(원본 `directSkill`과 같다). `buildSkillPrepend`, `searchDirs`, `skillBody` 등은 바꾸지 않았다. 결정 Q8의 검색 위치(번들 스킬과 opencode 스킬 디렉터리)는 어댑터 단계에서 정한다. |
+| `dag/AGENTS.md`(엔진 지도) | 없음 | skipped | omo 저장소용 개발 문서이다. 이 문서와 harness-status가 그 역할을 한다. |
+| `dag/`의 테스트 31개(graph, fingerprint, events, journal, store 3개, manager 3개, types, scheduler 9개, recovery 10개)와 그 fixture·harness | `test/workflow/engine/dag/` | adapted | 이 저장소의 테스트 위치(`test/`)로 옮기고 import 경로만 바꾸었다. `manager.test.ts`의 두 프로세스 경쟁 시험은 `import.meta.dir`로 소스 파일을 찾으므로 소스 디렉터리를 따로 둔다(주석이 있다). `manager/__fixtures__/manager-fakes.ts`와 `store/__fixtures__/owned-task-state.ts`도 쓰는 선언만 옮겼다. |
+| `dag/`의 나머지 테스트 22개(`e2e-happy`, `e2e-failure`, controlled-runner를 쓰는 scheduler·recovery 시험, `recovery-pending-revival*`, `recovery.test.ts`, `recovery-revival-window`, `scheduler-spill`, `scheduler-infra-retry` 등) | 없음 | skipped | 이 테스트는 가짜 자식 실행기(`controlled-runner`) 위에서 senpi-task의 실제 TaskManager(`createTaskManager`, 약 2만1천~2만9천 줄)를 돌린다. 결정 Q1에 따라 TaskManager는 opencode 세션 어댑터로 구현하므로, 이 시나리오는 어댑터 단계에서 어댑터 위로 옮긴다. |
+| 그 밖의 `dag/` 단위 테스트(`handle`, `results`, `node-*`, `paused-*`, `owned-*`, `run-*` 등) | 없음 | skipped | 이 단계에서 정한 범위(그래프, fingerprint, 이벤트, 저널, 저장소, 매니저, 타입, scheduler·recovery)에 들지 않는다. |
+
+### 옮긴 senpi-task 선언
+
+| omo 파일(`packages/senpi-task/src/`) | 플러그인 파일 | 옮긴 선언 |
+|---|---|---|
+| `agents/builtin/index.ts` | `src/workflow/engine/agents/builtin/index.ts` | `CURATED_READONLY_AGENT_NAMES` |
+| `agents/types.ts` | `src/workflow/engine/agents/types.ts` | `AgentDefinition` |
+| `isolation/details.ts` | `src/workflow/engine/isolation/details.ts` | `IsolationStartedDetails` |
+| `lifecycle/context.ts` | `src/workflow/engine/lifecycle/context.ts` | `defaultSignaller` |
+| `lifecycle/owner-process.ts` | `src/workflow/engine/lifecycle/owner-process.ts` | `observeRecordOwners`, `recordOwnerAlive`, `OwnerProcessView`, `ownerProcessViewFor`, `createOwnerProcessView`, `ProcessStartReader`, `OBSERVATION_FRESH_MS`, `defaultOwnerProcessView`, `NO_START_EVIDENCE`, `readProcessStartIdentity`, `RecordOwner` |
+| `lifecycle/port.ts` | `src/workflow/engine/lifecycle/port.ts` | `ProcessSignaller`, `ColdRevivalFailureCode` |
+| `lifecycle/revival-pending.ts` | `src/workflow/engine/lifecycle/revival-pending.ts` | `PendingRevivals`, `RevivalObligation` |
+| `manager/__fixtures__/manager-fakes.ts` | `test/workflow/engine/manager/__fixtures__/manager-fakes.ts` | `makeHandle`, `FakeHandle` |
+| `manager/child-handle.ts` | `src/workflow/engine/manager/child-handle.ts` | `ManagedChildHandle`, `ManagedChildEvent`, `ManagedChildListener` |
+| `manager/execution-mode.ts` | `src/workflow/engine/manager/execution-mode.ts` | `resolveExecutionMode`, `ConfiguredExecutionMode`, `ExecutionMode`, `ExecutionModeSources` |
+| `manager/manager-contract.ts` | `src/workflow/engine/manager/manager-contract.ts` | `TaskManager` |
+| `manager/manager-helpers.ts` | `src/workflow/engine/manager/manager-helpers.ts` | `isTerminalRecord` |
+| `manager/owned-claims.ts` | `src/workflow/engine/manager/owned-claims.ts` | `ownedClaims` |
+| `manager/owner-resume.ts` | `src/workflow/engine/manager/owner-resume.ts` | `OwnerResumeFence`, `OwnerResumeVerdict` |
+| `manager/start-admission.ts` | `src/workflow/engine/manager/start-admission.ts` | `HeldStart` |
+| `manager/task-route.ts` | `src/workflow/engine/manager/task-route.ts` | `TaskRoute` |
+| `manager/types.ts` | `src/workflow/engine/manager/types.ts` | `StartResult`, `ManagerStartSpec`, `PlanResolutionError`, `ListScope`, `ListedTask`, `ResidencyDenied`, `ResidentSummary`, `ForgetOptions`, 다시 내보냄: `TaskManager`, `OwnerResumeFence`, `OwnerResumeVerdict`, `ExecutionMode` |
+| `pause/admission-barrier.ts` | `src/workflow/engine/pause/admission-barrier.ts` | `ResumeCredential` |
+| `pause/guidance.ts` | `src/workflow/engine/pause/guidance.ts` | `Guidance`, `addGuidance`, `changeGuidance`, `GuidanceError` |
+| `pause/ports.ts` | `src/workflow/engine/pause/ports.ts` | `RunPauseOwner`, `RunRef` |
+| `runners/in-process/child-handle.ts` | `src/workflow/engine/runners/in-process/child-handle.ts` | `RunnerOutcome`, `RunnerFailure` |
+| `runners/pinned-model-equivalence.ts` | `src/workflow/engine/runners/pinned-model-equivalence.ts` | `EffectiveModel`, `ModelIdentity` |
+| `runners/types.ts` | `src/workflow/engine/runners/types.ts` | `InputIdentity` |
+| `state/index.ts` | `src/workflow/engine/state/index.ts` | 다시 내보냄: `TaskRecord`, `TaskStatus`, `TaskRunStats`, `SuspensionReason`, `ResolvedModelRecord`, `EffectiveModelRecord`, `TaskStartFailureKind`, `TaskStartFailureReason` |
+| `state/record-types.ts` | `src/workflow/engine/state/record-types.ts` | `TaskRecord`, `TaskRecordInput`, `HostClaim`, `TaskNotification`, `TaskInterruptCause`, `CancelRequest` |
+| `state/run-stats-types.ts` | `src/workflow/engine/state/run-stats-types.ts` | `TaskRunStats` |
+| `state/start-failure.ts` | `src/workflow/engine/state/start-failure.ts` | `TaskStartFailureKind`, `TaskStartFailureRecordFields`, `TaskStartFailureReason`, `TASK_START_FAILURE_REASONS`, `MODEL_START_FAILURE_REASONS`, `HOST_START_FAILURE_REASONS`, `SESSION_START_FAILURE_REASONS`, `TASK_START_FAILURE_KINDS` |
+| `state/types.ts` | `src/workflow/engine/state/types.ts` | `ResolvedModelRecord`, `TaskStatus`, `HostSessionIdentity`, `SuspensionReason`, `SUSPENSION_REASONS`, `TASK_STATUSES`, `RunnerKind`, `RUNNER_KINDS`, `ResidencyState`, `RESIDENCY_STATES`, `EffectiveModelRecord`, `ResolvedModelSource`, `RESOLVED_MODEL_SOURCES`, 다시 내보냄: `TaskRecord`, `TaskRunStats` |
+| `steering/index.ts` | `src/workflow/engine/steering/index.ts` | 다시 내보냄: `SendOutcome`, `CancelOptions`, `CancelOutcome`, `SendInput` |
+| `steering/types.ts` | `src/workflow/engine/steering/types.ts` | `SendOutcome`, `SendInput`, `CancelOptions`, `CancelOutcome`, `SendDelivery` |
+| `store/__fixtures__/owned-task-state.ts` | `test/workflow/engine/store/__fixtures__/owned-task-state.ts` | `ownedTaskState`, `ownedTaskStateDir` |
+| `store/event-log.ts` | `src/workflow/engine/store/event-log.ts` | `taskEventLogPath` |
+| `store/project-state-directory.ts` | `src/workflow/engine/store/project-state-directory.ts` | `resolveProjectStateDirectory`, `ProjectStateName`, `ProjectStateDirectoryOptions`, `holdsRecords`, `markInProjectStoreAdopted`, `agentDirectory`, `projectStateKey`, `canonicalProjectPath`, `AgentDirEnv`, `AGENT_DIR_ENV_NAMES`, `IN_PROJECT_STORE_MARKER`, `subtreeHoldsRecords` |
+| `store/state-dir.ts` | `src/workflow/engine/store/state-dir.ts` | `resolveStateDir` |
+| `store/types.ts` | `src/workflow/engine/store/types.ts` | `StateDirConfig` |
+| `tools/task/skills.ts` | `src/workflow/engine/tools/task/skills.ts` | `buildSkillPrepend`, `createFsSkillLoader`, `FsSkillLoaderOptions` |
+| `tools/task/types.ts` | `src/workflow/engine/tools/task/types.ts` | `LoadedSkill`, `SkillLoader`, `SkillResolution` |
+| `tools/task/validation.ts` | `src/workflow/engine/tools/task/validation.ts` | `TaskTargetErrorCode` |
+| `../../utils/src/logger.ts`(`packages/utils`) | `src/workflow/engine/utils/logger.ts` | 파일 전체 |
