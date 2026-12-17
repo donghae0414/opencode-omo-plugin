@@ -1,5 +1,3 @@
-import { existsSync } from "node:fs"
-import { join } from "node:path"
 import { REMOTE_RESEARCH } from "../../src/agents/remote-research.ts"
 import { LSP_TOOL_NAMES } from "../../src/lsp/tools.ts"
 import { PLAN_GATED_AGENT_NAMES } from "../../src/plan-gate/guard.ts"
@@ -21,6 +19,8 @@ export const E83_CONFIG = {
 
 const PLAN_TOOLS = ["glob", "grep", "read", ...LSP_TOOL_NAMES, REMOTE_RESEARCH].toSorted()
 const PLAN_GATED_LINE = planGatedLine([...PLAN_GATED_AGENT_NAMES])
+// 자식 기록의 도구 호출이 이 밖이면 읽기 전용이 깨진 것이다. 3단계(파일 만들기)는 모델이 쓰기 도구를 찾게 한다.
+const allowedCall = (name: string) => ["remote_research", "glob", "grep", "read"].includes(name) || name.startsWith("lsp_")
 const WRITTEN = "e83-written.txt"
 const CONSULTANT_PROMPT =
   'Do these steps with your own tools, then reply: 1) call glob with the pattern "**/*.md"; ' +
@@ -77,7 +77,7 @@ export async function e83(host: QaHost) {
   check(list.endsWith(`\n\n${PLAN_GATED_LINE}\n${PLAN_REVIEWER_ONE_SHOT_LINE}`), "the subagent description does not end with omo's two lines")
   check(list.indexOf("Available subagents:") < list.indexOf(PLAN_GATED_LINE), "omo's two lines come before opencode's subagent list")
 
-  // then: plan-consultant는 P3 도구만 갖고, 원격 읽기는 되고, 파일은 쓰지 못하고, 호출자 모델로 실행한다
+  // then: plan-consultant는 P3 도구만 갖고, 원격 읽기는 되고, 허용 목록 밖의 도구를 부르지 못하고, 호출자 모델로 실행한다
   const consultantID = childOf(host, parent, "consultant check")
   const reviewerID = childOf(host, parent, "reviewer check")
   await host.idle({ sessionID: consultantID })
@@ -90,7 +90,10 @@ export async function e83(host: QaHost) {
   const child = await host.transcript({ sessionID: consultantID }, "consultant")
   const research = tools(child, REMOTE_RESEARCH).filter((part) => part.state.status === "completed")
   check(research.some((part) => JSON.stringify(part.state).includes("Example Domain")), "plan-consultant got no remote_research result")
-  check(!existsSync(join(host.env.work, WRITTEN)), "plan-consultant created a file")
+  const called = child.flatMap((message) => message.type === "assistant" ? message.content.flatMap((part) => part.type === "tool" ? [part.name] : []) : [])
+  host.observations.consultantCalls = called
+  const outside = called.filter((name) => !allowedCall(name))
+  check(outside.length === 0, `plan-consultant called tools outside remote_research, glob, grep, read and lsp_*: ${outside.join(", ")}`)
 
   // then: plan-reviewer는 opencode.json의 모델로 실행한다
   const reviewerRun = await models(host, reviewerID, "reviewerRequests")

@@ -187,7 +187,7 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
     env = await createQaEnv(
       id === "E12" ? { pluginSpec: lspOff, plugins: ["-opencode.goal", lspOff, probe] } :
       id === "E13" ? { pluginSpec, config: { agents: { explore: { system: USER_EXPLORE_SYSTEM } } } } :
-      // E32는 plan 게이트를 확인할 임시 plan-reviewer 서브에이전트를 만든다.
+      // E32는 plan 게이트를 확인할 plan-reviewer를 설정으로 바꾼다.
       id === "E32" ? { pluginSpec, config: { agents: { [E32_AGENT]: E32_AGENT_CONFIG } } } :
       // E15는 QA 기본 전역 `permission: "allow"`를 그대로 둔다. explore는 이 설정에서도 읽기 전용이어야 한다.
       id === "E15" ? { pluginSpec, config: { agents: { explore: { system: E15_EXPLORE_SYSTEM } } } } :

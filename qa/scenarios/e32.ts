@@ -9,7 +9,7 @@ import type { QaHost, Session } from "../lib/e2e-host.ts"
 export const E32_AGENT = "plan-reviewer"
 export const E32_AGENT_CONFIG = {
   mode: "subagent",
-  description: "Temporary QA reviewer that replies OK.",
+  description: "plan-reviewer changed by the QA config to reply OK.",
   system: "You are a QA stub. Reply with the single word OK and use no tools.",
 }
 
@@ -49,7 +49,7 @@ async function run(host: QaHost) {
   await host.plugin()
   await host.events()
   const agent = await host.agent(E32_AGENT, "agent")
-  check(agent.mode === "subagent", "the temporary plan-reviewer agent is not a subagent")
+  check(agent.mode === "subagent", "the plan-reviewer changed by the config is not a subagent")
 
   // when: 사용자 요청이 없다
   await host.prompt(session, `Now ${SPAWN}`)
