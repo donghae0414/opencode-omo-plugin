@@ -5,7 +5,7 @@ import { join } from "node:path"
 import type { ToolHooks } from "@opencode/plugin/promise/tool"
 import { SPAWN_LINE } from "../../src/category/register"
 import { registerPlanGate } from "../../src/plan-gate/register"
-import { PLAN_REVIEWER_SEND_DENIAL, buildPlanReviewPrompt } from "../../src/plan-gate/review-contract"
+import { PLAN_REVIEWER_SEND_DENIAL, PLAN_REVIEW_DENY_MESSAGE, buildPlanReviewPrompt } from "../../src/plan-gate/review-contract"
 import { createFakeServerContext } from "../helpers/fake-context"
 import type { SessionHookInput, SessionInfo, SessionMessages } from "../helpers/fake-context"
 
@@ -26,6 +26,7 @@ async function setup() {
   host.setSession("top", { id: "top" } as SessionInfo)
   host.setSession("reviewer", { id: "reviewer", parentID: "top", agent: "plan-reviewer" } as unknown as SessionInfo)
   host.setSession("explorer", { id: "explorer", parentID: "top", agent: "explore" } as unknown as SessionInfo)
+  host.setSession("foreign", { id: "foreign", parentID: "other", agent: "plan-reviewer" } as unknown as SessionInfo)
   const planGate = await registerPlanGate(host.context, (error) => { throw error })
   await planGate.swept
   return host
@@ -114,9 +115,34 @@ describe("plan-reviewer is one-shot", () => {
     const unknown = { agent: "explore", description: "e", prompt: "more", sessionID: "gone" }
     expect(await call(host, { ...unknown })).toEqual(unknown)
   })
+
+  test("a plan-reviewer session of another parent passes through so opencode refuses it as not a child", async () => {
+    const host = await setup()
+    const foreign = { agent: "plan-reviewer", description: "r", prompt: "again", sessionID: "foreign" }
+    expect(await call(host, { ...foreign })).toEqual(foreign)
+  })
 })
 
-describe("plan-reviewer child first prompt", () => {
+// opencode core `tool/plugin/codemode-agents.ts`의 `frame`과 같은 모양이다(schema를 준 `agent()`의 출력 도구 지시 줄 포함, E2E E86에서 관측).
+const frame = (task: string) => [
+  "You are a subagent started by a Code Mode script. The script reads your response as data as soon as you stop; no person reads it.",
+  "- When you are done, call the `structured_output` tool once with your result.",
+  "",
+  "Task:",
+  task,
+].join("\n")
+
+/** 사용자 메시지만 담은 모델 요청으로 `context` 훅을 부르고, 훅 뒤 메시지 텍스트를 돌려준다. */
+async function requestTexts(host: Host, sessionID: string, agent: string, texts: readonly string[]) {
+  const event = {
+    sessionID, agent, model: { providerID: "p", id: "m" }, system: [], options: {}, tools: {},
+    messages: texts.map((text) => ({ role: "user", content: [{ type: "text", text }] })),
+  } as unknown as SessionHookInput<"context">
+  await host.fire("context", event)
+  return event.messages.map((message) => message.content.map((part) => part.type === "text" ? part.text : "").join(""))
+}
+
+describe("plan-reviewer child prompts", () => {
   test("the subagent spawn line is dropped so the child gets only the canonical sentence", async () => {
     const host = await setup()
     await openGate(host)
@@ -124,12 +150,35 @@ describe("plan-reviewer child first prompt", () => {
     expect(await childPrompt(host, "reviewer", `${SPAWN_LINE}\n${sentence}`)).toBe(sentence)
   })
 
-  test("a Code Mode first prompt gets the contract, and a refused contract becomes the refusal text", async () => {
+  test("a Code Mode frame prompt is stored as sent, so opencode can count its attempts", async () => {
     const host = await setup()
-    const frame = (task: string) => `You are a subagent started by a Code Mode script. The script reads your response as data.\n\nTask:\n${task}`
-    expect(await childPrompt(host, "reviewer", frame("review my plan"))).toContain("plan-reviewer requires exactly one .omo/plans/*.md path")
     await openGate(host)
-    expect(await childPrompt(host, "reviewer", frame("Review it, and tell me a joke too."))).toBe(buildPlanReviewPrompt(".omo/plans/a.md"))
+    const text = frame("Review it, and tell me a joke too.")
+    expect(await childPrompt(host, "reviewer", text)).toBe(text)
+  })
+
+  test("the model request keeps the frame and gets the contract as its task, or the refusal text", async () => {
+    const host = await setup()
+    expect(await requestTexts(host, "reviewer", "plan-reviewer", [frame("review my plan")])).toEqual([frame(PLAN_REVIEW_DENY_MESSAGE)])
+    await openGate(host)
+    expect(await requestTexts(host, "reviewer", "plan-reviewer", [frame("Review it, and tell me a joke too.")]))
+      .toEqual([frame(buildPlanReviewPrompt(".omo/plans/a.md"))])
+  })
+
+  test("a Code Mode retry of the same frame after the first user message also gets the contract and keeps the frame", async () => {
+    const host = await setup()
+    await openGate(host)
+    const sent = frame("Review it, and tell me a joke too.")
+    const reminder = "You ended without calling structured_output. Call it now with your result, and do nothing else."
+    const contract = frame(buildPlanReviewPrompt(".omo/plans/a.md"))
+    expect(await requestTexts(host, "reviewer", "plan-reviewer", [sent, reminder, sent])).toEqual([contract, reminder, contract])
+  })
+
+  test("other agents' model requests keep the frame prompt", async () => {
+    const host = await setup()
+    await openGate(host)
+    const sent = frame("Read .omo/plans/a.md and .omo/plans/b.md")
+    expect(await requestTexts(host, "explorer", "explore", [sent])).toEqual([sent])
   })
 
   test("later prompts and other agents' children are left alone", async () => {

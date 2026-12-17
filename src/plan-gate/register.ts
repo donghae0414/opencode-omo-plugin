@@ -6,11 +6,13 @@
 // steering/engine-policy.ts의 one-shot 거부(task_send)도 여기서 opencode 훅으로 연결한다.
 // 수정: opencode `subagent` 도구의 `execute.before` 훅은 `permission.assert`보다 먼저 실행된다. 그래서 이 훅이 게이트를 먼저 판정하고,
 // 다음에 계약을 본다. senpi `task_send`는 opencode에서 `sessionID`를 준 `subagent` 호출이다. Code Mode 에이전트는 이 훅을 거치지 않는다.
-// 그래서 plan-reviewer 자식의 첫 프롬프트를 `prompt` 훅에서 표준 문장으로 바꾼다. 이 경로는 자식이 이미 있어서 거부하지 못하고,
-// 계약이 거부하면 거부 메시지를 프롬프트로 넣는다(오너 결정). Code Mode `agent.start()` + `ask()`의 후속 프롬프트는 막지 않는다(오너 결정).
+// 그래서 plan-reviewer 자식에 온 Code Mode frame 프롬프트(첫 프롬프트, 실패 뒤 재시도, frame으로 오는 `ask()`)는 모델 요청에서
+// frame 줄을 두고 `Task:` 뒤의 본문만 표준 문장으로 바꾼다. 저장 기록은 바꾸지 않는다. opencode는 기록의 frame 프롬프트를 자기 `task`와
+// 비교해서 시도를 세므로, 기록을 바꾸면 재시도가 끝나지 않는다(E2E E86, 오너 결정). 이 경로는 자식이 이미 있어서 거부하지 못하고,
+// 계약이 거부하면 거부 메시지를 본문으로 넣는다(오너 결정). Code Mode `agent.start()` + `ask()`의 후속 프롬프트는 막지 않는다(오너 결정).
 
 import type { Plugin } from "@opencode/plugin"
-import type { SessionPrompt } from "@opencode/plugin/promise/session"
+import type { SessionContext, SessionPrompt } from "@opencode/plugin/promise/session"
 import type { Warn } from "../hooks.ts"
 import { safeHook } from "../hooks.ts"
 import { SPAWN_LINE } from "../category/register.ts"
@@ -29,6 +31,8 @@ type Context = Pick<Plugin.Context, "tool" | "event" | "storage"> & {
 const SUBAGENT_ACTION = "subagent"
 // opencode core `tool/plugin/codemode-agents.ts`의 `frame`이 Code Mode 자식의 프롬프트 맨 앞에 두는 문장이다.
 const CODEMODE_FRAME_LINE = "You are a subagent started by a Code Mode script."
+// 같은 `frame`에서 호출자 프롬프트 바로 앞에 오는 줄이다.
+const CODEMODE_TASK_MARKER = "\nTask:\n"
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
 
@@ -104,14 +108,17 @@ export async function registerPlanGate(ctx: Context, warn: Warn) {
     const agent = typeof input.agent === "string" ? input.agent.trim() : undefined
     const sessionID = typeof input.sessionID === "string" && input.sessionID !== "" ? input.sessionID : undefined
     if (sessionID !== undefined) {
-      // one-shot: plan-reviewer 세션에 다시 보내는 호출과 다른 자식을 plan-reviewer로 바꾸는 호출을 거부한다.
+      // one-shot: 호출자의 plan-reviewer 자식에 다시 보내는 호출과 호출자의 다른 자식을 plan-reviewer로 바꾸는 호출을 거부한다.
+      // omo `sendToTask`처럼 소유 확인 뒤에 본다. 그래서 다른 세션의 자식은 그대로 넘기고, opencode가 `is not a child`로 거부한다.
       // 없는 세션은 opencode가 `Subagent session not found`로 거부한다.
       const child = await ctx.session.get({ sessionID: sessionID as Parameters<Context["session"]["get"]>[0]["sessionID"] })
         .catch((error: unknown) => {
           if (error instanceof Error && "_tag" in error && error._tag === SESSION_NOT_FOUND) return undefined
           throw error
         })
-      if (child !== undefined && (child.agent === PLAN_REVIEWER || agent === PLAN_REVIEWER)) throw new Error(PLAN_REVIEWER_SEND_DENIAL)
+      if (child?.parentID === event.sessionID && (child.agent === PLAN_REVIEWER || agent === PLAN_REVIEWER)) {
+        throw new Error(PLAN_REVIEWER_SEND_DENIAL)
+      }
       return
     }
     if (agent !== PLAN_REVIEWER) return
@@ -122,17 +129,39 @@ export async function registerPlanGate(ctx: Context, warn: Warn) {
     if (contract.denied) throw new Error(contract.text)
     event.input = { ...input, prompt: contract.text }
   })
-  // 자식의 첫 프롬프트를 표준 문장 하나로 바꾼다. `subagent`의 첫 프롬프트는 opencode가 붙인 첫 줄을 빼고, Code Mode의 첫 프롬프트는
-  // 계약을 여기서 적용한다. 오류는 감싸지 않는다. 계약을 적용하지 못한 프롬프트를 보내지 않는다.
+  // `subagent`로 만든 plan-reviewer 자식의 첫 프롬프트를 표준 문장 하나로 바꾼다. opencode가 붙인 첫 줄을 뺀다.
+  // 이 훅은 safeHook으로 감싸지 않는다(fail-closed). `session.get`이 실패하면 어떤 자식인지 알 수 없어서, 첫 줄이 맞는 모든 자식의
+  // 시작이 실패한다. plan-reviewer에 계약 없는 프롬프트가 가는 것보다 낫기 때문에 의도한 동작이다.
   await ctx.session.hook("prompt", async (event) => {
     const text = event.prompt.text
-    if (!text.startsWith(`${SPAWN_LINE}\n`) && !text.startsWith(CODEMODE_FRAME_LINE)) return
+    if (!text.startsWith(`${SPAWN_LINE}\n`)) return
     const session = await ctx.session.get({ sessionID: event.sessionID })
     if (session.agent !== PLAN_REVIEWER || session.parentID === undefined) return
     const stored = await ctx.session.context({ sessionID: event.sessionID })
     if (stored.some((message) => message.type === "user")) return
     event.prompt.text = contractText(text, await tracker.stateFor(session.parentID), ctx.location.directory).text
   })
+  // plan-reviewer 자식의 모델 요청에서 Code Mode frame 프롬프트의 `Task:` 뒤 본문을 계약으로 바꾼다. frame 줄(출력 도구 지시 포함)은 둔다.
+  // 이 훅도 safeHook으로 감싸지 않는다. 상태를 읽지 못하면 plan-reviewer의 요청만 실패한다.
+  const applyCodeModeContract = async (event: SessionContext) => {
+    if (event.agent !== PLAN_REVIEWER) return
+    const session = await ctx.session.get({ sessionID: event.sessionID })
+    if (session.parentID === undefined) return
+    const state = await tracker.stateFor(session.parentID)
+    event.messages = event.messages.map((message) => message.role !== "user" ? message : {
+      ...message,
+      content: message.content.map((part) => {
+        if (part.type !== "text" || !part.text.startsWith(CODEMODE_FRAME_LINE)) return part
+        const marker = part.text.indexOf(CODEMODE_TASK_MARKER)
+        if (marker === -1) return part
+        const frame = part.text.slice(0, marker + CODEMODE_TASK_MARKER.length)
+        return { ...part, text: frame + contractText(part.text.slice(frame.length), state, ctx.location.directory).text }
+      }),
+    })
+  }
+  await ctx.session.hook("context", applyCodeModeContract)
+  await ctx.session.hook("compaction", applyCodeModeContract)
+  await ctx.session.hook("generate", applyCodeModeContract)
   const events = ctx.event.subscribe({ types: ["session.deleted"] })
   // 이벤트마다 오류를 따로 받는다. 그래서 키 하나를 지우지 못해도 다음 세션의 키는 지운다.
   const forget = safeHook(warn, (sessionID: string) => tracker.forget(sessionID))
