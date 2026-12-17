@@ -120,12 +120,40 @@ describe("plan gate key cleanup", () => {
     host.setSession("live", { id: "live" } as SessionInfo)
     for (const id of ["flaky", "gone", "live"]) host.store.set(`plan-gate:${id}`, { requested: ["ulw-plan"] })
     host.store.set("goal:gone", {})
+    for (const id of ["gone", "live"]) host.store.set(`plan-review:${id}`, "Review the work plan at /repo/.omo/plans/a.md for contradictions and blocking issues.")
     // 키는 이름 순서로 본다. 그래서 첫 `session.get`은 flaky의 것이다.
     host.failNext("session.get", new Error("database busy"))
     const warnings: unknown[] = []
     const planGate = await registerPlanGate(host.context, (error) => void warnings.push(error))
     await planGate.swept
-    expect([...host.store.keys()].sort()).toEqual(["goal:gone", "plan-gate:flaky", "plan-gate:live"])
+    expect([...host.store.keys()].sort()).toEqual(["goal:gone", "plan-gate:flaky", "plan-gate:live", "plan-review:live"])
     expect(warnings).toEqual([new Error("database busy")])
+  })
+
+  test("startup cleanup reads every page of keys", async () => {
+    const host = createFakeServerContext()
+    host.setSession("live", { id: "live" } as SessionInfo)
+    // `storage.scan`은 한 페이지에 100개씩 준다. 그래서 지운 세션 150개의 키는 두 페이지에 걸친다.
+    const gone = Array.from({ length: 150 }, (_, index) => `gone${String(index).padStart(3, "0")}`)
+    for (const id of [...gone, "live"]) {
+      host.store.set(`plan-gate:${id}`, { requested: ["ulw-plan"] })
+      host.store.set(`plan-review:${id}`, "Review the work plan at /repo/.omo/plans/a.md for contradictions and blocking issues.")
+    }
+    const planGate = await registerPlanGate(host.context, (error) => { throw error })
+    await planGate.swept
+    expect([...host.store.keys()].sort()).toEqual(["plan-gate:live", "plan-review:live"])
+  })
+
+  test("a failed plan-gate key sweep does not stop the plan-review key sweep", async () => {
+    const host = createFakeServerContext()
+    host.store.set("plan-gate:gone", { requested: ["ulw-plan"] })
+    host.store.set("plan-review:gone", "Review the work plan at /repo/.omo/plans/a.md for contradictions and blocking issues.")
+    // 첫 `storage.scan`은 `plan-gate:` 키의 정리가 부른다.
+    host.failNext("storage.scan")
+    const warnings: unknown[] = []
+    const planGate = await registerPlanGate(host.context, (error) => void warnings.push(error))
+    await planGate.swept
+    expect([...host.store.keys()]).toEqual(["plan-gate:gone"])
+    expect(warnings).toEqual([new Error("injected failure: storage.scan")])
   })
 })

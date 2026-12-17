@@ -136,6 +136,27 @@ function requestedSkills(text: string): string[] {
  * 판정은 먼저 들어온 기록을 모두 본다.
  * 지운 세션은 메모리 집합 `forgotten`에 둔다. 삭제 전에 시작한 도구의 결과가 삭제 뒤에 와도 키를 다시 만들지 않는다.
  */
+/**
+ * `<prefix><sessionID>` 키를 모두 페이지 단위로 훑고, `isGone`이 true인 세션마다 `remove`를 부른다.
+ * `isGone`은 오류를 내지 않아야 한다. 세션을 확인하지 못하면 false를 돌려주고 키를 둔다.
+ */
+export async function sweepKeys(
+  storage: Pick<Storage, "scan">,
+  prefix: string,
+  isGone: (sessionID: string) => Promise<boolean>,
+  remove: (sessionID: string) => Promise<void>,
+) {
+  for (let after: string | undefined;;) {
+    const page = await storage.scan({ prefix, after })
+    for (const entry of page.entries) {
+      const sessionID = entry.key.slice(prefix.length)
+      if (await isGone(sessionID)) await remove(sessionID)
+    }
+    if (page.next === undefined) break
+    after = page.next
+  }
+}
+
 export function createPlanGateTracker(storage: Storage) {
   const tails = new Map<string, Promise<void>>()
   const forgotten = new Set<string>()
@@ -192,20 +213,9 @@ export function createPlanGateTracker(storage: Storage) {
 
     forget,
 
-    /**
-     * 서버가 꺼져 있을 때 지운 세션의 키를 지운다. `isGone`이 true인 세션만 지운다.
-     * `isGone`은 오류를 내지 않아야 한다. 세션을 확인하지 못하면 false를 돌려주고 키를 둔다.
-     */
-    async sweep(isGone: (sessionID: string) => Promise<boolean>) {
-      for (let after: string | undefined;;) {
-        const page = await storage.scan({ prefix: KEY_PREFIX, after })
-        for (const entry of page.entries) {
-          const sessionID = entry.key.slice(KEY_PREFIX.length)
-          if (await isGone(sessionID)) await forget(sessionID)
-        }
-        if (page.next === undefined) break
-        after = page.next
-      }
+    /** 서버가 꺼져 있을 때 지운 세션의 키를 지운다. `isGone`이 true인 세션만 지운다. */
+    sweep(isGone: (sessionID: string) => Promise<boolean>) {
+      return sweepKeys(storage, KEY_PREFIX, isGone, forget)
     },
 
     async stateFor(sessionID: string): Promise<SkillInvocationState> {

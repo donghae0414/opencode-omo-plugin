@@ -82,6 +82,10 @@ import { E78_CONFIG, e78 } from "./scenarios/e78.ts"
 import { E79_CONFIG, E81_OPTIONS, E82_CONFIG, e79, e80, e81, e82 } from "./scenarios/e79.ts"
 import { E83_CONFIG, e83 } from "./scenarios/e83.ts"
 import { e84 } from "./scenarios/e84.ts"
+import { E85_CONFIG, e85 } from "./scenarios/e85.ts"
+import { E86_CONFIG, e86 } from "./scenarios/e86.ts"
+import { E87_CONFIG, e87 } from "./scenarios/e87.ts"
+import { e88 } from "./scenarios/e88.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
@@ -90,7 +94,7 @@ const scenarios = {
   E40: e40, E41: e41, E42: e42, E43: e43, E44: e44, E45: e45, E46: e46, E47: e47, E48: e48, E49: e49, E50: e50, E51: e51, E52: e52, E53: e53, E54: e54,
   E55: e55, E56: e56, E57: e57, E58: e58, E59: e59,
   E60: e60, E61: e61, E62: e62, E63: e63, E64: e64, E65: e65, E66: e66, E67: e67, E68: e68, E69: e69, E70: e70, E71: e71, E72: e72, E73: e73, E74: e74, E75: e75, E76: e76, E77: e77, E78: e78,
-  E79: e79, E80: e80, E81: e81, E82: e82, E83: e83, E84: e84,
+  E79: e79, E80: e80, E81: e81, E82: e82, E83: e83, E84: e84, E85: e85, E86: e86, E87: e87, E88: e88,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12는 일부 시나리오만 실행한다. 기본값은 opt-in 시나리오를 뺀 모든 시나리오이다.
@@ -189,6 +193,13 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       id === "E13" ? { pluginSpec, config: { agents: { explore: { system: USER_EXPLORE_SYSTEM } } } } :
       // E32는 plan 게이트를 확인할 plan-reviewer를 설정으로 바꾼다.
       id === "E32" ? { pluginSpec, config: { agents: { [E32_AGENT]: E32_AGENT_CONFIG } } } :
+      // E85는 E32와 같이 OK만 답하는 plan-reviewer로 호출 정책(계약, 게이트 순서, one-shot)을 본다.
+      id === "E85" ? { pluginSpec, config: E85_CONFIG } :
+      // E86은 같은 plan-reviewer에 opencode `codemode_agents` 실험 플래그를 켜서 Code Mode 재시도와 소유 확인 순서를 본다.
+      // 모델 요청은 프로브로 본다.
+      id === "E86" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E86_CONFIG } :
+      // E87은 같은 plan-reviewer에 `full_codemode`도 켜서, 스크립트가 계획을 쓰는 동안 Code Mode 작업자의 계약이 고정되는지 본다.
+      id === "E87" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E87_CONFIG } :
       // E15는 QA 기본 전역 `permission: "allow"`를 그대로 둔다. explore는 이 설정에서도 읽기 전용이어야 한다.
       id === "E15" ? { pluginSpec, config: { agents: { explore: { system: E15_EXPLORE_SYSTEM } } } } :
       // librarian도 같은 방식으로 나눈다. 읽기 전용 규칙 뒤에 전역 전체 허용 규칙을 추가하지 않는다.
