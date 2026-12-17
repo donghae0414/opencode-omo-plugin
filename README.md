@@ -417,7 +417,7 @@ The plugin gives the agent senpi's persistent memory core: a git repository of m
 
 - **Project memory.** A project inside the session's directory (a subdirectory, or a directory linked in from outside a git work tree) can have its own memory identity. When a successful `read`, `edit` or `write` touches a file there, also inside Code Mode, the agent may read that project's committed notes (not its root, `.git` or `system/`, and not with `grep`, `glob` or writes), without a permission prompt for those notes, and recall also considers the notes of the three most recently touched projects. The first touch of each project adds one block to that tool result that lists its notes, `[Project memory: <dir>]`; you see it in the TUI too. A touch inside Code Mode adds the block to the result of the `execute` call that ran it. After a compaction the block comes again. `memory.project_scope.nudge` and `.recall` turn the block and the recall input off; with both off, no project notes are readable. The read access ends when you delete the session or stop the server.
 
-senpi's desktop sync is not in the plugin yet. [docs/harness-status.md](docs/harness-status.md) lists it.
+senpi's desktop sync is not ported (see [docs/senpi-parity.md](docs/senpi-parity.md)).
 
 ## Limitations
 

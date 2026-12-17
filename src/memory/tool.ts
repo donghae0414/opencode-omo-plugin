@@ -5,7 +5,7 @@
 // - senpi는 `tool_call` 이벤트에서 provenance를 넣는다. 여기서는 실행할 때 넣는다. 모델이 보낸 provenance는 버린다.
 // - 오류 결과는 opencode 도구 오류(Tool.Error)로 던진다. stale-read는 metadata `errorCode: "stale_read"`를 단다.
 // - senpi는 write notice(`memory-write-render.ts`)를 도구 행 자리에 그린다. opencode 도구 행은 플러그인이 그릴 수 없어서 같은 spec을 TUI toast로
-//   보낸다(오너 결정 B3-Q6). 모델이 받는 결과는 바뀜지 않는다. 실행 중의 "◌ Remembering" 줄은 옮기지 않았다.
+//   보낸다(오너 결정 B3-Q6). 모델이 받는 결과는 바뀌지 않는다. 실행 중의 "◌ Remembering" 줄은 옮기지 않았다.
 import type { Plugin } from "@opencode/plugin"
 import { identityContext } from "./context"
 import { Error as ToolError } from "@opencode/plugin/promise/tool"
