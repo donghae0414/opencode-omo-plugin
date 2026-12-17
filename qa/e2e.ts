@@ -216,7 +216,7 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       // E79·E80은 memory 쓰기 알림과 `↳ Loaded` 줄을 E34 설정과 프로브로 본다. E81은 쓰기 알림을 끈 플러그인이다. E82는 `full_codemode`의 스크립트 안 read를 본다.
       id === "E79" || id === "E80" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E79_CONFIG } :
       id === "E82" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E82_CONFIG } :
-      // E83은 plan 에이전트의 목록 줄, 도구, 모델을 프로브로 본다. opencode.json은 plan-reviewer의 모델만 정한다.
+      // E83은 plan 에이전트의 목록 줄, 도구, 모델을 프로브로 본다. E17처럼 기본 권한 설정이고, plan-reviewer의 모델을 정한다.
       id === "E83" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E83_CONFIG } :
       id === "E81" ? { pluginSpec: { package: spec, options: E81_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E81_OPTIONS }, probe], config: E79_CONFIG } :
       // E29는 fan-out 리마인더를 끈 플러그인과 프로브를 로드한다.
