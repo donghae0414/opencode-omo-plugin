@@ -26,7 +26,7 @@ The `remote_research` broker in `src/librarian/broker.ts` is this package's own 
 
 ## senpi plan-consultant and plan-reviewer prompts (Sustainable Use License 1.0)
 
-Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 5579848571, `packages/senpi-task/src/agents/builtin/plan-consultant.ts` and `plan-reviewer.ts`: the agent descriptions and prompts in `src/plan-agents/plan-consultant.ts` and `src/plan-agents/plan-reviewer.ts`. Modified: in the plan-consultant prompt, tool names adapted to opencode (`find` to `glob`, the read-only `bash` broker to `remote_research`, `ls` removed). The registration and the subagent-list hook in `src/plan-agents/register.ts` are this package's own MIT code.
+Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 5579848571, `packages/senpi-task/src/agents/builtin/plan-consultant.ts` and `plan-reviewer.ts`: the agent descriptions and prompts in `src/plan-agents/plan-consultant.ts` and `src/plan-agents/plan-reviewer.ts`. Modified: in the plan-consultant prompt, tool names adapted to opencode (`find` to `glob`, the read-only `bash` broker to `remote_research`). The registration and the subagent-list hook in `src/plan-agents/register.ts` are this package's own MIT code.
 
 ## senpi ast-grep tools (Sustainable Use License 1.0)
 

@@ -2,8 +2,7 @@
 // 이 파일은 이 패키지의 나머지(MIT)와 달리 Sustainable Use License 1.0을 따른다.
 // LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
 // 출처: code-yeongyu/oh-my-openagent packages/senpi-task/src/agents/builtin/plan-consultant.ts (커밋 5579848571).
-// 수정한 내용: 도구 이름만 opencode에 맞추었다(find -> glob, opencode `read`가 디렉터리도 나열하므로 ls는 뺀다,
-// 읽기 전용 bash 브로커 -> remote_research). remote_research가 꺼져 있으면 그 도구를 말하는 줄을 뺀다. 나머지는 원문 그대로이다.
+// 수정한 내용: 도구 이름만 opencode에 맞추었다(find -> glob, 읽기 전용 bash 브로커 -> remote_research). remote_research가 꺼져 있으면 그 도구를 말하는 줄을 뺀다. 나머지는 원문 그대로이다.
 
 import { REMOTE_RESEARCH } from "../agents/remote-research.ts"
 
