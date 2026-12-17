@@ -30,6 +30,7 @@ describe("memory settings", () => {
         max_concurrent_runs: 1,
         sandbox: "auto",
       },
+      writeNotice: { enabled: true },
       soul: { edit_notice: true },
       dream: { enabled: true, idle_minutes: 30, min_hours_between: 24, shutdown_launch: true, auto_select_max: 5, auto_select_max_chars: 150000 },
       runtime: {
@@ -78,6 +79,7 @@ describe("memory settings", () => {
         max_concurrent_runs: 2,
         sandbox: "required",
       },
+      write_notice: { enabled: false },
       soul: { edit_notice: false },
       dream: { enabled: false, idle_minutes: 0, min_hours_between: 2, shutdown_launch: false, auto_select_max: 10, auto_select_max_chars: 10000 },
       runtime: {
@@ -101,7 +103,7 @@ describe("memory settings", () => {
       },
       project_scope: { nudge: false, recall: false },
       search: { enabled: false },
-      agents: { "backend-lead": { reflection: { trigger: { step_count: 3 }, sandbox: "off" }, soul: { edit_notice: true }, people: { max_entries: 5 } } },
+      agents: { "backend-lead": { reflection: { trigger: { step_count: 3 }, sandbox: "off" }, soul: { edit_notice: true }, people: { max_entries: 5 }, write_notice: { enabled: false } } },
     })
 
     // then
@@ -123,6 +125,7 @@ describe("memory settings", () => {
         max_concurrent_runs: 2,
         sandbox: "required",
       },
+      writeNotice: { enabled: false },
       soul: { edit_notice: false },
       dream: { enabled: false, idle_minutes: 0, min_hours_between: 2, shutdown_launch: false, auto_select_max: 10, auto_select_max_chars: 10000 },
       runtime: {
@@ -146,7 +149,7 @@ describe("memory settings", () => {
       },
       projectScope: { nudge: false, recall: false },
       search: { enabled: false },
-      agents: { "backend-lead": { people: { max_entries: 5 }, reflection: { trigger: { step_count: 3 }, sandbox: "off" }, soul: { edit_notice: true } } },
+      agents: { "backend-lead": { people: { max_entries: 5 }, reflection: { trigger: { step_count: 3 }, sandbox: "off" }, soul: { edit_notice: true }, write_notice: { enabled: false } } },
     })
     expect(problems).toEqual([])
   })

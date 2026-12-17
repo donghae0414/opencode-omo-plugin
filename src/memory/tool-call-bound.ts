@@ -19,8 +19,8 @@ const STAGE_TEXT: Record<MemoryCallStage, string> = {
 }
 
 /**
- * 호출이 시간 초과나 취소로 답하면, 호출자가 그 답을 받기 전에 `stopped`가 true가 된다. senpi는 이 값으로 늦게 끝난 쓰기의
- * onCommit과 write notice를 건너뛴다. 이 포트에는 그 두 가지가 없어서 `src/memory/tool.ts`는 이 값을 읽지 않는다.
+ * 호출이 시간 초과나 취소로 답하면, 호출자가 그 답을 받기 전에 `stopped`가 true가 된다. senpi와 `src/memory/tool.ts`는 이 값으로 늦게 끝난
+ * 쓰기의 onCommit과 write notice를 건너뛴다.
  */
 export interface MemoryCallState {
   readonly stopped: boolean
