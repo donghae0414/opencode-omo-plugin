@@ -41,12 +41,16 @@ export type Settings = {
 
 // omo packages/omo-config-core/src/schema/task.ts (oh-my-openagent 26b30fd7af)의 workflow 옵션이다.
 type WorkflowDagKey = "max_nodes_per_run" | "max_runs_per_session" | "retention_days" | "subscriber_ring" | "heartbeat_ms" | "history_default_limit"
+  | "history_max_limit" | "max_prompt_bytes"
 export type WorkflowTaskSettings = {
   readonly default_concurrency: number
   readonly state_dir?: string
   readonly dag: Pick<DagSettings, WorkflowDagKey>
 }
-const TASK_DAG_KEYS = new Set(["max_nodes_per_run", "max_runs_per_session", "retention_days", "subscriber_ring", "heartbeat_ms", "history_default_limit"])
+const TASK_DAG_KEYS = new Set([
+  "max_nodes_per_run", "max_runs_per_session", "retention_days", "subscriber_ring", "heartbeat_ms", "history_default_limit",
+  "history_max_limit", "max_prompt_bytes",
+])
 
 function readTask(value: unknown, report: (problem: string) => void): WorkflowTaskSettings {
   const task = readSection("task", value, new Set(["default_concurrency", "state_dir", "dag"]), report)
@@ -54,12 +58,14 @@ function readTask(value: unknown, report: (problem: string) => void): WorkflowTa
   const limit = (key: WorkflowDagKey) => dag.pick(key, (item): item is number => isCount(item, 1), DAG_SETTINGS_DEFAULTS[key], "a positive integer")
   const stateDir = task.pick("state_dir", (item): item is string => typeof item === "string", undefined, "a string")
   return {
+    // omo처럼 0은 제한 없음이다(src/workflow/adapter/admission.ts `ModelSlots`).
     default_concurrency: task.pick("default_concurrency", (item): item is number => isCount(item, 0), 5, "an integer of 0 or more"),
     ...(stateDir === undefined ? {} : { state_dir: stateDir }),
     dag: {
       max_nodes_per_run: limit("max_nodes_per_run"), max_runs_per_session: limit("max_runs_per_session"),
       retention_days: limit("retention_days"), subscriber_ring: limit("subscriber_ring"),
       heartbeat_ms: limit("heartbeat_ms"), history_default_limit: limit("history_default_limit"),
+      history_max_limit: limit("history_max_limit"), max_prompt_bytes: limit("max_prompt_bytes"),
     },
   }
 }

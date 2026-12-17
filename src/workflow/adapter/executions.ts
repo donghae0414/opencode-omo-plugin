@@ -64,6 +64,8 @@ export class Executions {
       }
       case "failed": return this.finish(record, { status: "error", error_message: "Node session execution failed: " + record.owner?.nodeId })
       case "interrupted": return this.finish(record, { status: "interrupted", error_message: "Node session interrupted" })
+      // 실측(qa/workflow-observe.ts): 같은 프로세스에서는 wait가 끝나면 outcome이 정해져 있다. outcome이 없는 경우는 서버가
+      // 실행 중에 꺼질 때뿐이다. 그 기록은 running으로 두고, 다시 시작한 뒤 `recoverDropped`가 다시 프롬프트한다.
       case undefined: return
       default: throw new Error(info.outcome satisfies never)
     }
