@@ -3,12 +3,14 @@
 // 사례는 알림 사례로 바꿨다. 모델이 받는 결과 문자열은 실제 서버에서 본 값(`Memory create committed locally (<sha7>).`)이다.
 import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { open, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createFakeServerContext } from "../helpers/fake-context.ts"
 import { readSettings } from "../../src/options.ts"
 import { identityContext } from "../../src/memory/context"
+import { resolveHooksDir } from "../../src/memory/core/git/git-dir"
 import { resolveAutoIdentity } from "../../src/memory/core/identity/resolve"
 import { registerMemory } from "../../src/memory/register.ts"
 import { gatherMemoryWriteNotice, parseNumstat, writeNoticeFor } from "../../src/memory/write-notice"
@@ -43,10 +45,32 @@ async function fixture(options: Record<string, unknown> = {}) {
   const tool = host.tools().find((candidate) => candidate.name === "memory")
   if (!tool) throw new Error("memory tool not registered")
   let call = 0
-  const run = (input: Record<string, unknown>) =>
-    tool.execute(input as never, { sessionID: "s1", messageID: "m1", id: `call-${++call}`, signal: new AbortController().signal } as never)
+  const run = (input: Record<string, unknown>, signal = new AbortController().signal) =>
+    tool.execute(input as never, { sessionID: "s1", messageID: "m1", id: `call-${++call}`, signal } as never)
   const context = async () => identityContext((await registered.sessions.get("s1"))!)
   return { run, notices, context, stop: registered.stop }
+}
+
+// omo `tools-call-bound.test.ts`의 `holdNextCommit`과 같다. 다음 커밋의 pre-commit hook은 FIFO 하나에 시작을 알리고 다른 FIFO를
+// 읽을 때까지 멈춘다. 그래서 테스트는 쓰기가 git 안에서 멈춘 시점을 시간이 아니라 hook 신호로 알고, 계속할 시점을 정한다.
+// hook은 한 번 쓴 뒤 자기를 지운다. memory hook은 repo를 만들 때만 설치하므로(`engine.ts`), 다음 커밋은 hook 없이 지난다.
+function holdNextCommit(repo: string) {
+  const fifos = join(root, "fifos")
+  mkdirSync(fifos)
+  const started = join(fifos, "started")
+  const release = join(fifos, "release")
+  for (const fifo of [started, release]) expect(spawnSync("mkfifo", [fifo]).status).toBe(0)
+  const hook = join(resolveHooksDir(repo), "pre-commit")
+  writeFileSync(hook, `#!/bin/sh\nrm -f "$0"\nprintf started > '${started}'\nread line < '${release}'\nexit 0\n`)
+  chmodSync(hook, 0o755)
+  return {
+    insideHook: readFile(started, "utf8"),
+    release: async () => {
+      const handle = await open(release, "w")
+      await handle.write("go\n")
+      await handle.close()
+    },
+  }
 }
 
 // 만든 파일은 frontmatter 4줄(description, provenance)과 본문 3줄이다.
@@ -81,6 +105,31 @@ describe("memory write notice", () => {
     expect(notices[1]!.message.split("\n")[0]).toBe("Moved knowledge/deploy.md to knowledge/ship.md.")
     expect(notices[2]!.title).toMatch(/^● Let go · \d+(st|nd|rd|th) entry today$/u)
     expect(notices[2]!.message.split("\n")[0]).toBe("Cleared knowledge/ship.md (7 lines). One less thing to carry.")
+  }, 60_000)
+
+  // omo `tools-call-bound.test.ts`의 "call stopped mid-commit, write lands later, announces no commit" 사례이다. 붙잡힌 쓰기는 soul 파일을
+  // 만든다. 그래서 onCommit이 불리면 soul 알림(`● Remembered · about myself`)이 같은 `notify`로 온다.
+  it.skipIf(process.platform === "win32")("announces nothing for a write that lands after its call was cancelled", async () => {
+    const { run, notices, context } = await fixture()
+    await run(create)
+    const repo = (await context()).identityPaths.repo
+    const held = holdNextCommit(repo)
+    const before = notices.length
+    const controller = new AbortController()
+    const call = run({ command: "create", reason: "Held write", file_path: "system/identity.md", description: "Who I am.", file_text: "held" }, controller.signal)
+      .then(() => undefined, (error: unknown) => error)
+    await held.insideHook
+    controller.abort()
+    expect(await call).toMatchObject({ _tag: "Tool.Error" })
+
+    await held.release()
+    await run({ ...create, reason: "Next write", file_path: "knowledge/next.md" })
+
+    expect(git(repo, "log", "-2", "--format=%s").split("\n")).toEqual(["Next write", "Held write"])
+    const titles = notices.slice(before).map((notice) => notice.title)
+    expect(titles).toHaveLength(2)
+    expect(titles[0]).toBe("○ Not remembered")
+    expect(titles[1]).toMatch(/^● Remembered · \d+(st|nd|rd|th) entry today$/u)
   }, 60_000)
 
   it("sends a calm info notice for a refused write and still fails the tool call", async () => {
