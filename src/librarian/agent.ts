@@ -1,5 +1,5 @@
 import type { Plugin } from "@opencode/plugin"
-import { curatedPermissions, registerCuratedAgent } from "../agents/curated.ts"
+import { curatedPermissions, curatedReadTools, registerCuratedAgent } from "../agents/curated.ts"
 import type { Rule } from "../agents/curated.ts"
 import { REMOTE_RESEARCH } from "../agents/remote-research.ts"
 import { LIBRARIAN_DESCRIPTION, buildLibrarianPrompt } from "./prompt.ts"
@@ -7,7 +7,7 @@ import { LIBRARIAN_DESCRIPTION, buildLibrarianPrompt } from "./prompt.ts"
 const LIBRARIAN = "librarian"
 
 const librarianTools = (lspTools: readonly string[], research: boolean) =>
-  ["grep", "glob", "read", ...lspTools, ...(research ? [REMOTE_RESEARCH] : [])]
+  curatedReadTools(lspTools, research ? REMOTE_RESEARCH : undefined)
 
 export function librarianPermissions(lspTools: readonly string[], research: boolean): Rule[] {
   return curatedPermissions(librarianTools(lspTools, research))

@@ -2,13 +2,14 @@ import { readFile } from "node:fs/promises"
 import { check, isRecord, tools } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
 
-// plan-reviewer는 아직 이 플러그인에 없다. 그래서 e2e.ts가 opencode.json `agents`에 같은 이름의 임시 서브에이전트를 만든다.
+// e2e.ts는 opencode.json `agents.plan-reviewer`에 OK만 답하는 프롬프트를 둔다. opencode는 이 설정을 플러그인의 plan-reviewer 뒤에 적용한다.
+// 그래서 게이트 확인의 자식 세션은 계획 검토를 하지 않고 바로 끝난다.
 // 한 세션에서 차례로 확인한다. 사용자 요청이 없으면 거부, ulw-plan 요청과 계획 파일 쓰기 뒤에는 허용,
 // 서버 재시작 뒤에도 허용, ulw-execute 로드 뒤에는 다시 거부.
 export const E32_AGENT = "plan-reviewer"
 export const E32_AGENT_CONFIG = {
   mode: "subagent",
-  description: "Temporary QA reviewer that replies OK.",
+  description: "plan-reviewer changed by the QA config to reply OK.",
   system: "You are a QA stub. Reply with the single word OK and use no tools.",
 }
 
@@ -48,7 +49,7 @@ async function run(host: QaHost) {
   await host.plugin()
   await host.events()
   const agent = await host.agent(E32_AGENT, "agent")
-  check(agent.mode === "subagent", "the temporary plan-reviewer agent is not a subagent")
+  check(agent.mode === "subagent", "the plan-reviewer changed by the config is not a subagent")
 
   // when: 사용자 요청이 없다
   await host.prompt(session, `Now ${SPAWN}`)

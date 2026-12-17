@@ -20,9 +20,9 @@
 
 | 상태 | 개수 |
 |---|---|
-| 완료 | 136 |
+| 완료 | 138 |
 | 진행 중 | 2 |
-| 예정 | 2 |
+| 예정 | 0 |
 | 미정 | 48 |
 | 제외 | 21 |
 
@@ -227,8 +227,8 @@ omo 원본(senpi `c9c559e711`의 `builtin/compaction/`와 `packages/coding-agent
 |---|---|---|---|---|---|---|
 | 서브에이전트 | `gate-reviewer` | `omoa:packages/senpi-task/src/agents/builtin/gate-reviewer.ts` | 완료 | #11 | `src/gate-reviewer/agent.ts`, `src/gate-reviewer/prompt.ts`, `src/agents/curated.ts` | ultrawork 검토 게이트의 검토자. 읽기(작업 디렉터리 밖 포함), 명령 실행, 보고서 쓰기만 허용; `.env` 확인 규칙과 표시 이름은 없음(senpi와 같음); 프롬프트는 SUL-1.0 |
 | 훅 | plan 게이트(plan-consultant·plan-reviewer 호출 조건) | `omoa:packages/senpi-task/src/agents/invocation-guard.ts`, `omoa:packages/omo-senpi/src/components/task/skill-invocation-tracker.ts` | 완료 | #15 | `src/plan-gate/guard.ts`, `src/plan-gate/tracker.ts`, `src/plan-gate/register.ts`, `src/server.ts` | `permission.evaluate`의 `subagent` 확인에서 에이전트 이름으로 판정. 사용자의 ulw-plan 요청과 `.omo/plans/*.md` 접촉이 있어야 하고, ulw-execute 뒤에는 거부. 상태는 `ctx.storage`의 `plan-gate:<sessionID>`(재시작·다시 로드·압축 뒤에도 유지)이고, 지운 세션의 키는 삭제 이벤트와 시작할 때의 정리(`session.get`의 core 오류 `Session.NotFoundError`로 판정)로 지움. 상태는 `setupPlugin`의 `planGate.stateFor`로 읽음. senpi-parity Plan 게이트 참고 |
-| 서브에이전트 | `plan-consultant` | `omoa:packages/senpi-task/src/agents/builtin/plan-consultant.ts` | 예정 | — | — | ulw-plan(`omoa:packages/omo-senpi/skills/ulw-plan/`)과 함께 |
-| 서브에이전트 | `plan-reviewer` | `omoa:packages/senpi-task/src/agents/builtin/plan-reviewer.ts` | 예정 | — | — | ulw-plan과 함께 |
+| 서브에이전트 | `plan-consultant` | `omoa:packages/senpi-task/src/agents/builtin/plan-consultant.ts` | 완료 | #32 | `src/plan-agents/plan-consultant.ts`, `src/plan-agents/register.ts`, `src/agents/curated.ts`, `src/agents/remote-research.ts`, `src/server.ts` | omo 프롬프트(도구 이름만 `glob`, `remote_research`)와 설명. 도구 `grep`, `glob`, `read`, `lsp_*`, `remote_research`(큐레이션 읽기 전용). 모델 없음(opencode `agents.plan-consultant.model`, 없으면 호출자 모델), 호출의 `model` 허용. 숨김이고 `subagent` 설명 목록 뒤에 omo의 plan-gated 줄과 one-shot 줄을 붙임. 두 줄은 호출자가 부를 수 있는 숨긴 plan 에이전트만 따름(꺼짐, `hidden: false`, 호출자 거부는 빼고, 없으면 두 줄 없음). E2E E83, E84 |
+| 서브에이전트 | `plan-reviewer` | `omoa:packages/senpi-task/src/agents/builtin/plan-reviewer.ts` | 완료 | #32 | `src/plan-agents/plan-reviewer.ts`, `src/plan-agents/register.ts` | omo 프롬프트와 설명 원문 그대로. 도구, 모델, 숨김, 목록 줄은 plan-consultant와 같음. plan-reviewer가 목록에서 빠지면 one-shot 줄도 뺀다. 프롬프트 계약과 one-shot 강제는 다음 PR. E2E E83, E84 |
 
 ## 미정
 
@@ -286,7 +286,7 @@ omo-senpi가 싣는 스킬이다. `omoa:packages/omo-senpi/skills/`의 스킬과
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | opencode 대체 | 추천 | 비고 |
 |---|---|---|---|---|---|---|---|---|
 | 스킬 | `ultrawork` | `senpi-skills/ultrawork/` | 완료 | #11 | `skills/ultrawork/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: senpi처럼 스킬 본문이 지시문이고 키워드 훅도 같은 본문을 넣음 | 스킬을 불러온 기록에는 키워드 훅이 다시 넣지 않음. senpi-parity 참고 |
-| 스킬 | `ulw-plan` | `senpi-skills/ulw-plan/` | 미정 | — | — | 없음 | 이식: plan-consultant·plan-reviewer(예정)와 한 묶음임 | |
+| 스킬 | `ulw-plan` | `senpi-skills/ulw-plan/` | 미정 | — | — | 없음 | 이식: plan-consultant·plan-reviewer(#32)와 한 묶음임 | |
 | 스킬 | `ulw-execute` | `shared-skills/ulw-execute/` | 진행 중 | #11 | `skills/ulw-execute/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: ulw-plan 계획을 실행하는 짝임 | 이식 중이어서 #11은 초안을 실음. frontmatter는 원문 그대로. **원문 복원 또는 구현 필요** |
 | 스킬 | `ulw-loop` | `senpi-skills/ulw-loop/` | 진행 중 | #11 | `skills/ulw-loop/SKILL.md`, `src/skills/register.ts` | 일부만: `opencode:packages/core/src/plugin/goal.ts`(내장 `/goal`) | 이식: gate-reviewer(#11)와 한 묶음임 | 이식 중이어서 #11은 초안을 실음. frontmatter는 원문 그대로. **원문 복원 또는 구현 필요** |
 | 스킬 | `review-work` | `shared-skills/review-work/` | 미정 | — | — | 없음 | 이식: gate-reviewer(예정)를 쓰는 검토 절차임 | |

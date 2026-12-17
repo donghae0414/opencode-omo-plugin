@@ -163,12 +163,12 @@ describe("remote_research broker execution", () => {
     ])
   })
 
-  test("refuses every agent but explore and the librarian and a rejected request, without running anything", async () => {
+  test("refuses every agent but the read-only curated agents and a rejected request, without running anything", async () => {
     // given
     const { run, calls } = await broker()
 
     // then
-    await expect(run({ program: "gh", args: ["repo", "view", "a/b"] }, "build")).rejects.toThrow("explore and librarian agents only")
+    await expect(run({ program: "gh", args: ["repo", "view", "a/b"] }, "build")).rejects.toThrow("explore, librarian, plan-consultant, plan-reviewer agents only")
     await expect(run({ program: "gh", args: ["repo", "clone", "a/b"] })).rejects.toThrow("read-only")
     expect(calls).toEqual([])
   })

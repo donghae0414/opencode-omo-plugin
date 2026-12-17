@@ -2,8 +2,8 @@ import { execFile } from "node:child_process"
 import type { Plugin } from "@opencode/plugin"
 
 export const REMOTE_RESEARCH = "remote_research"
-// senpi는 큐레이션된 읽기 전용 에이전트에게 셸 대신 이 브로커를 준다. 이 플러그인의 큐레이션 에이전트는 이 두 개이다.
-export const REMOTE_RESEARCH_AGENTS: ReadonlySet<string> = new Set(["explore", "librarian"])
+// senpi는 큐레이션된 읽기 전용 에이전트에게 셸 대신 이 브로커를 준다. 이 플러그인의 읽기 전용 큐레이션 에이전트는 이 네 개이다.
+export const REMOTE_RESEARCH_AGENTS: ReadonlySet<string> = new Set(["explore", "librarian", "plan-consultant", "plan-reviewer"])
 
 export type ReadonlyCommand = { readonly program: "curl" | "gh"; readonly args: readonly string[] }
 export type Executor = (command: ReadonlyCommand, cwd: string, timeoutSeconds: number, signal: AbortSignal) => Promise<string>
@@ -184,7 +184,7 @@ export async function registerRemoteResearchTool(
       async execute(input, context) {
         // 다른 에이전트에는 이 도구를 거부한다. 사용자 규칙이 다시 허용할 수 있다. 그래서 브로커도 큐레이션 에이전트의 호출만 받는다.
         if (!REMOTE_RESEARCH_AGENTS.has(context.agent))
-          throw new ReadonlyCommandError(`The ${REMOTE_RESEARCH} tool is available to the explore and librarian agents only.`)
+          throw new ReadonlyCommandError(`The ${REMOTE_RESEARCH} tool is available to the ${[...REMOTE_RESEARCH_AGENTS].join(", ")} agents only.`)
         // OpenCode는 execute 전에 JSON Schema를 검사한다. Promise 바인딩은 디코딩한 입력의 타입을 unknown으로 둔다.
         const request = input as { readonly program: unknown; readonly args: unknown; readonly timeout_seconds?: number }
         const command = planReadonlyCommand(request)
