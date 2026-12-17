@@ -30,6 +30,13 @@ const READ_ONLY_RULES: readonly Rule[] = [
 
 const allow = (action: string): Rule => ({ action, resource: "*", effect: "allow" })
 
+/**
+ * senpi의 읽기 전용 도구 목록(`read`, `find`, `grep`, `ls`, `bash`, `lsp_*`)에 대응하는 opencode 도구이다. librarian, plan-consultant,
+ * plan-reviewer가 쓴다. `find`는 `glob`이다. opencode `read`가 디렉터리도 나열하므로 `ls`는 뺀다. `bash` 브로커는 `remote_research`이다.
+ */
+export const curatedReadTools = (lspTools: readonly string[], research: string | undefined) =>
+  ["grep", "glob", "read", ...lspTools, ...(research ? [research] : [])]
+
 // opencode 규칙은 마지막으로 일치한 규칙이 이긴다. 그래서 전체 거부를 먼저 두고, 그 뒤에 허용과 읽기 규칙을 둔다.
 // opencode는 전부 거부된 도구를 직접 도구 목록과 Code Mode에서 모두 뺀다. 그래서 목록 밖의 도구는 이 에이전트에 보이지 않는다.
 export function curatedPermissions(tools: readonly string[], readOnly = true): Rule[] {

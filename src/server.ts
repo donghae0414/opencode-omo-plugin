@@ -22,6 +22,7 @@ import { registerMemory } from "./memory/register.ts"
 import { isMemoryReflectionChild, reflectionPersonaPath, registerReflectionChild } from "./memory/reflection-child.ts"
 import { enabledLspTools, postEditDiagnosticsEnabled, registerLspTools, removeDisabledTools } from "./lsp/register.ts"
 import { readSettings } from "./options.ts"
+import { registerPlanAgents } from "./plan-agents/register.ts"
 import { registerPlanGate } from "./plan-gate/register.ts"
 import { todoRpc } from "./rpc.ts"
 import type { TodoSnapshot } from "./rpc.ts"
@@ -145,6 +146,7 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
   ])
   await registerLibrarianAgent(ctx, lspNames, research)
   await registerGateReviewerAgent(ctx, lspNames, settings.categories)
+  await registerPlanAgents(ctx, lspNames, research, options.warn)
   await registerCategoryAgents(ctx, settings.categories, options.warn)
   await registerBundledSkills(ctx.skill)
   if (settings.ultrawork) {
