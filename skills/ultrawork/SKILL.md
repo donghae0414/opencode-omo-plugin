@@ -417,8 +417,8 @@ a midpoint decision, never to wait.
 Delegate through the `subagent` tool: `agent`, `description`, and
 `prompt`, where `agent` names exactly ONE of a `category` (a category
 agent in the subagent list, routed to the model configured for that
-category) or a direct agent (the curated read-only agents `explore` and
-`librarian` work with zero configuration); `description` tracks it. A
+category) or a direct agent (the curated read-only agents `explore`, `librarian`,
+`plan-consultant`, `plan-reviewer` work with zero configuration); `description` tracks it. A
 subagent always
 runs in the background, and the result arrives automatically as a
 `<background-result kind="subagent">` message. To arm a child with a
