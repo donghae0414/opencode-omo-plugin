@@ -238,7 +238,7 @@ omo 원본 `26b30fd7af`의 workflow 도구이다. 이 표의 `omoa:`는 그 커�
 
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
-| 도구 | `workflow` | `omoa:packages/senpi-task/src/dag/`, `omoa:packages/omo-senpi/src/components/task/dag-*.ts` | 진행 중 | 작업 중 | `src/workflow/engine/` | 엔진(그래프, 저널, 저장소, 매니저, 스케줄러, 복구)을 바꾸지 않고 복사함. 모델에 보이는 도구와 opencode 세션 어댑터는 다음 PR |
+| 도구 | `workflow` | `omoa:packages/senpi-task/src/dag/`, `omoa:packages/omo-senpi/src/components/task/dag-*.ts` | 진행 중 | #35 | `src/workflow/engine/` | 엔진(그래프, 저널, 저장소, 매니저, 스케줄러, 복구)을 바꾸지 않고 복사함. 모델에 보이는 도구와 opencode 세션 어댑터는 다음 PR |
 
 ## 미정
 
