@@ -21,7 +21,7 @@
 | 상태 | 개수 |
 |---|---|
 | 완료 | 142 |
-| 진행 중 | 2 |
+| 진행 중 | 3 |
 | 예정 | 0 |
 | 미정 | 45 |
 | 제외 | 22 |
@@ -231,6 +231,14 @@ omo 원본(senpi `c9c559e711`의 `builtin/compaction/`와 `packages/coding-agent
 | 서브에이전트 | `plan-reviewer` | `omoa:packages/senpi-task/src/agents/builtin/plan-reviewer.ts` | 완료 | #32 | `src/plan-agents/plan-reviewer.ts`, `src/plan-agents/register.ts` | omo 프롬프트와 설명 원문 그대로. 도구, 모델, 숨김, 목록 줄은 plan-consultant와 같음. plan-reviewer가 목록에서 빠지면 one-shot 줄도 뺀다. 프롬프트 계약과 one-shot 강제는 아래 두 행. E2E E83, E84 |
 | 훅 | plan-reviewer 프롬프트 계약 | `omoa:packages/senpi-task/src/tools/task/plan-review-contract.ts`, `omoa:packages/senpi-task/src/tools/task/spawn-policy.ts` | 완료 | #33 | `src/plan-gate/review-contract.ts`, `src/plan-gate/register.ts` | `subagent`의 `execute.before`에서 게이트를 먼저 판정하고 다음에 계약을 본다. 호출자 프롬프트를 `Review the work plan at <path> for contradictions and blocking issues.` 하나로 바꾸고, 경로 둘 이상과 프로젝트 `.omo/plans` 밖의 경로는 거부하고, 경로가 없으면 세션에서 가장 많이 건드린 계획을 쓴다. 자식의 첫 프롬프트는 opencode의 첫 줄을 빼고 표준 문장만 남긴다. Code Mode 자식의 frame 프롬프트(첫 프롬프트, 재시도, frame으로 오는 `ask()`)는 모델 요청에서 frame 줄을 두고 `Task:` 뒤 본문만 같은 계약으로 바꾼다. 계약은 첫 frame에서 한 번 정해 `ctx.storage`의 `plan-review:<sessionID>`에 두고(삭제 이벤트와 시작할 때의 정리에서 지움), 부모가 나중에 다른 계획을 건드려도 바꾸지 않는다. 저장 기록은 두어서 opencode의 시도 횟수(`retries + 1`)가 그대로이다. E2E E85, E86, E87, E88 |
 | 훅 | plan-reviewer one-shot | `omoa:packages/senpi-task/src/agents/interaction-policy.ts`, `omoa:packages/senpi-task/src/steering/engine-policy.ts` | 완료 | #33 | `src/plan-gate/review-contract.ts`, `src/plan-gate/register.ts` | `execute.before`에서 `sessionID`를 준 `subagent` 호출의 자식이 plan-reviewer이면(또는 자식을 plan-reviewer로 바꾸면) omo 리마인더로 거부한다. 호출자의 자식이 아닌 세션은 넘겨서 opencode가 `is not a child`로 거부한다. 다른 자식의 후속 호출은 그대로 된다. Code Mode `agent.start()` + `ask()`는 막지 않는다. E2E E85, E86 |
+
+## workflow
+
+omo 원본 `26b30fd7af`의 workflow 도구이다. 이 표의 `omoa:`는 그 커밋이다. 엔진과 바꾼 내용은 [senpi-parity.md](senpi-parity.md#workflow-엔진)에 있다.
+
+| 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
+|---|---|---|---|---|---|---|
+| 도구 | `workflow` | `omoa:packages/senpi-task/src/dag/`, `omoa:packages/omo-senpi/src/components/task/dag-*.ts` | 진행 중 | #35 | `src/workflow/engine/` | 엔진(그래프, 저널, 저장소, 매니저, 스케줄러, 복구)을 바꾸지 않고 복사함. 모델에 보이는 도구와 opencode 세션 어댑터는 다음 PR |
 
 ## 미정
 
