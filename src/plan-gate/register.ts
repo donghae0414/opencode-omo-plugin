@@ -202,6 +202,22 @@ export async function registerPlanGate(ctx: Context, warn: Warn) {
   })
   void safeHook(warn, async () => { for await (const event of events) await forget(event.data.sessionID) })()
   // 서버가 꺼져 있을 때 지운 세션의 키는 시작할 때 지운다. 플러그인 설정을 기다리게 하지 않는다.
-  const swept = safeHook(warn, () => tracker.sweep((sessionID) => isSessionGone(ctx.session, sessionID, warn)))()
+  // `plan-review:` 키도 같은 판정으로 지운다. 그래서 삭제 이벤트에서 지우지 못한 키도 다음 시작에서 지운다.
+  // 두 정리는 따로 오류를 받는다. 그래서 하나가 실패해도 다른 하나는 실행한다.
+  const isGone = (sessionID: string) => isSessionGone(ctx.session, sessionID, warn)
+  const sweepReviewKeys = async () => {
+    for (let after: string | undefined;;) {
+      const page = await ctx.storage.scan({ prefix: REVIEW_KEY_PREFIX, after })
+      for (const entry of page.entries) {
+        if (await isGone(entry.key.slice(REVIEW_KEY_PREFIX.length))) await ctx.storage.remove(entry.key)
+      }
+      if (page.next === undefined) break
+      after = page.next
+    }
+  }
+  const swept = (async () => {
+    await safeHook(warn, () => tracker.sweep(isGone))()
+    await safeHook(warn, sweepReviewKeys)()
+  })()
   return { stateFor: tracker.stateFor, swept }
 }

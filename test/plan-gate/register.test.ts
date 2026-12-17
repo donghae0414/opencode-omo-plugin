@@ -120,12 +120,13 @@ describe("plan gate key cleanup", () => {
     host.setSession("live", { id: "live" } as SessionInfo)
     for (const id of ["flaky", "gone", "live"]) host.store.set(`plan-gate:${id}`, { requested: ["ulw-plan"] })
     host.store.set("goal:gone", {})
+    for (const id of ["gone", "live"]) host.store.set(`plan-review:${id}`, "Review the work plan at /repo/.omo/plans/a.md for contradictions and blocking issues.")
     // 키는 이름 순서로 본다. 그래서 첫 `session.get`은 flaky의 것이다.
     host.failNext("session.get", new Error("database busy"))
     const warnings: unknown[] = []
     const planGate = await registerPlanGate(host.context, (error) => void warnings.push(error))
     await planGate.swept
-    expect([...host.store.keys()].sort()).toEqual(["goal:gone", "plan-gate:flaky", "plan-gate:live"])
+    expect([...host.store.keys()].sort()).toEqual(["goal:gone", "plan-gate:flaky", "plan-gate:live", "plan-review:live"])
     expect(warnings).toEqual([new Error("database busy")])
   })
 })
