@@ -87,6 +87,7 @@ import { E86_CONFIG, e86 } from "./scenarios/e86.ts"
 import { E87_CONFIG, e87 } from "./scenarios/e87.ts"
 import { e88 } from "./scenarios/e88.ts"
 import { E89_CONFIG, e89, e90 } from "./scenarios/e89.ts"
+import { e91 } from "./scenarios/e91.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
@@ -95,7 +96,7 @@ const scenarios = {
   E40: e40, E41: e41, E42: e42, E43: e43, E44: e44, E45: e45, E46: e46, E47: e47, E48: e48, E49: e49, E50: e50, E51: e51, E52: e52, E53: e53, E54: e54,
   E55: e55, E56: e56, E57: e57, E58: e58, E59: e59,
   E60: e60, E61: e61, E62: e62, E63: e63, E64: e64, E65: e65, E66: e66, E67: e67, E68: e68, E69: e69, E70: e70, E71: e71, E72: e72, E73: e73, E74: e74, E75: e75, E76: e76, E77: e77, E78: e78,
-  E79: e79, E80: e80, E81: e81, E82: e82, E83: e83, E84: e84, E85: e85, E86: e86, E87: e87, E88: e88, E89: e89, E90: e90,
+  E79: e79, E80: e80, E81: e81, E82: e82, E83: e83, E84: e84, E85: e85, E86: e86, E87: e87, E88: e88, E89: e89, E90: e90, E91: e91,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12는 일부 시나리오만 실행한다. 기본값은 opt-in 시나리오를 뺀 모든 시나리오이다.
