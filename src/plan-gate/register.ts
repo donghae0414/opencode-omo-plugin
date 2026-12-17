@@ -21,7 +21,7 @@ import { isUserTopLevelSession } from "../internal-session.ts"
 import { PLAN_GATED_AGENT_NAMES, evaluateInvocationGuard } from "./guard.ts"
 import type { SkillInvocationState } from "./guard.ts"
 import { PLAN_REVIEWER, PLAN_REVIEWER_SEND_DENIAL, buildPlanReviewPrompt, resolvePlanReviewTarget } from "./review-contract.ts"
-import { createPlanGateTracker } from "./tracker.ts"
+import { createPlanGateTracker, sweepKeys } from "./tracker.ts"
 
 type Context = Pick<Plugin.Context, "tool" | "event" | "storage"> & {
   readonly session: Pick<Plugin.Context["session"], "hook" | "get" | "context">
@@ -205,16 +205,8 @@ export async function registerPlanGate(ctx: Context, warn: Warn) {
   // `plan-review:` 키도 같은 판정으로 지운다. 그래서 삭제 이벤트에서 지우지 못한 키도 다음 시작에서 지운다.
   // 두 정리는 따로 오류를 받는다. 그래서 하나가 실패해도 다른 하나는 실행한다.
   const isGone = (sessionID: string) => isSessionGone(ctx.session, sessionID, warn)
-  const sweepReviewKeys = async () => {
-    for (let after: string | undefined;;) {
-      const page = await ctx.storage.scan({ prefix: REVIEW_KEY_PREFIX, after })
-      for (const entry of page.entries) {
-        if (await isGone(entry.key.slice(REVIEW_KEY_PREFIX.length))) await ctx.storage.remove(entry.key)
-      }
-      if (page.next === undefined) break
-      after = page.next
-    }
-  }
+  const sweepReviewKeys = () =>
+    sweepKeys(ctx.storage, REVIEW_KEY_PREFIX, isGone, (sessionID) => ctx.storage.remove(REVIEW_KEY_PREFIX + sessionID))
   const swept = (async () => {
     await safeHook(warn, () => tracker.sweep(isGone))()
     await safeHook(warn, sweepReviewKeys)()

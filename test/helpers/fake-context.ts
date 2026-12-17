@@ -475,7 +475,9 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
           const keys = [...store.keys()]
             .filter((key) => key.startsWith(scanOptions.prefix) && (!scanOptions.after || key > scanOptions.after))
             .sort()
-          const page = scanOptions.limit === undefined ? keys : keys.slice(0, scanOptions.limit)
+          // opencode core `kv.ts`의 `KV.scan`처럼 `limit`이 없으면 100개, 많아도 1000개씩 준다.
+          const limit = Number.isNaN(scanOptions.limit) ? 100 : Math.min(Math.max(Math.floor(scanOptions.limit ?? 100), 1), 1000)
+          const page = keys.slice(0, limit)
           const next = page.length < keys.length ? page[page.length - 1] : undefined
           return { entries: page.map((key) => ({ key, value: store.get(key) as StorageValue })), next }
         }),

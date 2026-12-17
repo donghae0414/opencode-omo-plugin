@@ -24,8 +24,10 @@ function keysOf(host: QaHost, prefix: string) {
 export async function e88(host: QaHost) {
   // given: 남는 세션 하나와 서버가 켜져 있을 때 지운 세션 하나
   await host.plugin()
-  const live = await host.createSession()
+  // opencode 세션 ID는 늦게 만든 것일수록 작다(core `session/search-index.ts`). gone을 먼저 만들면 각 접두사에서 gone 키가 마지막이다.
+  // 정리는 키 순서로 보므로, gone 키가 없어졌으면 정리가 그 접두사의 live 키도 이미 판정했다. 그래서 아래 대기가 타이밍에 기대지 않는다.
   const gone = await host.createSession()
+  const live = await host.createSession()
   await host.client.session.remove({ sessionID: gone.sessionID }, host.options)
 
   // when: 서버를 끈 동안 두 세션의 plan 게이트 키를 넣고 서버를 다시 시작한다
