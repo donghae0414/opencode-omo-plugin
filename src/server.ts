@@ -186,7 +186,7 @@ export default Plugin.define({
   },
 })
 
-/** `setupPlugin`이 켬 기능 위에 workflow를 켠다. workflow를 켜지 못하면 켬 기능(LSP, memory 등)을 끄고 오류를 다시 던진다. */
+/** `setupPlugin`이 켠 기능 위에 workflow를 켠다. workflow를 켜지 못하면 켠 기능(LSP, memory 등)을 끄고 오류를 다시 던진다. */
 export async function startWorkflow(stop: () => Promise<void>, register: () => Promise<() => Promise<void>>) {
   let stopWorkflow: () => Promise<void>
   try {

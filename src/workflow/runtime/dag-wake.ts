@@ -15,7 +15,7 @@ type WakeHost = {
 }
 
 // 깨우기는 부모가 run 끝을 아는 유일한 길이다(결정 Q3). omo는 coordinator 버퍼가 주입을 잃지 않는다.
-// 그래서 전송이 성공한 뒤에만 사건을 보낸 것으로 적는다. 실패하면 한 번 다시 보내고, 그래도 실패하면 같은 사건이 다시 오면 보낸다.
+// 그래서 전송이 성공한 뒤에만 사건을 보낸 것으로 적는다. 실패하면 한 번 다시 보낸다. 그래도 실패한 사건은 같은 프로세스에서는 다시 오지 않고(runtime의 deliveredSeq), 재시작 뒤 durable 사건을 다시 읽을 때 보낸다.
 const SEND_ATTEMPTS = 2
 
 export function createDagWake(host: WakeHost) {

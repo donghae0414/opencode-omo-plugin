@@ -53,7 +53,7 @@ export function createWorkflowSessionPort(ctx: Context, warn: Warn): WorkflowSes
             if (signal.aborted) return
             await warn(error)
           }
-          // 사건 없이 끝난 스트림은 잠깐 기다린 뒤 다시 연다. 바로 끝나는 스트림을 쪽으로 돌지 않는다.
+          // 사건 없이 끝난 스트림은 잠깐 기다린 뒤 다시 연다. 바로 끝나는 스트림으로 쉬지 않고 돌지 않는다.
           if (!delivered) await new Promise<void>((resolve) => {
             const timer = setTimeout(resolve, RESUBSCRIBE_DELAY_MS)
             signal.addEventListener("abort", () => { clearTimeout(timer); resolve() }, { once: true })
