@@ -18,11 +18,15 @@ export class Executions {
   readonly port: WorkflowSessionPort
   readonly stopping = new Set<string>()
   readonly starting = new Map<string, Promise<string | undefined>>()
+  /** 사용자 Stop 동안 첫 프롬프트를 미룬 노드이다. 모델 슬롯은 그대로 갖고, run의 Resume이 다시 시작한다(`run-pause.ts`). */
+  readonly held = new Set<string>()
+  readonly #admissionHeld: (record: TaskRecord) => boolean
 
   constructor(deps: OpencodeTaskManagerDeps) {
     this.records = new TaskRecords(deps)
     this.port = deps.sessions
     this.slots = new ModelSlots(deps.defaultConcurrency)
+    this.#admissionHeld = (record) => deps.barrier.state(record.root_session_id).kind !== "open"
   }
 
   release(id: string) {
@@ -48,7 +52,8 @@ export class Executions {
   }
 
   async fold(record: TaskRecord, info?: WorkflowSessionInfo) {
-    if (this.stopping.has(record.task_id)) return
+    // 멈춘 노드는 세션 결과로 끝나지 않는다: 사용자 Stop이 끊은 실행의 `interrupted`는 멈춤의 일부이다. 취소는 `finish`로 끝낸다.
+    if (this.stopping.has(record.task_id) || this.records.get(record.task_id)?.status === "paused") return
     if (!info) {
       this.finish(record, { status: "lost", error_message: "Node session no longer exists" })
       this.records.forget(record.task_id)
@@ -98,6 +103,11 @@ export class Executions {
         metadata: { ...internalSessionMetadata("workflow"), runId: owner.runId, nodeId: owner.nodeId, taskId: id },
       })).id
       if (this.records.disposed.signal.aborted || this.stopping.has(id)) return
+      if (this.#admissionHeld(record)) {
+        this.records.store.mutate(id, (task) => task.status !== "pending" ? task : { ...task, child_session_id: sessionID })
+        this.held.add(id)
+        return
+      }
       const at = this.records.timestamp()
       const started = this.records.store.mutate(id, (task) => task.status !== "pending" ? task : {
         ...task, child_session_id: sessionID, updated_at: at, started_at: at, status: "running",

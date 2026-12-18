@@ -1,5 +1,6 @@
 // omo packages/omo-senpi/src/components/task/dag-retention-sweep.test.ts (oh-my-openagent 26b30fd7af)에서 옮겼다.
 import { fakeTaskManager } from "./dag-runtime-recovery.test-support"
+import { runtimePause } from "./run-pause.test-support"
 import { afterEach, describe, expect, test } from "bun:test"
 import * as fs from "node:fs"
 import { tmpdir } from "node:os"
@@ -72,10 +73,12 @@ function seedRun(
 }
 
 function buildRuntime(cwd: string, retentionSweep?: DagRetentionSweepOptions) {
+  const taskManager = fakeTaskManager()
   return createDagRuntime({
     projectDir: cwd,
     settings: {},
-    taskManager: fakeTaskManager(),
+    taskManager,
+    ...runtimePause(cwd, taskManager),
     logger: silentLogger(),
     ...(retentionSweep === undefined ? {} : { retentionSweep }),
   })

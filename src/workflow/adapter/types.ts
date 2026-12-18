@@ -9,6 +9,9 @@ import type { Warn } from "../../hooks"
 import type { TaskManager } from "../engine/manager/manager-contract"
 import type { ManagerStartSpec, PlanResolutionError } from "../engine/manager/types"
 import type { OwnerResumeFence } from "../engine/manager/owner-resume"
+import type { AdmissionBarrier } from "../engine/pause/admission-barrier"
+import type { SessionHolds } from "../runtime/session-holds"
+import type { NodeRunPause } from "./run-pause"
 
 export type WorkflowSessionOutcome = "succeeded" | "failed" | "interrupted"
 
@@ -21,6 +24,7 @@ export type WorkflowSessionInfo = {
 
 export type WorkflowSessionEvent =
   | { readonly type: "session.execution.started"; readonly sessionID: string }
+  | { readonly type: "session.step.started"; readonly sessionID: string }
   | { readonly type: "session.execution.succeeded"; readonly sessionID: string }
   | { readonly type: "session.execution.failed"; readonly sessionID: string }
   | { readonly type: "session.execution.interrupted"; readonly sessionID: string }
@@ -37,6 +41,8 @@ export interface WorkflowSessionPort {
   prompt(input: { readonly sessionID: string; readonly text: string; readonly delivery?: "steer" | "queue" }): Promise<void>
   /** 실행 중인 실행을 멈추었으면 true이다. */
   interrupt(sessionID: string): Promise<boolean>
+  /** 이 세션의 다음 `interrupted` 사건이 플러그인이 보낸 interrupt의 것이면 true이다. 한 번 물으면 잊는다. */
+  ownInterrupt(sessionID: string): boolean
   wait(sessionID: string): Promise<void>
   /** 지운 세션이면 undefined이다. */
   get(sessionID: string): Promise<WorkflowSessionInfo | undefined>
@@ -60,11 +66,15 @@ export type OpencodeTaskManagerDeps = {
   readonly defaultConcurrency: number
   /** 사건 처리에서 실패한 것을 보고한다. 처리는 멈추지 않는다. */
   readonly warn: Warn
+  /** 사용자 Stop이 연 동안 노드 시작을 막는 부모 세션별 admission barrier이다. run-pause와 같은 것을 쓴다. */
+  readonly barrier: AdmissionBarrier
+  /** 노드 세션의 hold 기록이다(`session-holds.ts`). */
+  readonly holds: SessionHolds
   readonly hostPid?: number
   readonly now?: () => number
 }
 
-export type OpencodeTaskManager = TaskManager & {
+export type OpencodeTaskManager = TaskManager & NodeRunPause & {
   registerOwnerResumeFence(fence: OwnerResumeFence): () => void
   /** 서버가 다시 시작한 뒤 이 프로세스가 끊긴 노드 세션을 다시 프롬프트한다(결정 Q6). */
   recoverDropped(): Promise<void>

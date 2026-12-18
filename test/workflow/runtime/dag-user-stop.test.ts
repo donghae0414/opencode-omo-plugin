@@ -1,0 +1,211 @@
+// omo packages/omo-senpi/src/components/task/dag-stop-integrated.test.ts (oh-my-openagent 26b30fd7af)의 "design 18"을
+// opencode 어댑터, run-pause, 사용자 Stop 배선(`user-stop.ts`)에 맞췄다. omo는 senpi `session_hold_changed`로 Stop을 주고,
+// 이 시험은 opencode 사건(`session.execution.interrupted`, reason `user`)과 `prompt` 훅으로 준다.
+// 노드 세션은 실제 opencode serve에서 본 동작을 따르는 ControlledRunner이다(qa/workflow-observe.ts, qa/workflow-stop-observe.ts).
+import { afterEach, expect, test } from "bun:test"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import type { ServerEvent } from "../../helpers/fake-context.ts"
+import { RESUME_NODE_PROMPT } from "../../../src/workflow/adapter/run-pause"
+import { WORKFLOW_PROMPT_METADATA } from "../../../src/workflow/adapter/opencode-sessions"
+import { createOpencodeTaskManager } from "../../../src/workflow/adapter/task-manager"
+import type { DagRunId, DagRunRecordV1 } from "../../../src/workflow/engine/dag/index"
+import { AdmissionBarrier } from "../../../src/workflow/engine/pause/admission-barrier"
+import { createDagRuntime } from "../../../src/workflow/runtime/dag-runtime"
+import { createDagWake } from "../../../src/workflow/runtime/dag-wake"
+import { createEngineRunPause } from "../../../src/workflow/runtime/engine-run-pause"
+import { SessionHolds, type SessionHoldChange } from "../../../src/workflow/runtime/session-holds"
+import { wireUserStop } from "../../../src/workflow/runtime/user-stop"
+import { createFakeServerContext } from "../../helpers/fake-context"
+import { completed, ControlledRunner } from "../engine/dag/__fixtures__/controlled-runner"
+import { within } from "./dag-runtime-recovery.test-support"
+
+const PARENT = "parent-1"
+/** 다른 location의 세션이다. 그 location의 플러그인 인스턴스가 다룬다. */
+const OTHER = "other-location"
+const cleanup: (() => void | Promise<void>)[] = []
+afterEach(async () => {
+  for (const close of cleanup.splice(0)) await close()
+})
+
+const interrupted = (sessionID: string) =>
+  ({ type: "session.execution.interrupted", data: { sessionID, reason: "user" } }) as unknown as ServerEvent
+const prompt = (sessionID: string, metadata?: Record<string, unknown>) =>
+  ({ sessionID, messageID: "msg_user", prompt: { text: "continue please" }, delivery: "steer", metadata }) as never
+
+/** 한 서버 프로세스의 workflow이다. 같은 `host`(저장소)와 상태 디렉터리로 다시 열면 재시작이다. */
+async function open(host: ReturnType<typeof createFakeServerContext>, stateDir: string, runner: ControlledRunner) {
+  let changed = (_id: string, _change: SessionHoldChange): Promise<void> => Promise.resolve()
+  const handled: { readonly change: SessionHoldChange["change"]; readonly done: Promise<void> }[] = []
+  const holds = new SessionHolds(host.context.storage, (id, change) => {
+    handled.push({ change: change.change, done: changed(id, change) })
+  }, (error) => { throw error })
+  await holds.load()
+  const barrier = new AdmissionBarrier()
+  const wakes: { readonly text: string; readonly resume: boolean }[] = []
+  const wake = createDagWake({
+    modelFor: async () => undefined,
+    send: async (message) => { wakes.push({ text: message.text, resume: message.resume }) },
+    warn: (error) => { throw error },
+    held: (sessionID, runId) => holds.isHeld(sessionID) || holds.holdsWake(sessionID, { kind: "dag", id: runId }),
+  })
+  const taskManager = createOpencodeTaskManager({
+    stateDir, sessions: runner, defaultConcurrency: 4, barrier, holds, warn: (error) => { throw error },
+    route: async (spec) => ({ agent: "test", prompt: "do " + spec.prompt }),
+  })
+  const runPause = createEngineRunPause({
+    stateDir, barrier, manager: taskManager,
+    holds: { getPauseState: (id) => holds.getPauseState(id), fenceRun: (id, ref) => holds.fence(id, ref) },
+  })
+  changed = (id, change) => runPause.bridgeFor(id).changed(id, change)
+  const runtime = createDagRuntime({
+    projectDir: stateDir, settings: { state_dir: stateDir }, taskManager, runPause, barrier, holds,
+    wake: wake.onRunEvent, logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+  })
+  await taskManager.recoverDropped()
+  await runtime.recover()
+  const stop = await wireUserStop(host.context, { stateDir, holds, runPause, sessions: runner, warn: (error) => { throw error } })
+  const close = async () => {
+    stop()
+    await wake.drain()
+    await holds.settled()
+    runtime.dispose()
+    taskManager.dispose()
+  }
+  // Stop과 Resume은 hold 변경 처리기에서 기다리지 않고 시작한다. 시험은 그 처리기가 시작한 처리를 기다린다.
+  const settled = (kind: SessionHoldChange["change"]) => {
+    const entry = handled.findLast((item) => item.change === kind)
+    if (entry === undefined) throw new Error(`no ${kind} change was handled`)
+    return entry.done
+  }
+  const settledPause = () => settled("paused")
+  const settledResume = () => settled("resumed")
+  return { holds, runPause, runtime, taskManager, wakes, wake, close, settledPause, settledResume }
+}
+
+function world() {
+  const host = createFakeServerContext()
+  host.setSession(PARENT, { id: PARENT, location: { directory: host.context.location.directory } } as never)
+  host.setSession(OTHER, { id: OTHER, location: { directory: "/elsewhere" } } as never)
+  const stateDir = mkdtempSync(join(tmpdir(), "workflow-user-stop-"))
+  cleanup.push(() => rmSync(stateDir, { recursive: true, force: true }))
+  return { host, stateDir }
+}
+
+async function stoppedOnB() {
+  const { host, stateDir } = world()
+  const runner = new ControlledRunner()
+  const w = await open(host, stateDir, runner)
+  cleanup.unshift(w.close)
+  const started = await w.runtime.manager.start({
+    parentSessionId: PARENT, rootSessionId: PARENT,
+    definition: { key: "stop-three-nodes", name: "stop three nodes", nodes: [
+      { id: "a", prompt: "a", category: "quick" },
+      { id: "b", prompt: "b", category: "quick", dependsOn: ["a"] },
+      { id: "c", prompt: "c", category: "quick", dependsOn: ["b"] },
+    ] },
+  })
+  const runId = started.snapshot.runId as DagRunId
+  await within(runner.whenStarted(1), "node a starts")
+  runner.settle("a", completed("a"))
+  await within(runner.whenStarted(2), "node b starts")
+  const read = () => w.runtime.manager.record(runId, PARENT) as DagRunRecordV1
+  const bTask = () => read().nodes.find((node) => node.id === "b")?.taskId ?? ""
+  return { host, stateDir, runner, w, runId, read, bTask }
+}
+
+test("#given A done, B running and C queued #when the user stops the parent #then A is kept, B's session is interrupted and held, C never starts and the parent is not woken into a turn", async () => {
+  const s = await stoppedOnB()
+  const wakesBefore = s.w.wakes.length
+
+  await s.host.deliver(interrupted(PARENT))
+  await within(s.w.settledPause(), "the Stop")
+
+  const record = s.read()
+  expect(record.status).toBe("paused")
+  expect(record.pause).toEqual({ reason: "user_stop", pauseSeq: 1 })
+  expect(record.nodes.find((node) => node.id === "a")).toMatchObject({ state: "completed", output: "output:a" })
+  expect(record.nodes.find((node) => node.id === "b")).toMatchObject({ state: "paused", taskId: s.bTask() })
+  expect(record.nodes.find((node) => node.id === "c")?.taskId).toBeUndefined()
+  expect(s.w.taskManager.get(s.bTask())).toMatchObject({ status: "paused", run_pause: { parent_session_id: PARENT, parent_pause_seq: 1 } })
+  expect(s.runner.child("b").stops.aborted).toBe(1)
+  expect(s.runner.startedSpecs).toHaveLength(2)
+  expect(s.w.runPause.registry.require(PARENT).phase).toBe("applied")
+  await s.w.wake.drain()
+  expect(s.w.wakes.slice(wakesBefore)).toEqual([{ text: expect.stringContaining("paused by your Stop"), resume: false }])
+
+  // 실측 E102: 멈춘 노드 세션도 실행을 시작할 수 있다. 어댑터는 그 실행을 다시 멈춘다.
+  const stopped = s.runner.child("b").nextStop()
+  await s.runner.selfResume("b")
+  await within(stopped, "the paused node's new execution is interrupted")
+  expect(s.runner.child("b").stops.aborted).toBe(2)
+  expect(s.w.taskManager.get(s.bTask())?.status).toBe("paused")
+})
+
+test("#given a user-stopped run #when the user sends the parent a message #then B continues in its own session and the run completes", async () => {
+  const s = await stoppedOnB()
+  await s.host.deliver(interrupted(PARENT))
+  await within(s.w.settledPause(), "the Stop")
+
+  await s.host.fire("prompt", prompt(PARENT))
+  await within(s.w.settledResume(), "the Resume")
+
+  expect(s.runner.child("b").prompts.at(-1)?.text).toBe(RESUME_NODE_PROMPT)
+  expect(s.w.taskManager.get(s.bTask())?.status).toBe("running")
+  expect(s.w.taskManager.get(s.bTask())?.run_pause).toBeUndefined()
+  expect(s.read().status).toBe("running")
+  expect(s.w.runPause.registry.require(PARENT).phase).toBe("resumed")
+  s.runner.settle("b", completed("b"))
+  await within(s.runner.whenStarted(3), "node c starts")
+  s.runner.settle("c", completed("c"))
+  const result = await within(s.w.runtime.wait(s.runId, PARENT), "the run")
+  expect(result.status).toBe("completed")
+  expect(s.runner.startedSpecs.map((spec) => spec.prompt)).toEqual(["do a", "do b", "do c"])
+})
+
+test("#given a running workflow #when the plugin interrupts a session itself, prompts a node, or another location's session is stopped #then neither counts as the user's Stop or Resume, nor does a Stop in another location", async () => {
+  const s = await stoppedOnB()
+  const own = new Set([PARENT])
+  s.runner.ownInterrupt = (sessionID) => own.delete(sessionID)
+
+  await s.host.deliver(interrupted(PARENT))
+  expect(s.w.holds.isHeld(PARENT)).toBe(false)
+  expect(s.read().status).toBe("running")
+  await s.host.deliver(interrupted(OTHER))
+  expect(s.w.holds.isHeld(OTHER)).toBe(false)
+
+  await s.host.deliver(interrupted(PARENT))
+  await within(s.w.settledPause(), "the Stop")
+  await s.host.fire("prompt", prompt(PARENT, { [WORKFLOW_PROMPT_METADATA]: true }))
+  expect(s.w.holds.isHeld(PARENT)).toBe(true)
+  expect(s.read().status).toBe("paused")
+})
+
+test("#given a user-stopped run #when the server restarts #then the Stop is restored, the run stays paused, and the user's next message resumes it", async () => {
+  const s = await stoppedOnB()
+  await s.host.deliver(interrupted(PARENT))
+  await within(s.w.settledPause(), "the Stop")
+  await s.w.runtime.pauseForShutdown()
+  await s.w.close()
+  cleanup.shift()
+  s.runner.restart()
+
+  const after = await open(s.host, s.stateDir, s.runner)
+  cleanup.unshift(after.close)
+  const read = () => after.runtime.manager.record(s.runId, PARENT) as DagRunRecordV1
+
+  expect(after.holds.isHeld(PARENT)).toBe(true)
+  // omo bridge는 저장된 Stop과 hold 기록 중 큰 순번으로 복원한다. run 울타리도 순번을 올리므로(senpi와 같음) 그 순번이다.
+  expect(read()).toMatchObject({ status: "paused", pause: { reason: "user_stop", pauseSeq: after.holds.getPauseState(PARENT).pauseSeq } })
+  expect(after.taskManager.get(s.bTask())?.status).toBe("paused")
+  expect(s.runner.child("b").prompts.at(-1)?.text).toBe("do b")
+
+  await s.host.fire("prompt", prompt(PARENT))
+  await within(after.settledResume(), "the Resume after restart")
+  expect(s.runner.child("b").prompts.at(-1)?.text).toBe(RESUME_NODE_PROMPT)
+  s.runner.settle("b", completed("b"))
+  await within(s.runner.whenStarted(3), "node c starts after restart")
+  s.runner.settle("c", completed("c"))
+  expect((await within(after.runtime.wait(s.runId, PARENT), "the run after restart")).status).toBe("completed")
+})

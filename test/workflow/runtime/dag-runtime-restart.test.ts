@@ -7,6 +7,7 @@ import { createDagFileStore } from "../../../src/workflow/engine/dag/store"
 import { createDagRuntime } from "../../../src/workflow/runtime/dag-runtime"
 import { completed, ControlledRunner } from "../engine/dag/__fixtures__/controlled-runner"
 import { within } from "./dag-runtime-recovery.test-support"
+import { pauseDeps, runtimePause } from "./run-pause.test-support"
 
 test("startup resumes a shutdown-paused DAG before plugin activation releases the dropped child's prompt", async () => {
   const projectDir = mkdtempSync(join(tmpdir(), "workflow-restart-"))
@@ -16,11 +17,12 @@ test("startup resumes a shutdown-paused DAG before plugin activation releases th
   const sessions = new ControlledRunner()
   const logger = { info: () => undefined, warn: () => undefined, error: () => undefined }
   const open = (hostPid: number) => {
+    const pause = pauseDeps()
     const taskManager = createOpencodeTaskManager({
-      stateDir, sessions, hostPid, defaultConcurrency: 1, warn(error) { throw error },
+      stateDir, sessions, hostPid, ...pause, defaultConcurrency: 1, warn(error) { throw error },
       route: async (spec) => ({ agent: "test", prompt: spec.prompt }),
     })
-    const runtime = createDagRuntime({ projectDir, settings, logger, taskManager })
+    const runtime = createDagRuntime({ projectDir, settings, logger, taskManager, ...runtimePause(stateDir, taskManager, pause) })
     return { taskManager, runtime }
   }
   const oldPid = 2_147_483_646

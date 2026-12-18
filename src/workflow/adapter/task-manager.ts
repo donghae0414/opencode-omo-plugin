@@ -5,6 +5,7 @@ import type { CancelOutcome, SendOutcome } from "../engine/steering"
 import { ownedStarter } from "./admission"
 import { Executions } from "./executions"
 import { recoverDropped } from "./recovery"
+import { createNodeRunPause } from "./run-pause"
 import type { OpencodeTaskManager, OpencodeTaskManagerDeps } from "./types"
 
 export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): OpencodeTaskManager {
@@ -27,8 +28,16 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
     if (id === undefined) return
     const task = get(id)
     if (!task || task.host_pid !== records.hostPid) return
+    // senpi의 자식은 부모 run의 hold(`inherited_hold`)가 있는 동안 턴을 시작하지 않는다. opencode 노드 세션은 멈춘 뒤에도 실행이나 step을
+    // 시작할 수 있다(실측 E102: 실행이 막 시작한 때의 interrupt는 실행을 멈추지 못했고 첫 step이 시작했다). 그래서 다시 interrupt한다.
+    if ((event.type === "session.execution.started" || event.type === "session.step.started") && task.status === "paused") {
+      void port.interrupt(sessionID).catch(deps.warn)
+      return
+    }
+    if (event.type === "session.step.started") return
     records.children.emit(id, event)
     if (event.type === "session.deleted") {
+      deps.holds.forget(sessionID)
       void runs.fold(task)
       return
     }
@@ -66,6 +75,7 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
   })
 
   const manager: OpencodeTaskManager = {
+    ...createNodeRunPause(runs, { holds: deps.holds, barrier: deps.barrier, interrupt }),
     startOwned: ownedStarter(deps, { store, slots, launch: runs.launch, findOwnedTasks, selfResumeStopPending }),
     findOwnedTask: (owner) => findOwnedTasks(owner).at(-1),
     findOwnedTasks, get, selfResumeStopPending,

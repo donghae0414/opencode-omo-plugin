@@ -12,6 +12,8 @@ type WakeHost = {
   readonly modelFor: (sessionID: string) => Promise<string | undefined>
   readonly send: (message: { readonly sessionID: string; readonly text: string; readonly runId: string; readonly seq: number; readonly resume: boolean }) => Promise<void>
   readonly warn: (error: unknown) => void | Promise<void>
+  /** 부모 세션에 사용자 Stop이 있거나 run에 울타리가 있으면 true이다. 그때 깨우기는 기록에만 남고 턴을 시작하지 않는다. */
+  readonly held: (sessionID: string, runId: string) => boolean
 }
 
 // 깨우기는 부모가 run 끝을 아는 유일한 길이다(결정 Q3). omo는 coordinator 버퍼가 주입을 잃지 않는다.
@@ -35,7 +37,7 @@ export function createDagWake(host: WakeHost) {
           return undefined
         })
         const message = { sessionID, text: wakeText(run.name, event, model), runId: run.runId, seq: event.seq,
-          resume: event.type !== "dag.run.paused" || event.reason !== "session_shutdown" }
+          resume: !host.held(sessionID, run.runId) && (event.type !== "dag.run.paused" || event.reason !== "session_shutdown") }
         for (let attempt = 1; ; attempt++) {
           try {
             await host.send(message)

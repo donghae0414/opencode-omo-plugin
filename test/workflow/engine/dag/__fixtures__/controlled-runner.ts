@@ -159,6 +159,7 @@ export class ControlledRunner implements WorkflowSessionPort {
 
   async selfResume(name: string) { this.child(name).begin() }
   onInterrupt?: (taskId: string) => Promise<void>
+  ownInterrupt: (sessionID: string) => boolean = () => false
   async interrupt(id: string) {
     const session = this.sessions.get(id)
     if (!session) return false

@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { createOpencodeTaskManager } from "../../../src/workflow/adapter/task-manager"
 import type { DagNodeId, DagRunId } from "../../../src/workflow/engine/dag/types"
 import { completed, ControlledRunner, failed } from "../engine/dag/__fixtures__/controlled-runner"
+import { pauseDeps } from "../runtime/run-pause.test-support"
 
 const cleanup: (() => void)[] = []
 afterEach(() => { for (const close of cleanup.splice(0)) close() })
@@ -15,7 +16,7 @@ function fixture(defaultConcurrency = 1) {
   const warnings: unknown[] = []
   function open() {
     const manager = createOpencodeTaskManager({
-      stateDir, sessions, defaultConcurrency, warn: (error) => void warnings.push(error),
+      stateDir, sessions, defaultConcurrency, warn: (error) => void warnings.push(error), ...pauseDeps(),
       route: async (spec) => ({
         agent: "test-agent", model: { providerID: "test", id: spec.model ?? "first" }, prompt: "do " + spec.prompt,
       }),

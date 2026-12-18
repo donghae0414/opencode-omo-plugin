@@ -10,6 +10,10 @@ import { resolveStateDir } from "./engine/store/state-dir"
 import { createFsSkillLoader } from "./engine/tools/task/skills"
 import { createDagRuntime } from "./runtime/dag-runtime"
 import { createDagWake, DAG_WAKE_MESSAGE_TYPE } from "./runtime/dag-wake"
+import { AdmissionBarrier } from "./engine/pause/admission-barrier"
+import { createEngineRunPause } from "./runtime/engine-run-pause"
+import { SessionHolds, type SessionHoldChange } from "./runtime/session-holds"
+import { wireUserStop } from "./runtime/user-stop"
 import { registerDagTool } from "./tool/register-workflow-tool"
 import { WORKFLOW_TOOL_NAME } from "./tool/dag-tool"
 
@@ -21,7 +25,12 @@ type Dependencies = {
 
 export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, deps: Dependencies) {
   const projectDir = ctx.location.directory
+  let holdChanged = (_sessionID: string, _change: SessionHoldChange): void => undefined
+  const holds = new SessionHolds(ctx.storage, (sessionID, change) => holdChanged(sessionID, change), deps.warn)
+  await holds.load()
   const wake = createDagWake({
+    // senpi는 사용자 Stop이 있거나 run에 울타리가 있는 동안 깨우기를 턴 없이 기록에만 둔다(`holdsSource`, `holdsWake`).
+    held: (sessionID, runId) => holds.isHeld(sessionID) || holds.holdsWake(sessionID, { kind: "dag", id: runId }),
     warn: deps.warn,
     modelFor: async (sessionID) => (await ctx.session.get({ sessionID })).model?.id,
     async send({ sessionID, text, runId, seq, resume }) {
@@ -41,19 +50,36 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
     const listed = await ctx.skill.list({ location: ctx.location })
     loadSkills = createFsSkillLoader({ catalog: [...listed.data, ...bundled] })
   }
+  const sessions = createWorkflowSessionPort(ctx, deps.warn)
+  const stateDir = resolveStateDir({ project_dir: projectDir, task: settings.task })
+  const barrier = new AdmissionBarrier()
   const taskManager = createOpencodeTaskManager({
-    sessions: createWorkflowSessionPort(ctx, deps.warn),
-    stateDir: resolveStateDir({ project_dir: projectDir, task: settings.task }),
+    sessions,
+    stateDir,
+    barrier,
+    holds,
     route: createWorkflowRoute(ctx, { categories: settings.categories, planStateFor: deps.planStateFor }),
     defaultConcurrency: settings.task.default_concurrency,
     warn: deps.warn,
   })
   const logMessage = (message: string, context?: Readonly<Record<string, unknown>>) =>
     context === undefined ? message : `${message} ${JSON.stringify(context)}`
+  const runPause = createEngineRunPause({
+    stateDir,
+    barrier,
+    manager: taskManager,
+    holds: { getPauseState: (sessionID) => holds.getPauseState(sessionID), fenceRun: (sessionID, runRef) => holds.fence(sessionID, runRef) },
+  })
+  holdChanged = (sessionID, change) => {
+    void runPause.bridgeFor(sessionID).changed(sessionID, change).catch(deps.warn)
+  }
   const runtime = createDagRuntime({
     projectDir,
     settings: settings.task,
     taskManager,
+    runPause,
+    barrier,
+    holds,
     loadSkills: (names, cwd) => loadSkills(names, cwd),
     wake: wake.onRunEvent,
     logger: {
@@ -62,21 +88,26 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
       error: (message, context) => { void deps.warn(new Error(logMessage(message, context))) },
     },
   })
+  let stopUserStop = (): void => undefined
   try {
     await safeHook(deps.warn, async () => {
       await taskManager.recoverDropped()
       await runtime.recover()
     })()
+    stopUserStop = await wireUserStop(ctx, { stateDir, holds, runPause, sessions, warn: deps.warn })
     if (!settings.disabledTools.has(WORKFLOW_TOOL_NAME)) await registerDagTool(ctx.tool, runtime, refreshSkills)
   } catch (error) {
+    stopUserStop()
     runtime.dispose()
     taskManager.dispose()
     throw error
   }
   return async () => {
     try {
+      stopUserStop()
       await runtime.pauseForShutdown()
       await wake.drain()
+      await holds.settled()
     } finally {
       runtime.dispose()
       taskManager.dispose()

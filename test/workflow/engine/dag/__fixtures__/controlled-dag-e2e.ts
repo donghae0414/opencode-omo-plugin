@@ -23,6 +23,7 @@ import type { createDagSkillMaterializer } from "../../../../../src/workflow/eng
 import { createDagRunReservations } from "../../../../../src/workflow/engine/dag/run-reservations"
 import { createDagFileStore, type DagFileStore } from "../../../../../src/workflow/engine/dag/store"
 import { noLiveHolder } from "./reattached-run"
+import { pauseDeps } from "../../../runtime/run-pause.test-support"
 import type { DagNodeId, DagRunEvent, DagRunId } from "../../../../../src/workflow/engine/dag/types"
 
 export { ControlledRunner, failed } from "./controlled-runner"
@@ -88,7 +89,7 @@ export function createE2eFixture(options: E2eFixtureOptions & { readonly project
   // opencode는 실패의 세부 종류를 주지 않는다. 이 시험은 스케줄러가 읽는 디스크 기록에 원본의 오류 종류를 넣는다.
   runner.onInfrastructureFailure = (id) => taskStore.mutate(id, (task) => ({ ...task, failure_kind: "child-unresponsive" }))
   const adapter = createOpencodeTaskManager({
-    sessions: runner, stateDir: taskStore.stateDir, defaultConcurrency: options.defaultConcurrency ?? 16,
+    sessions: runner, stateDir: taskStore.stateDir, defaultConcurrency: options.defaultConcurrency ?? 16, ...pauseDeps(),
     warn(error) { throw error },
     route: async (spec) => {
       if (spec.prompt === options.refusePrompt) return { code: "unknown_target", message: "no route for the replacement" }
