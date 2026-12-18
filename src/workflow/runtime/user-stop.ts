@@ -1,4 +1,4 @@
-// senpi의 사용자 Stop과 Resume(`AgentSession.stop`, `RunHolds.releaseDirectStops`)과 omo의 연결(`event-bridge.ts`의
+// senpi의 사용자 Stop과 Resume(`AgentSession.stop`, `EngineTurnHold.releaseAll("input")`)과 omo의 연결(`event-bridge.ts`의
 // `session_hold_changed`, `session_start`, `before_agent_start`)을 opencode 사건에 맞췄다.
 // - Stop: 부모 세션의 `session.execution.interrupted`(reason `user`)이다. TUI Esc와 interrupt API가 이것을 만든다.
 //   플러그인이 노드 세션에 보낸 interrupt도 같은 사건이므로 뺀다(`ownInterrupt`). 쉬고 있는 세션의 interrupt는 사건이 없다.
@@ -46,8 +46,8 @@ export async function wireUserStop(ctx: Pick<Plugin.Context, "event"> & {
   })().catch(warn)
   await ctx.session.hook("prompt", safeHook(warn, async ({ sessionID, metadata }) => {
     if (metadata?.[WORKFLOW_PROMPT_METADATA] === true || !await ours(sessionID)) return
-    holds.releaseDirectStops(sessionID)
-    // The release resumes children, which can take as long as their resume turns, so it never holds the prompt.
+    holds.releaseAll(sessionID)
+    // 해제는 자식을 다시 시작하므로 자식의 재개 턴만큼 걸릴 수 있다. 그래서 프롬프트를 기다리게 하지 않는다.
     void runPause.bridgeFor(sessionID).releaseStale(sessionID).catch(warn)
   }))
   const registered = (await readdir(join(deps.stateDir, "pause")).catch(() => [] as string[]))

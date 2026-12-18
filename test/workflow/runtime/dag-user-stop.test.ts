@@ -166,6 +166,10 @@ test("#given a user-stopped run #when the user sends the parent a message #then 
   const result = await within(s.w.runtime.wait(s.runId, PARENT), "the run")
   expect(result.status).toBe("completed")
   expect(s.runner.startedSpecs.map((spec) => spec.prompt)).toEqual(["do a", "do b", "do c"])
+  // senpi `releaseAll("input")`: 사람의 입력은 Stop이 건 run 울타리도 푼다. 그래서 run 끝의 깨우기가 부모 턴을 시작한다.
+  await s.w.wake.drain()
+  expect(s.w.wakes.at(-1)).toEqual({ text: expect.stringContaining("completed"), resume: true })
+  expect(s.w.holds.getPauseState(PARENT).holds).toEqual([])
 })
 
 test("#given a running workflow #when the plugin interrupts a session itself, prompts a node, or another location's session is stopped #then neither counts as the user's Stop or Resume, nor does a Stop in another location", async () => {

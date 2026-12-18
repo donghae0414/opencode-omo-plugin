@@ -116,9 +116,13 @@ export class SessionHolds {
     this.#add(sessionId, { kind: "session_hold", key: `session_hold:${seq}`, data: { localSeq: seq } })
   }
 
-  /** 사람의 입력이 세션의 사용자 Stop을 푼다. 부모 run이 건 hold는 그 run의 Resume만 푼다(senpi#3811). */
-  releaseDirectStops(sessionId: string): void {
-    this.#release(sessionId, this.#ledger(sessionId).holds.filter((hold) => hold.kind === "session_hold").map((hold) => hold.key))
+  /**
+   * 사람의 입력이 멈춘 세션의 hold를 푼다(senpi `engine-turn-hold.ts`의 `releaseAll("input")`). 사용자 Stop과 그 Stop이 건 run 울타리를
+   * 모두 푼다. 부모 run이 건 hold(`inherited_hold`)는 그 run의 Resume만 푼다(senpi#3811). 멈추지 않은 세션에서는 아무것도 풀지 않는다.
+   */
+  releaseAll(sessionId: string): void {
+    if (!this.isHeld(sessionId)) return
+    this.#release(sessionId, this.#ledger(sessionId).holds.filter((hold) => hold.kind !== "inherited_hold").map((hold) => hold.key))
   }
 
   fence(sessionId: string, runRef: RunRef): void {
