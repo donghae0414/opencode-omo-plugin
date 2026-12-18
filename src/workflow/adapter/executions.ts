@@ -7,6 +7,9 @@ import { ModelSlots } from "./admission"
 import { TaskRecords } from "./task-records"
 import type { OpencodeTaskManagerDeps, WorkflowSessionInfo, WorkflowSessionPort } from "./types"
 
+/** 결과 문장의 주어이다. workflow 노드는 노드 세션, `task` 자식은 task 세션이다. */
+const sessionKind = (record: TaskRecord) => record.owner ? "Node session" : "Task session"
+
 type Terminal = {
   readonly status: "completed" | "error" | "cancelled" | "interrupted" | "lost"
   readonly error_message?: string
@@ -56,7 +59,7 @@ export class Executions {
     // 멈춘 노드는 세션 결과로 끝나지 않는다: 사용자 Stop이 끊은 실행의 `interrupted`는 멈춤의 일부이다. 취소는 `finish`로 끝낸다.
     if (this.stopping.has(record.task_id) || this.records.get(record.task_id)?.status === "paused") return
     if (!info) {
-      this.finish(record, { status: "lost", error_message: "Node session no longer exists" })
+      this.finish(record, { status: "lost", error_message: `${sessionKind(record)} no longer exists` })
       this.records.forget(record.task_id)
       return
     }
@@ -68,8 +71,10 @@ export class Executions {
           : { status: "error", error_message: "child turn produced no assistant output" })
         return
       }
-      case "failed": return this.finish(record, { status: "error", error_message: "Node session execution failed: " + record.owner?.nodeId })
-      case "interrupted": return this.finish(record, { status: "interrupted", error_message: "Node session interrupted" })
+      case "failed": return this.finish(record, {
+        status: "error", error_message: `${sessionKind(record)} execution failed: ${record.owner?.nodeId ?? record.task_id}`,
+      })
+      case "interrupted": return this.finish(record, { status: "interrupted", error_message: `${sessionKind(record)} interrupted` })
       // 실측(qa/workflow-observe.ts): 같은 프로세스에서는 wait가 끝나면 outcome이 정해져 있다. outcome이 없는 경우는 서버가
       // 실행 중에 꺼질 때뿐이다. 그 기록은 running으로 두고, 다시 시작한 뒤 `recoverDropped`가 다시 프롬프트한다.
       case undefined: return
@@ -97,15 +102,20 @@ export class Executions {
   private async start(record: TaskRecord, ticket: AdmissionTicket | undefined) {
     const { owner, task_id: id, resolved_model: model, spawn_spec: spec } = record
     try {
-      if (!owner || !spec || !record.agent_type) throw new Error("Missing workflow start spec")
+      if (!spec || !record.agent_type) throw new Error("Missing task start spec")
+      // workflow 노드는 parentID 없는 내부 세션이다. `task` 자식은 부모의 자식 세션이다(오너 결정 Q2).
+      const placement = owner
+        ? { metadata: { ...internalSessionMetadata("workflow"), runId: owner.runId, nodeId: owner.nodeId, taskId: id } }
+        : { parentID: record.parent_session_id, metadata: { taskId: id } }
       const sessionID = record.child_session_id ?? (await this.port.create({
         agent: record.agent_type,
-        title: record.description ?? record.name ?? owner.nodeId,
+        title: record.description ?? record.task_summary ?? record.name ?? id,
         ...(model?.provider && model.model_id ? { model: { providerID: model.provider, id: model.model_id } } : {}),
-        metadata: { ...internalSessionMetadata("workflow"), runId: owner.runId, nodeId: owner.nodeId, taskId: id },
+        ...placement,
       })).id
       if (this.records.disposed.signal.aborted || this.stopping.has(id)) return
-      if (ticket === undefined ? this.#admissionHeld(record) : ticket.check().kind === "held") {
+      // 사용자 Stop의 admission barrier는 workflow run만 막는다. run의 Resume이 다시 시작하는 노드와 달리 `task` 자식은 다시 시작할 곳이 없다.
+      if (owner && (ticket === undefined ? this.#admissionHeld(record) : ticket.check().kind === "held")) {
         this.records.store.mutate(id, (task) => task.status !== "pending" ? task : { ...task, child_session_id: sessionID })
         this.held.add(id)
         return

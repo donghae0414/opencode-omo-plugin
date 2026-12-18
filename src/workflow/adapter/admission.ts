@@ -1,18 +1,21 @@
-// omo packages/senpi-task/src/manager/manager.ts (oh-my-openagent 26b30fd7af)의 소유권 판정과 시작 대기열을 opencode 세션에 맞췄다.
+// omo packages/senpi-task/src/manager/manager.ts (oh-my-openagent 26b30fd7af)의 소유권 판정, 깊이 판정, 이름 등록, 시작 대기열을 opencode 세션에 맞췄다.
 import { createHash } from "node:crypto"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
-import type { DagTaskOwnerKey, OwnedStartResult } from "../engine/dag/owner"
+import type { DagTaskOwner, DagTaskOwnerKey, OwnedStartResult } from "../engine/dag/owner"
 import type { AdmissionTicket } from "../engine/pause/admission-barrier"
 import type { TaskManager } from "../engine/manager/manager-contract"
+import { decideDepthPolicy } from "../engine/manager/depth-policy"
 import { isTerminalRecord } from "../engine/manager/manager-helpers"
+import type { NameRegistry } from "../engine/manager/names"
 import { ownedStartResult } from "../engine/manager/owned-claims"
+import type { ManagerStartSpec } from "../engine/manager/types"
 import { createTaskRecord, type TaskRecord } from "../engine/state"
 import { createTaskId } from "../engine/state/id"
 import { withTaskRecordLockAsync } from "../engine/store/record-lock"
 import { TaskRecordCollisionError } from "../engine/store/record-store"
 import type { TaskRecordStore } from "../engine/store/types"
-import type { OpencodeTaskManagerDeps } from "./types"
+import type { OpencodeTaskManagerDeps, TaskStartResult, WorkflowNodeRoute } from "./types"
 
 function ownerLockPath(stateDir: string, owner: DagTaskOwnerKey): string {
   const ownerKey = `${owner.kind}\0${owner.runId}\0${owner.nodeId}`
@@ -68,10 +71,54 @@ type Admission = Pick<TaskManager, "findOwnedTasks" | "selfResumeStopPending"> &
   readonly launch: (record: TaskRecord, ticket?: AdmissionTicket) => Promise<string | undefined>
 }
 
+const modelKey = (route: WorkflowNodeRoute) => route.model === undefined ? "default" : route.model.providerID + "/" + route.model.id
+
+/** 라우트가 정한 자식의 task record를 만들어 저장한다. task id가 부딪히면 새 id로 다시 만든다. */
+function saveTaskRecord(deps: OpencodeTaskManagerDeps, store: TaskRecordStore, spec: ManagerStartSpec, route: WorkflowNodeRoute,
+  name: (taskId: string) => string, owner?: DagTaskOwner): TaskRecord {
+  const model = modelKey(route)
+  const input = {
+    name: "", ...(owner === undefined ? {} : { owner }), model, category: spec.category, description: spec.description,
+    task_summary: spec.task_summary, parent_session_id: spec.parent_session_id, root_session_id: spec.root_session_id ?? spec.parent_session_id,
+    agent_type: route.agent, depth: spec.depth, execution_mode: "opencode", notify_on_terminal: false,
+    resolved_model: route.model && {
+      provider: route.model.providerID, model_id: route.model.id, display: model,
+      source: spec.category ? "category" as const : spec.model ? "explicit" as const : "agent" as const,
+    },
+  }
+  for (;;) {
+    const draft = createTaskRecord(input, deps.now?.())
+    const record: TaskRecord = {
+      ...draft, name: name(draft.task_id), host_pid: deps.hostPid ?? process.pid,
+      spawn_spec: { version: 1, cwd: store.stateDir, prompt: route.prompt },
+    }
+    try {
+      store.save(record)
+      return record
+    } catch (error) {
+      if (!(error instanceof TaskRecordCollisionError)) throw error
+    }
+  }
+}
+
+/** 모델 슬롯을 받으면 바로 시작하고, 못 받으면 같은 모델의 대기열에 넣는다. */
+async function admit(tasks: Admission, spec: ManagerStartSpec, record: TaskRecord, ticket?: AdmissionTicket) {
+  const { task_id, name, resolved_model } = record
+  const started = { kind: "started", task_id, name: name ?? task_id, reused: false, run_epoch: 0, resolved_model } as const
+  if (!tasks.slots.reserve(record)) return { ...started, status: "pending", queue_position: tasks.slots.enqueue(record) } as const
+  const error = await tasks.launch(record, ticket)
+  if (error !== undefined) return {
+    kind: "start_failed", task_id, name: started.name, category: spec.category, subagent_type: spec.subagent_type,
+    model: record.model, execution_mode: spec.execution_mode ?? "in-process", run_in_background: spec.run_in_background === true,
+    error_message: error,
+  } as const
+  return { ...started, status: "running" } as const
+}
+
 // omo `startOwned`처럼 admission barrier에 들어간 뒤에 시작한다(`createStartAdmissions`의 `run`, `assertOpen`). 사용자 Stop이 barrier를
 // 닫았으면 기록을 만들지 않고 `held`를 돌려준다. 엔진은 run을 멈춘 것으로 적고, run의 Resume이 그 노드를 다시 시작한다.
 export function ownedStarter(deps: OpencodeTaskManagerDeps, tasks: Admission): TaskManager["startOwned"] {
-  const { store, slots } = tasks
+  const { store } = tasks
   return async (spec, owner) => {
     const runRef = { kind: "dag", id: owner.runId } as const
     const provisional = createTaskId(deps.now?.())
@@ -89,43 +136,33 @@ export function ownedStarter(deps: OpencodeTaskManagerDeps, tasks: Admission): T
         if ("code" in route) return { kind: "plan_unresolved", error: route }
         const admission = ticket.check()
         if (admission.kind === "held") return held(admission.pauseSeq)
-        const model = route.model === undefined ? "default" : route.model.providerID + "/" + route.model.id
-        const name = spec.name ?? owner.nodeId
-        const input = {
-          name, owner, model, category: spec.category, description: spec.description, task_summary: spec.task_summary,
-          parent_session_id: spec.parent_session_id, root_session_id: spec.root_session_id ?? spec.parent_session_id,
-          agent_type: route.agent, depth: spec.depth, execution_mode: "opencode", notify_on_terminal: false,
-          resolved_model: route.model && {
-            provider: route.model.providerID, model_id: route.model.id, display: model,
-            source: spec.category ? "category" as const : spec.model ? "explicit" as const : "agent" as const,
-          },
-        }
-        let record: TaskRecord
-        for (;;) {
-          record = {
-            ...createTaskRecord(input, deps.now?.()), host_pid: deps.hostPid ?? process.pid,
-            spawn_spec: { version: 1, cwd: store.stateDir, prompt: route.prompt },
-          }
-          try {
-            store.save(record)
-            break
-          } catch (error) {
-            if (!(error instanceof TaskRecordCollisionError)) throw error
-          }
-        }
-        const task_id = record.task_id
-        ticket.update({ key: task_id, runRef })
-        const started = { kind: "started", task_id, name, reused: false, run_epoch: 0, resolved_model: input.resolved_model } as const
-        if (!slots.reserve(record)) return { ...started, status: "pending", queue_position: slots.enqueue(record) }
-        const error = await tasks.launch(record, ticket)
-        if (error !== undefined) return {
-          kind: "start_failed", task_id, name, category: spec.category, subagent_type: spec.subagent_type,
-          model, execution_mode: spec.execution_mode ?? "in-process", run_in_background: true, error_message: error,
-        }
-        return { ...started, status: "running" }
+        const record = saveTaskRecord(deps, store, spec, route, () => spec.name ?? owner.nodeId, owner)
+        ticket.update({ key: record.task_id, runRef })
+        return admit(tasks, { ...spec, run_in_background: true }, record, ticket)
       })
     } finally {
       ticket.leave()
     }
+  }
+}
+
+// omo `TaskManager.start`의 `#startResolved` 순서이다: 라우트(plan) 다음에 깊이, 그 다음에 이름과 기록, 모델 슬롯이다. 깊이의
+// `max_depth`와 `allowed_subagents`는 omo처럼 시작할 자식 에이전트의 설정이다(manager.ts:585-596). admission barrier는 보지 않는다.
+// opencode의 사용자 Stop은 workflow run만 멈추고, 멈춘 `task` 시작을 다시 시작할 Resume이 없다.
+export function taskStarter(deps: OpencodeTaskManagerDeps, tasks: Admission & { readonly names: NameRegistry }) {
+  return async (spec: ManagerStartSpec): Promise<TaskStartResult> => {
+    const route = await deps.route(spec)
+    if ("code" in route) return { kind: "plan_unresolved", error: route }
+    const agent = spec.subagent_type === undefined ? undefined : deps.agents[route.agent]
+    const maxDepth = agent?.maxDepth ?? deps.maxDepth
+    const decision = decideDepthPolicy({
+      childDepth: spec.depth, maxDepth, targetAgentType: route.agent, allowedSubagents: agent?.allowedSubagents ?? [],
+    })
+    if (!decision.allowed) return { kind: "depth_denied", reason: decision.reason, child_depth: spec.depth, max_depth: maxDepth }
+    const requested = spec.name?.trim() ? tasks.names.register(spec.parent_session_id, spec.name) : undefined
+    const record = saveTaskRecord(deps, tasks.store, spec, route,
+      (taskId) => requested?.name ?? tasks.names.register(spec.parent_session_id, undefined, taskId).name)
+    const started = await admit(tasks, spec, record)
+    return started.kind === "started" && requested?.warning !== undefined ? { ...started, name_warning: requested.warning } : started
   }
 }

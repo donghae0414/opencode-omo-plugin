@@ -1,8 +1,9 @@
 // omo packages/senpi-task/src/manager/manager.ts (oh-my-openagent 26b30fd7af)의 TaskManager 계약을 opencode 세션에 맞췄다.
 import { isTerminalRecord } from "../engine/manager/manager-helpers"
+import { NameRegistry } from "../engine/manager/names"
 import type { OwnerResumeFence } from "../engine/manager/owner-resume"
 import type { CancelOutcome, SendOutcome } from "../engine/steering"
-import { ownedStarter } from "./admission"
+import { ownedStarter, taskStarter } from "./admission"
 import { Executions } from "./executions"
 import { recoverDropped } from "./recovery"
 import { createNodeRunPause } from "./run-pause"
@@ -16,6 +17,16 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
   const cancelling = new Map<string, Promise<CancelOutcome>>()
   let fence: OwnerResumeFence | undefined
   const selfResumeStopPending = (id: string) => refused.has(id)
+  const names = new NameRegistry()
+
+  async function ancestry(sessionID: string): Promise<{ readonly depth: number; readonly rootSessionId: string }> {
+    const caller = store.list().records.findLast((record) => record.child_session_id === sessionID)
+    if (caller) return { depth: caller.depth, rootSessionId: caller.root_session_id }
+    const parentID = (await port.get(sessionID))?.parentID
+    if (parentID === undefined) return { depth: 0, rootSessionId: sessionID }
+    const parent = await ancestry(parentID)
+    return { depth: parent.depth + 1, rootSessionId: parent.rootSessionId }
+  }
 
   async function interrupt(sessionID: string) {
     await port.interrupt(sessionID)
@@ -77,6 +88,8 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
   const manager: OpencodeTaskManager = {
     ...createNodeRunPause(runs, { holds: deps.holds, barrier: deps.barrier, interrupt }),
     startOwned: ownedStarter(deps, { store, slots, launch: runs.launch, findOwnedTasks, selfResumeStopPending }),
+    start: taskStarter(deps, { store, slots, names, launch: runs.launch, findOwnedTasks, selfResumeStopPending }),
+    ancestry,
     findOwnedTask: (owner) => findOwnedTasks(owner).at(-1),
     findOwnedTasks, get, selfResumeStopPending,
     list: (scope) => store.list().records.filter((record) =>

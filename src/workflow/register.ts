@@ -20,6 +20,7 @@ import { registerDagTool } from "./tool/register-workflow-tool"
 import { WORKFLOW_TOOL_NAME } from "./tool/dag-tool"
 import { registerDagCommand } from "./dag-commands"
 import { createWorkflowStatusFeed } from "./status-feed"
+import { registerTaskTool, TASK_TOOL_NAME } from "../task/register"
 
 type Dependencies = {
   readonly planStateFor: (sessionID: string) => Promise<SkillInvocationState>
@@ -69,6 +70,8 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
     holds,
     route: createWorkflowRoute(ctx, { categories: settings.categories, planStateFor: deps.planStateFor }),
     defaultConcurrency: settings.task.default_concurrency,
+    maxDepth: settings.task.max_depth,
+    agents: settings.agents,
     warn: deps.warn,
   })
   const logMessage = (message: string, context?: Readonly<Record<string, unknown>>) =>
@@ -124,6 +127,14 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
     })
     stopUserStop = await wireUserStop(ctx, { stateDir, holds, runPause, sessions, runtime, recover, warn: deps.warn })
     if (!settings.disabledTools.has(WORKFLOW_TOOL_NAME)) await registerDagTool(ctx.tool, runtime, refreshSkills)
+    // `task` 도구의 자식도 같은 TaskManager가 실행한다. 그래서 모델별 slot과 라우터를 workflow 노드와 같이 쓴다.
+    if (!settings.disabledTools.has(TASK_TOOL_NAME)) await registerTaskTool(ctx, {
+      manager: taskManager,
+      async loadSkills(names) {
+        if (names.length > 0) await refreshSkills()
+        return loadSkills(names, projectDir)
+      },
+    })
   } catch (error) {
     stopUserStop()
     status?.dispose()

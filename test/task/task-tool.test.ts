@@ -1,0 +1,131 @@
+// task 도구의 실행 경로를 실제 어댑터(createOpencodeTaskManager)와 ControlledRunner 세션 포트로 본다. ControlledRunner는 실제
+// opencode serve에서 관찰한 세션 동작을 따른다(test/workflow/engine/dag/__fixtures__/controlled-runner.ts).
+// 기대 문장은 omo packages/senpi-task/src/tools/task (oh-my-openagent 26b30fd7af)의 결과 문장이다.
+import { afterEach, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { normalizeTaskToolArguments } from "../../src/task/arguments"
+import { runTaskTool, type TaskToolDeps } from "../../src/task/execute"
+import { resolveSpawnItems } from "../../src/task/validation"
+import { createOpencodeTaskManager } from "../../src/workflow/adapter/task-manager"
+import type { OpencodeTaskManagerDeps } from "../../src/workflow/adapter/types"
+import { createFsSkillLoader } from "../../src/workflow/engine/tools/task/skills"
+import { completed, ControlledRunner } from "../workflow/engine/dag/__fixtures__/controlled-runner"
+import { pauseDeps } from "../workflow/runtime/run-pause.test-support"
+
+const cleanup: (() => void)[] = []
+afterEach(() => { for (const close of cleanup.splice(0)) close() })
+
+function fixture(options: { readonly concurrency?: number; readonly denied?: string } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "task-tool-"))
+  cleanup.push(() => rmSync(root, { recursive: true, force: true }))
+  const skillDir = join(root, "skills", "probe-skill")
+  mkdirSync(skillDir, { recursive: true })
+  // 프로젝트 루트 표시이다. 스킬 탐색이 임시 디렉터리 위(실제 HOME)의 `.agents/skills`를 읽지 않게 한다.
+  mkdirSync(join(root, ".git"))
+  writeFileSync(join(skillDir, "SKILL.md"), "---\nname: probe-skill\n---\nPROBE SKILL BODY")
+  const sessions = new ControlledRunner()
+  const route: OpencodeTaskManagerDeps["route"] = async (spec) => ({
+    agent: spec.category ?? spec.subagent_type ?? "none", model: { providerID: "test", id: "model" }, prompt: spec.prompt,
+  })
+  const manager = createOpencodeTaskManager({
+    stateDir: join(root, "state"), sessions, defaultConcurrency: options.concurrency ?? 0, maxDepth: 1, agents: {},
+    warn: (error) => { throw error }, ...pauseDeps(), route,
+  })
+  cleanup.unshift(() => manager.dispose())
+  const asserted: string[] = []
+  const loader = createFsSkillLoader({ homeDir: root, catalog: [{ id: "probe-skill", name: "probe-skill", path: join(skillDir, "SKILL.md") }] })
+  const deps: TaskToolDeps = {
+    manager,
+    loadSkills: async (names) => loader(names, root),
+    async assertSpawn(target) {
+      asserted.push(target)
+      if (target === options.denied) throw new Error(`Subagent denied: ${target}`)
+    },
+  }
+  const call = { sessionID: "parent", signal: new AbortController().signal }
+  return { deps, call, sessions, asserted, manager }
+}
+
+test("#given a GPT-padded batch and an over-long summary #when arguments are normalized #then padding drops and the summary is clamped to 80", () => {
+  const normalized = normalizeTaskToolArguments({
+    prompt: "real work", category: "quick", tasks: [{ prompt: "unused" }], model: "", task_summary: "x".repeat(100),
+  })
+  expect(normalized).toEqual({ prompt: "real work", category: "quick", task_summary: "x".repeat(77) + "..." })
+})
+
+test("#given a batch with a top-level target #when items resolve #then items inherit it and an item target wins", () => {
+  const resolved = resolveSpawnItems({
+    subagent_type: "explore", load_skills: ["git"], tasks: [{ prompt: "a" }, { prompt: "b", category: "quick" }],
+  })
+  expect(resolved).toEqual({ kind: "ok", items: [
+    { prompt: "a", load_skills: ["git"], kind: "subagent_type", subagentType: "explore" },
+    { prompt: "b", load_skills: ["git"], kind: "category", category: "quick" },
+  ] })
+})
+
+test("#given a background single spawn with a missing skill #when run #then the child prompt starts with the skill block and the result names the missing skill", async () => {
+  const { deps, call, sessions } = fixture()
+
+  const result = await runTaskTool(deps, {
+    prompt: "Do the work.", category: "quick", run_in_background: true, load_skills: ["probe-skill", "absent-skill"], task_summary: "probe",
+  }, call)
+
+  const [started] = sessions.startedSpecs
+  expect(started?.prompt).toStartWith('<skill name="probe-skill" location=')
+  expect(started?.prompt).toContain("PROBE SKILL BODY")
+  expect(started?.prompt).toEndWith("Do the work.")
+  expect(result.text).toBe(`Started task probe (${result.details.task_id}, running). Completion is automatically delivered. End your turn if no independent work remains; otherwise keep working. Use task_send only to steer it.\n\nMissing skills: absent-skill. Child started without them.`)
+  expect(result.details.skills).toEqual({ requested: ["probe-skill", "absent-skill"], resolved: ["probe-skill"], missing: ["absent-skill"] })
+})
+
+test("#given a denied second item #when a batch runs #then every target is checked first and no child is created", async () => {
+  const { deps, call, sessions, asserted } = fixture({ denied: "librarian" })
+
+  const spawn = runTaskTool(deps, { tasks: [{ prompt: "a", category: "quick" }, { prompt: "b", subagent_type: "librarian" }] }, call)
+
+  await expect(spawn).rejects.toThrow("Subagent denied: librarian")
+  expect(asserted).toEqual(["quick", "librarian"])
+  expect(sessions.sessions.size).toBe(0)
+})
+
+test("#given a foreground batch of two #when both children finish #then one result carries both final answers in input order", async () => {
+  const { deps, call, sessions } = fixture()
+
+  const running = runTaskTool(deps, { category: "quick", tasks: [{ prompt: "one" }, { prompt: "two" }] }, call)
+  await sessions.whenStarted(2)
+  sessions.settle("two", completed("two"))
+  sessions.settle("one", completed("one"))
+  const result = await running
+
+  expect(result.details.status).toBe("completed")
+  const [first, second] = result.details.items ?? []
+  expect(result.text).toBe([
+    "Batch completed.",
+    `1. ${first?.name} (completed): output:one\n\n[task_id: ${first?.task_id} - continue with task_send(to="${first?.task_id}", message="...")]`,
+    `2. ${second?.name} (completed): output:two\n\n[task_id: ${second?.task_id} - continue with task_send(to="${second?.task_id}", message="...")]`,
+  ].join("\n"))
+})
+
+test("#given a parent turn abort during a foreground wait #when the signal aborts #then the child is cancelled and the result says so", async () => {
+  const { deps, sessions, manager } = fixture()
+  const controller = new AbortController()
+
+  const running = runTaskTool(deps, { prompt: "slow", category: "quick" }, { sessionID: "parent", signal: controller.signal })
+  await sessions.whenStarted(1)
+  controller.abort()
+  const result = await running
+
+  const id = result.details.task_id
+  expect(result.text).toBe(`Task ${id} cancelled: parent turn aborted.\n\n[task_id: ${id} - continue with task_send(to="${id}", message="...")]`)
+  expect(manager.get(id)?.status).toBe("cancelled")
+})
+
+test("#given a plan-reviewer spawn with load_skills #when run #then omo's contract path loads no skill", async () => {
+  const { deps, call, sessions } = fixture()
+
+  await runTaskTool(deps, { prompt: "review .omo/plans/x.md", subagent_type: "plan-reviewer", load_skills: ["probe-skill"], run_in_background: true }, call)
+
+  expect(sessions.startedSpecs[0]?.prompt).toBe("review .omo/plans/x.md")
+})
