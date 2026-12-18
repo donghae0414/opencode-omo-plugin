@@ -2,6 +2,7 @@ import type { Plugin } from "@opencode/plugin"
 import { safeHook, type Log, type Warn } from "../hooks"
 import type { Settings } from "../options"
 import type { Notice } from "../goal/notice"
+import { workflowRpc } from "../rpc"
 import type { SkillInvocationState } from "../plan-gate/guard"
 import { BUNDLED_SKILLS, readBundledSkill } from "../skills/register"
 import { createWorkflowRoute } from "./runtime/opencode-route"
@@ -17,6 +18,8 @@ import { SessionHolds, type SessionHoldChange } from "./runtime/session-holds"
 import { pauseRecorded, wireUserStop } from "./runtime/user-stop"
 import { registerDagTool } from "./tool/register-workflow-tool"
 import { WORKFLOW_TOOL_NAME } from "./tool/dag-tool"
+import { registerDagCommand } from "./dag-commands"
+import { createWorkflowStatusFeed } from "./status-feed"
 
 type Dependencies = {
   readonly planStateFor: (sessionID: string) => Promise<SkillInvocationState>
@@ -29,6 +32,7 @@ type Dependencies = {
 export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, deps: Dependencies) {
   const projectDir = ctx.location.directory
   let holdChanged = (_sessionID: string, _change: SessionHoldChange): void => undefined
+  let runChanged = (_sessionID: string): void => undefined
   const stateDir = resolveStateDir({ project_dir: projectDir, task: settings.task })
   const holds = new SessionHolds(ctx.storage, (sessionID, change) => holdChanged(sessionID, change), deps.warn,
     pauseRecorded(stateDir))
@@ -87,6 +91,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
     holds,
     loadSkills: (names, cwd) => loadSkills(names, cwd),
     wake: wake.onRunEvent,
+    changed: (parentSessionId) => runChanged(parentSessionId),
     logger: {
       info: (message, context) => deps.log(logMessage(message, context)),
       warn: (message, context) => { void deps.warn(new Error(logMessage(message, context))) },
@@ -94,7 +99,25 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
     },
   })
   let stopUserStop = (): void => undefined
+  let status: ReturnType<typeof createWorkflowStatusFeed> | undefined
   try {
+    const rpc = await ctx.rpc.register(workflowRpc, {
+      async status(input) {
+        // host는 핸들러를 부르기 전에 입력을 RPC 스키마로 검사한다.
+        const { sessionID } = input as { readonly sessionID: string }
+        return { rows: status?.rows(sessionID) ?? [] }
+      },
+    })
+    status = createWorkflowStatusFeed({
+      manager: runtime.manager,
+      publish: (sessionID, rows) => rpc.events.emit("changed", { sessionID, rows }),
+      warn: deps.warn,
+    })
+    runChanged = status.changed
+    await registerDagCommand(ctx.command, {
+      manager: { list: runtime.manager.list, snapshot: runtime.manager.snapshot, taskRecord: runtime.taskRecord },
+      notify: deps.notify,
+    })
     const recover = safeHook(deps.warn, async () => {
       await taskManager.recoverDropped()
       await runtime.recover()
@@ -103,6 +126,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
     if (!settings.disabledTools.has(WORKFLOW_TOOL_NAME)) await registerDagTool(ctx.tool, runtime, refreshSkills)
   } catch (error) {
     stopUserStop()
+    status?.dispose()
     runtime.dispose()
     taskManager.dispose()
     throw error
@@ -114,6 +138,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
       await wake.drain()
       await holds.settled()
     } finally {
+      status?.dispose()
       runtime.dispose()
       taskManager.dispose()
     }

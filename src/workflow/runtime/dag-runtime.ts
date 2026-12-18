@@ -43,6 +43,11 @@ export interface DagRuntimeDeps {
   readonly holds: SessionHolds
   readonly loadSkills?: SkillLoader
   readonly wake?: (record: DagRunRecordV1, event: DagWakeEvent) => void
+  /**
+   * run 사건과 checkpoint 쓰기마다 run의 부모 세션 id로 부른다. TUI footer의 workflow 줄을 다시 만든다(`src/workflow/status-feed.ts`).
+   * omo `dag-runtime.ts`의 `mutationListener` -> `scheduleSync`와 같은 자리이다.
+   */
+  readonly changed?: (parentSessionId: string) => void
   readonly logger: ComponentLogger
   readonly nodeSpawnPolicy?: DagNodeSpawnPolicy
   readonly leaseWatch?: DagLeaseWatchOptions
@@ -69,11 +74,23 @@ export function createDagRuntime(deps: DagRuntimeDeps) {
   const stoppedAdmissions = new Set<DagRunId>()
   const reservations = createDagRunReservations()
   const liveness = ownerLiveness(deps.leaseWatch ?? {})
+  // run id -> 부모 세션 id이다. footer 갱신이 사건마다 checkpoint를 읽지 않게 한다. run의 부모는 바뀌지 않는다.
+  const parentSessions = new Map<DagRunId, string>()
+  const notifyChanged = (parentSessionId: string): void => {
+    try {
+      deps.changed?.(parentSessionId)
+    } catch (error) {
+      deps.logger.warn("DAG status refresh failed", { error })
+    }
+  }
 
   const store: DagFileStore = {
     ...baseStore,
     writeCheckpoint(runId, checkpoint) {
       baseStore.writeCheckpoint(runId, checkpoint)
+      const parentSessionId = (checkpoint as DagRunRecordV1).parentSessionId
+      parentSessions.set(runId, parentSessionId)
+      notifyChanged(parentSessionId)
       if (!schedulers.has(runId)) {
         publishDurableEvents(baseStore, runId, deliveredSeq, runListeners, onEvent, deps.logger)
       }
@@ -202,6 +219,7 @@ export function createDagRuntime(deps: DagRuntimeDeps) {
     },
     attach: waitSurface.attach,
   }
+  // 깨우기(결정 Q3)가 footer보다 먼저이다. footer 갱신이 실패해도 깨우기는 이미 끝났다.
   function onEvent(event: DagRunEvent): void {
     switch (event.type) {
       case "dag.run.paused":
@@ -209,10 +227,19 @@ export function createDagRuntime(deps: DagRuntimeDeps) {
       case "dag.run.failed":
       case "dag.run.cancelled": {
         const record = baseStore.readCheckpoint<DagRunRecordV1>(event.runId)
-        if (record !== null) deps.wake?.(record, event)
-        return
+        if (record === null) return
+        parentSessions.set(event.runId, record.parentSessionId)
+        deps.wake?.(record, event)
       }
     }
+    const parentSessionId = parentSessions.get(event.runId) ?? readParentSession(event.runId)
+    if (parentSessionId !== undefined) notifyChanged(parentSessionId)
+  }
+  function readParentSession(runId: DagRunId): string | undefined {
+    const record = baseStore.readCheckpoint<DagRunRecordV1>(runId)
+    if (record === null) return undefined
+    parentSessions.set(runId, record.parentSessionId)
+    return record.parentSessionId
   }
 
   const recovery = createDagRecovery({ store, taskManager, ...liveness, isRunHeldInProcess: holdsRun,
@@ -269,6 +296,7 @@ export function createDagRuntime(deps: DagRuntimeDeps) {
       stopFencingResumes()
       sweeps.cancelWatches()
       runListeners.clear()
+      parentSessions.clear()
     },
   }
 }

@@ -78,8 +78,35 @@ export const todoRpc = Rpc.define({
       schema: {
         type: "object",
         required: ["sessionID", "variant", "title", "message"],
-        properties: { sessionID: text, variant: { enum: ["info", "warning"] }, title: text, message: text, kind: { enum: ["search"] } },
+        properties: { sessionID: text, variant: { enum: ["info", "warning"] }, title: text, message: text, kind: { enum: ["search", "dag"] } },
       },
+    },
+  },
+})
+
+/** 세션의 살아 있는 workflow run마다 omo 머리 줄 하나이다(`src/workflow/status-rows.ts`). run이 없으면 비어 있다. */
+export type WorkflowStatus = { readonly rows: string[] }
+
+const rows = { type: "array", items: text } as const
+
+/**
+ * TUI가 세션을 따라가는 동안 `status`를 다시 부르는 간격이다. 서버는 최근에 `status`를 부른 세션에서만 1초 갱신을 한다
+ * (`src/workflow/status-feed.ts`).
+ */
+export const WORKFLOW_FOLLOW_HEARTBEAT_MS = 5_000
+
+/** TUI footer의 workflow 줄이 읽는 RPC이다. workflow runtime이 있는 서버만 등록한다. omo `omo.dag.*` RPC는 옮기지 않았다(결정 Q7). */
+export const workflowRpc = Rpc.define({
+  id: "opencode-omo-plugin-workflow",
+  methods: {
+    status: {
+      input: { type: "object", required: ["sessionID"], properties: { sessionID: text } },
+      output: { type: "object", required: ["rows"], properties: { rows } },
+    },
+  },
+  events: {
+    changed: {
+      schema: { type: "object", required: ["sessionID", "rows"], properties: { sessionID: text, rows } },
     },
   },
 })
