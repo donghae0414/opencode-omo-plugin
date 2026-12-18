@@ -99,6 +99,7 @@ import { e99 } from "./scenarios/e99.ts"
 import { e100 } from "./scenarios/e100.ts"
 import { E101_CONFIG, e101 } from "./scenarios/e101.ts"
 import { e102, e103, e104, e105, e106 } from "./scenarios/e102.ts"
+import { e107, e108 } from "./scenarios/e107.ts"
 import { e109 } from "./scenarios/e109.ts"
 import { E110_CONFIG, e110, e111 } from "./scenarios/e110.ts"
 
@@ -111,7 +112,7 @@ const scenarios = {
   E60: e60, E61: e61, E62: e62, E63: e63, E64: e64, E65: e65, E66: e66, E67: e67, E68: e68, E69: e69, E70: e70, E71: e71, E72: e72, E73: e73, E74: e74, E75: e75, E76: e76, E77: e77, E78: e78,
   E79: e79, E80: e80, E81: e81, E82: e82, E83: e83, E84: e84, E85: e85, E86: e86, E87: e87, E88: e88, E89: e89, E90: e90, E91: e91,
   E92: e92, E93: e93, E94: e94, E95: e95, E96: e96, E97: e97, E98: e98, E99: e99, E100: e100, E101: e101,
-  E102: e102, E103: e103, E104: e104, E105: e105, E106: e106,
+  E102: e102, E103: e103, E104: e104, E105: e105, E106: e106, E107: e107, E108: e108,
   E109: e109, E110: e110, E111: e111,
 } as const
 type ID = keyof typeof scenarios
@@ -121,7 +122,7 @@ const OPT_IN: ReadonlySet<ID> = new Set(["E45", "E51"])
 // dream 시나리오는 분리된 자식 실행이나 idle 창을 기다리므로 기한을 더 길게 준다. E54는 추출 두 번, 셀 대기, goal, 재시작을 한 실행에서 한다.
 // E55는 facts 추출과 `/people --ask` 자식 턴을 한 실행에서 기다린다.
 // E68~E71은 큰 입력과 모델 압축을 여러 번 한다. E90은 두 세션에서 계획 세션이 승인 질문에 이를 때까지 기다린다.
-const LONG: ReadonlySet<ID> = new Set(["E46", "E47", "E48", "E49", "E50", "E51", "E52", "E54", "E55", "E68", "E69", "E70", "E71", "E72", "E74", "E75", "E77", "E78", "E90", "E95", "E97", "E99", "E103", "E104", "E105", "E106", "E109", "E110", "E111"])
+const LONG: ReadonlySet<ID> = new Set(["E46", "E47", "E48", "E49", "E50", "E51", "E52", "E54", "E55", "E68", "E69", "E70", "E71", "E72", "E74", "E75", "E77", "E78", "E90", "E95", "E97", "E99", "E103", "E104", "E105", "E106", "E108", "E109", "E110", "E111"])
 const selected = (Object.keys(scenarios) as ID[])
   .filter(id => process.env.QA_SCENARIOS ? process.env.QA_SCENARIOS.split(",").includes(id) : !OPT_IN.has(id))
 type Attempt = {
