@@ -42,6 +42,8 @@ const TWO_RUNS = /▶ TUI dag( 2)? running wave 1\/[12] 0\/[12] done, 1 running 
 const HEAD = /\/dag +esc/
 const ESCAPE = "\x1b"
 const NOTICE_CAP_MS = 60_000
+/** 명령 팝업에 보이는 `/dag`의 설명이다. */
+const POPUP_TEXT = "List dag runs, or show"
 
 const spec = process.env.QA_PLUGIN_SPEC ?? resolve(import.meta.dir, "..")
 const evidence = resolve(import.meta.dir, "../.omo/evidence/tui-dag")
@@ -66,6 +68,9 @@ async function dag(env: Env, tui: Tui, feed: Feed, args: string, label: string):
   // 명령 이름 뒤의 공백은 명령 팝업을 닫는다. 그래서 Enter가 줄 전체를 보낸다.
   await tui.type("/dag")
   await tui.type(` ${args}`, `/dag ${args}`.trimEnd())
+  // 인자가 없으면 화면은 공백을 받기 전과 같다. 팝업이 닫히기 전의 Enter는 팝업의 명령을 고를 뿐이다. 그래서 팝업이 닫힌 뒤에 보낸다.
+  const closed = await tui.screen.until(() => view(tui.screen), (current) => !plain(current.screen).includes(POPUP_TEXT))
+  check(closed && !plain(closed.screen).includes(POPUP_TEXT), "the command popup did not close")
   tui.terminal.write("\r")
   const timeout = Promise.withResolvers<undefined>()
   const timer = setTimeout(() => timeout.resolve(undefined), NOTICE_CAP_MS)
