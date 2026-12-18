@@ -1,11 +1,13 @@
+import { Database } from "bun:sqlite"
 import { check } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
+import { until } from "./e36.ts"
 import { existsSync, watch } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { dagRoot, node, nodePrompt, runEvents, runs, startText, waitForRun, workflowSessions, type WorkflowDefinition } from "./workflow-support.ts"
 
-// E102~E105: workflow 사용자 Stop/Resume(omo `dag-run-pause-source.ts`, `dag-runtime-pause-wiring.ts`).
+// E102~E106: workflow 사용자 Stop/Resume(omo `dag-run-pause-source.ts`, `dag-runtime-pause-wiring.ts`).
 // 사용자 Stop은 부모 세션의 interrupt(TUI Esc와 같은 API)이고, Resume은 부모 세션에 사람이 보내는 다음 메시지이다.
 
 const DEFINITION = {
@@ -167,6 +169,54 @@ export async function e105(host: QaHost) {
   await feed.wait("session.deleted", { after: deletedAt, match: of(session.sessionID) })
   host.observations.pauseRecordRemoved = await removed(record, 30_000)
   check(host.observations.pauseRecordRemoved === true, "the pause record outlived the deleted session")
+}
+
+// E106: 사용자 Stop으로 멈춘 run의 부모 세션을 지우면 플러그인이 그 run을 취소한다(오너 결정. omo는 부모 세션 삭제를 받지 않는다).
+// 노드 세션의 hold 기록(`workflow-hold:<sessionID>`)도 남지 않는다. 서버를 다시 시작해도 run은 취소된 채로 남고 노드는 새 프롬프트를 받지 않는다.
+// hold 기록은 opencode DB의 `kv` 테이블에서 읽는다(E88과 같은 네임스페이스).
+const NAMESPACE = `plugin:${"opencode-omo-plugin".split("").map((char) => char.charCodeAt(0).toString(16).padStart(4, "0")).join("")}:`
+const HOLD_PREFIX = "workflow-hold:"
+
+function holdSessions(host: QaHost): string[] {
+  const db = new Database(String(host.env.env.OPENCODE_DB), { readonly: true })
+  try {
+    const rows = db.query("SELECT key FROM kv WHERE key >= ? AND key < ? ORDER BY key")
+      .all(NAMESPACE + HOLD_PREFIX, `${NAMESPACE + HOLD_PREFIX}\uffff`) as { key: string }[]
+    return rows.map((row) => row.key.slice(NAMESPACE.length + HOLD_PREFIX.length))
+  } finally {
+    db.close()
+  }
+}
+
+export async function e106(host: QaHost) {
+  const stopped = await stopWhileWaiting(host)
+  await checkStopped(host, stopped)
+  const { session, feed, runId, longSessionID } = stopped
+  host.observations.holdsBeforeDelete = holdSessions(host)
+  check(holdSessions(host).includes(longSessionID), "the stopped long node has no hold record")
+  const deletedAt = feed.events.length
+  await host.client.session.remove({ sessionID: session.sessionID }, host.options)
+  await feed.wait("session.deleted", { after: deletedAt, match: of(session.sessionID) })
+  const ended = await waitForRun(host, "cancelled", (run) => run.runId === runId && run.status === "cancelled", 60_000).catch(async () => undefined)
+  const afterDelete = (await runs(host)).find((run) => run.runId === runId)
+  host.observations.runAfterDelete = afterDelete && { status: afterDelete.status, nodes: afterDelete.nodes.map((item) => ({ id: item.id, state: item.state })) }
+  check(ended !== undefined, `the run is ${afterDelete?.status} after its parent was deleted`)
+  // 취소와 hold 기록 지우기는 같은 사건 처리에서 하고, 저장은 차례로 끝난다. 그래서 제한 시간 안에 기록이 비기를 기다린다.
+  const cleared = await until(async () => holdSessions(host).length === 0 ? true : undefined, 30_000, host.options.signal)
+  host.observations.holdsAfterDelete = holdSessions(host)
+  check(cleared === true, `hold records remain after the parent was deleted: ${JSON.stringify(holdSessions(host))}`)
+  const longBefore = (await host.transcript({ sessionID: longSessionID }, "long-before-restart")).length
+
+  await host.restart({ graceful: true })
+  await host.plugin()
+  const restarted = (await runs(host)).find((run) => run.runId === runId)
+  host.observations.runAfterRestart = restarted?.status
+  check(restarted?.status === "cancelled", `the run is ${restarted?.status} after the restart`)
+  host.observations.holdsAfterRestart = holdSessions(host)
+  check(holdSessions(host).length === 0, "hold records came back after the restart")
+  const longAfter = await host.transcript({ sessionID: longSessionID }, "long-after-restart")
+  host.observations.longMessages = { before: longBefore, after: longAfter.length }
+  check(longAfter.length === longBefore && !JSON.stringify(longAfter).includes(RESUME_NODE_PROMPT), "the long node got a prompt after its run was cancelled")
 }
 
 /** 파일이 지워질 때까지 그 디렉터리를 지켜본다. 시간 안에 지워지지 않으면 false이다. */
