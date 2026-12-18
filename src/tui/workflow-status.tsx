@@ -16,12 +16,15 @@ export type WorkflowFeedContext = {
   readonly data: Pick<Context["data"], "on"> & { readonly session: Pick<Context["data"]["session"], "get"> }
 }
 
-/** 세션 하나를 보이는 footer이다. `turn`은 가져오기와 받은 변경을 센다. 늦게 온 답이 새 변경을 덮지 않는다. */
+/**
+ * 세션 하나를 보이는 footer이다. `turn`은 가져오기와 받은 변경을 센다. 늦게 온 답이 새 변경을 덮지 않는다.
+ * `heartbeat`는 heartbeat를 멈추는 함수이다. 마지막으로 보인 줄이 비어 있지 않은 동안만 있다.
+ */
 type Follower = {
   readonly sessionID: string
   readonly show: (rows: readonly string[]) => void
   turn: number
-  stopHeartbeat: () => void
+  heartbeat?: () => void
 }
 
 /** 일정 간격으로 다시 부르는 timer 자리이다. 돌려주는 함수가 멈춘다. 시험은 sleep 없이 직접 부른다. */
@@ -34,23 +37,41 @@ const everyInterval: WorkflowRepeat = (callback, ms) => {
 
 /**
  * 서버의 workflow 줄을 따라간다. 플러그인이나 workflow가 없는 서버의 세션은 빈 줄이다.
- * 따라가는 동안 `status`를 `WORKFLOW_FOLLOW_HEARTBEAT_MS`마다 다시 부른다. 서버는 이것으로 TUI가 보는 세션을 알고, 그 세션에서만
- * 1초 갱신을 한다(`src/workflow/status-feed.ts`).
+ * 보인 줄이 비어 있지 않은 동안 `status`를 `WORKFLOW_FOLLOW_HEARTBEAT_MS`마다 다시 부른다. 서버는 이것으로 TUI가 보는 세션을 알고,
+ * 그 세션에서만 1초 갱신을 한다(`src/workflow/status-feed.ts`). 1초 갱신이 필요한 run(멈춘 run, tracking 줄)이 있으면 줄은
+ * 언제나 비어 있지 않다. 그래서 빈 줄인 동안에는 주기적인 호출이 없다. omo도 살아 있는 run이 없으면 주기적인 일을 하지 않는다.
  */
 export function createWorkflowFeed(context: WorkflowFeedContext, warn: Warn, repeat: WorkflowRepeat = everyInterval) {
   const rpc = context.client.rpc(workflowRpc)
   const followers = new Set<Follower>()
 
-  const load = (follower: Follower) => {
+  const stopHeartbeat = (follower: Follower) => {
+    follower.heartbeat?.()
+    follower.heartbeat = undefined
+  }
+
+  // 줄을 보이고, 줄이 비어 있지 않은 동안만 heartbeat를 돌린다.
+  const display = (follower: Follower, rows: readonly string[]) => {
+    follower.show(rows)
+    if (rows.length === 0) stopHeartbeat(follower)
+    else follower.heartbeat ??= repeat(() => load(follower, false), WORKFLOW_FOLLOW_HEARTBEAT_MS)
+  }
+
+  /**
+   * `status`를 불러 줄을 보인다. 실패하면 `blankOnFailure`일 때만 빈 줄을 보인다. 그것은 follow의 처음(workflow가 없는 서버)이다.
+   * 그 뒤의 실패(heartbeat, 재연결)에서는 지금 줄을 둔다. 일시적인 실패로 살아 있는 run이 끝난 것처럼 보이면 안 된다
+   * (omo `dag-status-ui.ts` `render`의 #7316 주석과 같은 이유).
+   */
+  function load(follower: Follower, blankOnFailure: boolean) {
     const turn = ++follower.turn
     const current = () => followers.has(follower) && follower.turn === turn
     const directory = context.data.session.get(follower.sessionID)?.location.directory
     void rpc.status({ sessionID: follower.sessionID }, directory ? { location: { directory } } : undefined).then(
       safeHook(warn, (output: unknown) => {
-        if (current()) follower.show((output as WorkflowStatus).rows)
+        if (current()) display(follower, (output as WorkflowStatus).rows)
       }),
       safeHook(warn, () => {
-        if (current()) follower.show([])
+        if (blankOnFailure && current()) display(follower, [])
       }),
     )
   }
@@ -61,7 +82,10 @@ export function createWorkflowFeed(context: WorkflowFeedContext, warn: Warn, rep
       for (const follower of followers) {
         if (follower.sessionID !== change.sessionID) continue
         follower.turn++
-        follower.show(change.rows)
+        const appeared = follower.heartbeat === undefined && change.rows.length > 0
+        display(follower, change.rows)
+        // 빈 줄에서 줄로 바뀌었다. 바로 `status`를 불러 서버가 이 세션을 다시 따라가게 한다(멈춘 run의 1초 갱신).
+        if (appeared) load(follower, false)
       }
     }))
 
@@ -70,24 +94,23 @@ export function createWorkflowFeed(context: WorkflowFeedContext, warn: Warn, rep
   const stop = context.data.on("server.connected", safeHook(warn, () => {
     unlisten()
     unlisten = listen()
-    followers.forEach(load)
+    for (const follower of followers) load(follower, false)
   }))
 
   return {
     follow(sessionID: string, show: Follower["show"]) {
-      const follower: Follower = { sessionID, show, turn: 0, stopHeartbeat: () => undefined }
+      const follower: Follower = { sessionID, show, turn: 0 }
       followers.add(follower)
-      load(follower)
-      follower.stopHeartbeat = repeat(() => load(follower), WORKFLOW_FOLLOW_HEARTBEAT_MS)
+      load(follower, true)
       return () => {
-        follower.stopHeartbeat()
+        stopHeartbeat(follower)
         followers.delete(follower)
       }
     },
     dispose() {
       unlisten()
       stop()
-      for (const follower of followers) follower.stopHeartbeat()
+      for (const follower of followers) stopHeartbeat(follower)
       followers.clear()
     },
   }

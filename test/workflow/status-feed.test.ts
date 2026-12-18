@@ -181,6 +181,12 @@ describe("createWorkflowStatusFeed", () => {
     expect(h.clock.count(1_000)).toBe(1)
     h.feed.dispose()
     expect(h.clock.count(1_000)).toBe(0)
+
+    // when dispose 뒤에도 status RPC가 올 수 있다
+    expect(h.feed.rows("session-a")).toEqual(["◌ ship-it pending stop owed wave 1/1 0/1 done"])
+
+    // then 1초 timer를 다시 만들지 않는다
+    expect(h.clock.count(1_000)).toBe(0)
   })
 
   it("#given a running run with no debt #when its rows are published #then no one-second refresh is scheduled", () => {

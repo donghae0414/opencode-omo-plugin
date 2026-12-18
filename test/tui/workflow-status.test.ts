@@ -80,15 +80,17 @@ test("fetches again after the server reconnects", async () => {
   // when
   host.emit("server.connected", { type: "server.connected", data: {} } as Parameters<typeof host.emit>[1])
   await settled()
+  server.rows = [ROW]
   await host.publishRpc(workflowRpc, "changed", { sessionID: "s", rows: [ROW] })
+  await settled()
 
-  // then
-  expect(shown).toEqual([[ROW], [], [ROW]])
+  // then 빈 줄에서 줄로 바뀌면 status를 한 번 더 부른다
+  expect(shown).toEqual([[ROW], [], [ROW], [ROW]])
 })
 
 test("calls status again on every heartbeat while the session is followed, and stops when it is no longer followed", async () => {
   // given
-  const { follow, server, shown, beats, beat } = fixture()
+  const { feed, follow, server, shown, beats, beat } = fixture()
   const unfollow = follow()
   await settled()
   expect([...beats.values()].map((entry) => entry.ms)).toEqual([WORKFLOW_FOLLOW_HEARTBEAT_MS])
@@ -107,6 +109,58 @@ test("calls status again on every heartbeat while the session is followed, and s
 
   // then
   expect(beats.size).toBe(0)
+
+  // when 다시 따라간 뒤 플러그인이 끝난다
+  follow()
+  await settled()
+  expect(beats.size).toBe(1)
+  feed.dispose()
+
+  // then
+  expect(beats.size).toBe(0)
+})
+
+test("makes no periodic status call while the session shows no run, and starts the heartbeat with a status call when a run line appears", async () => {
+  // given workflow를 쓰지 않은 세션이다
+  const { host, follow, server, shown, beats } = fixture()
+  server.rows = []
+  follow()
+  await settled()
+  expect(server.calls).toBe(1)
+  expect(beats.size).toBe(0)
+
+  // when run이 생기면 서버가 줄을 changed 사건으로 보낸다
+  server.rows = [ROW]
+  await host.publishRpc(workflowRpc, "changed", { sessionID: "s", rows: [ROW] })
+  await settled()
+
+  // then 바로 status를 불러 서버가 이 세션을 따라가게 하고 heartbeat를 시작한다
+  expect(server.calls).toBe(2)
+  expect(beats.size).toBe(1)
+  expect(shown).toEqual([[], [ROW], [ROW]])
+
+  // when run이 끝나 줄이 빈다
+  await host.publishRpc(workflowRpc, "changed", { sessionID: "s", rows: [] })
+
+  // then
+  expect(beats.size).toBe(0)
+  expect(server.calls).toBe(2)
+})
+
+test("keeps the shown line when a heartbeat status call fails", async () => {
+  // given
+  const { host, follow, shown, beats, beat } = fixture()
+  follow()
+  await settled()
+  host.setRpcCall(() => Promise.reject({ type: "rpc.unavailable", message: "RPC is unavailable: opencode-omo-plugin-workflow" }))
+
+  // when
+  beat()
+  await settled()
+
+  // then 살아 있는 run의 줄을 지우지 않고 다음 heartbeat에서 다시 부른다
+  expect(shown).toEqual([[ROW]])
+  expect(beats.size).toBe(1)
 })
 
 test("the footer line is the first row (the most recently created run) with the count of the other live runs", () => {
