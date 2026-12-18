@@ -99,4 +99,4 @@ Runs are journaled. When the session dies mid-run, the run pauses instead of bei
 
 On a mid-run wake (a goal continuation, a background command's result), check each active node against its own prompt's scope. Steer drift back with `send`, naming the boundary it crossed: writes outside its scope, gold-plating past the deliverable, circling one sub-problem. A node that stays off course gets a tightened prompt through `retry` or `amend` once the run settles.
 
-The TUI status widget shows live runs with per-node progress, and `/dag` opens the detail view: node states, waves, and failures for each run in the session.
+While a run is live, the prompt footer shows one progress line for it. `/dag` opens the list of runs in the session, and `/dag <run_id>` opens that run's detail view: node states, waves, and failures per node.

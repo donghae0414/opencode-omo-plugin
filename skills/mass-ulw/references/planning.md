@@ -57,8 +57,7 @@ Drive runs from a Code Mode `execute` program. `tools.workflow` returns the tool
 **Build the graph from data,** so what exists decides the width:
 
 ```js
-const listed = await tools.shell({ command: "ls packages/*/src/index.ts" })
-const targets = listed.output.split("\n").filter((line) => line !== "")
+const targets = await Array.fromAsync(new Bun.Glob("packages/*/src/index.ts").scan("."))
 const slug = (path) => path.split("/")[1]   // "packages/<name>/src/index.ts" -> "<name>"
 const auditId = (t) => `audit-${slug(t)}`
 const today = new Date().toISOString().slice(0, 10)
@@ -66,6 +65,8 @@ const nodes = targets.map((t) => ({ id: auditId(t), category: "quick", prompt: `
 nodes.push({ id: "synthesize", category: "unspecified-low", prompt: "...", dependsOn: targets.map(auditId) })
 const run = await tools.workflow({ action: "start", definition: { key: `audit-${today}`, name: "Repo audit", nodes } })
 ```
+
+Without `full_codemode`, Code Mode has neither `Bun` nor `tools.shell`: get the file list with the `glob` tool first and paste it into the program.
 
 **Compose runs.** Chain runs between phases, and wherever the next graph's shape depends on what a run found: take the settle wake, read its outputs or handoff files, then start the next run or `amend` the settled one. Branching is plain JavaScript; the graph itself has no branch construct:
 

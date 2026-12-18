@@ -25,20 +25,35 @@ String values may carry placeholders, filled at load time: `{{key}}` (the final 
 
 ## Running it: one Code Mode program
 
-Load the definition yourself and start it with `workflow`: read `<name>.json` from the first library dir that has it, rotate the key, fill the placeholders, then call `start`. Resolve the dir values first (`$OMO_DAG_LIBRARY` and `$HOME` through the shell, `$PWD` is the project directory) and paste them into the program:
+This program loads the definition and starts it with `workflow`: it gets the dir values through the shell, reads `<name>.json` from the first library dir that has it, rotates the key, fills the placeholders, then calls `start`. Change only `name`:
 
 ```js
 const name = "nightly-audit"
-const dirs = ["/repo/.omo/dags", "/home/me/.omo/dags"]   // $OMO_DAG_LIBRARY entries first, then $PWD/.omo/dags, then $HOME/.omo/dags
+const catalog = Object.keys(tools)
+if (!catalog.includes("read") || !catalog.includes("shell")) {
+  throw new Error("dag library: this Code Mode has no tools.read or tools.shell (they need experimental.full_codemode). " +
+    `Read ${name}.json with the read tool directly, first hit wins: each $OMO_DAG_LIBRARY entry, then $PWD/.omo/dags, then $HOME/.omo/dags. ` +
+    "Then use a program only for the key rotation, the placeholders and the workflow calls.")
+}
+if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) throw new Error(`dag library: invalid definition name "${name}" (letters, digits, dot, dash, underscore).`)
+const [library, pwd, home] = (await tools.shell({ command: 'printf "%s\\n" "$OMO_DAG_LIBRARY" "$PWD" "$HOME"' })).output.split("\n")
+const separator = /^[A-Za-z]:[\\/]/.test(home) ? ";" : ":"
+const dirs = library.split(separator).filter((dir) => dir !== "")
+if (pwd !== "") dirs.push(`${pwd}/.omo/dags`)
+if (home !== "") dirs.push(`${home}/.omo/dags`)
 let text
 for (const dir of dirs) {
   try {
     text = (await tools.read({ path: `${dir}/${name}.json` })).content
     break
-  } catch {}
+  } catch (error) {
+    if (!String(error?.message).startsWith("File not found")) throw error
+  }
 }
 if (text === undefined) throw new Error(`dag library: definition "${name}" not found. Searched: ${dirs.join(", ")}`)
 const stored = JSON.parse(text)
+if (typeof stored.key !== "string" || stored.key === "") throw new Error(`dag library: definition "${name}" needs a non-empty string key (the base idempotency key).`)
+if (!Array.isArray(stored.nodes) || stored.nodes.length === 0) throw new Error(`dag library: definition "${name}" needs a non-empty nodes array.`)
 const stamp = new Date().toISOString()
 const date = stamp.slice(0, 10).replaceAll("-", "")
 const datetime = `${date}-${stamp.slice(11, 19).replaceAll(":", "")}`
@@ -52,7 +67,7 @@ const run = await tools.workflow({ action: "start", definition: { ...fill(stored
 const result = await tools.workflow({ action: "wait", run_id: run.run_id, detach: false })
 ```
 
-The name is letters, digits, dot, dash, underscore; never look up a path-shaped name. A stored definition needs a non-empty string `key` (the base idempotency key) and a non-empty `nodes` array. A refused `start` returns `{ kind: "error", error: { code, message } }` and no `run_id`: report the tool's own code and message. Where this session has no Code Mode, do the same steps with the `read` and `workflow` tools directly.
+The program checks the name (letters, digits, dot, dash, underscore; a path-shaped name is refused) and the stored `key` and `nodes`, and only a missing file moves the lookup to the next dir. A refused `start` returns `{ kind: "error", error: { code, message } }` and no `run_id`: report the tool's own code and message. Without `full_codemode`, Code Mode has no `tools.read` or `tools.shell`, so the program stops with that error: read `<name>.json` with the `read` tool in the same order (each `$OMO_DAG_LIBRARY` entry, then `$PWD/.omo/dags`, then `$HOME/.omo/dags`; first hit wins), then run the rest of the program from `JSON.parse` on with the text you read. Where this session has no Code Mode, do the same steps with the `read` and `workflow` tools directly.
 
 ## Key rotation: the one rule that matters
 
