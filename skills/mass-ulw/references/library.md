@@ -32,8 +32,9 @@ const name = "nightly-audit"
 const catalog = Object.keys(tools)
 if (!catalog.includes("read") || !catalog.includes("shell")) {
   throw new Error("dag library: this Code Mode has no tools.read or tools.shell (they need experimental.full_codemode). " +
-    `Read ${name}.json with the read tool directly, first hit wins: each $OMO_DAG_LIBRARY entry, then $PWD/.omo/dags, then $HOME/.omo/dags. ` +
-    "Then use a program only for the key rotation, the placeholders and the workflow calls.")
+    `Run this with the shell tool; it prints the first ${name}.json in the lookup order ($OMO_DAG_LIBRARY entries, then $PWD/.omo/dags, then $HOME/.omo/dags): ` +
+    `(IFS=:; for d in $OMO_DAG_LIBRARY "$PWD/.omo/dags" "$HOME/.omo/dags"; do if [ -f "$d/${name}.json" ]; then echo "$d/${name}.json"; break; fi; done) ` +
+    "Read only that file with the read tool, then use a program only for the key rotation, the placeholders and the workflow calls.")
 }
 if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) throw new Error(`dag library: invalid definition name "${name}" (letters, digits, dot, dash, underscore).`)
 const [library, pwd, home] = (await tools.shell({ command: 'printf "%s\\n" "$OMO_DAG_LIBRARY" "$PWD" "$HOME"' })).output.split("\n")
@@ -67,7 +68,7 @@ const run = await tools.workflow({ action: "start", definition: { ...fill(stored
 const result = await tools.workflow({ action: "wait", run_id: run.run_id, detach: false })
 ```
 
-The program checks the name (letters, digits, dot, dash, underscore; a path-shaped name is refused) and the stored `key` and `nodes`, and only a missing file moves the lookup to the next dir. A refused `start` returns `{ kind: "error", error: { code, message } }` and no `run_id`: report the tool's own code and message. Without `full_codemode`, Code Mode has no `tools.read` or `tools.shell`, so the program stops with that error: read `<name>.json` with the `read` tool in the same order (each `$OMO_DAG_LIBRARY` entry, then `$PWD/.omo/dags`, then `$HOME/.omo/dags`; first hit wins), then run the rest of the program from `JSON.parse` on with the text you read. Where this session has no Code Mode, do the same steps with the `read` and `workflow` tools directly.
+The program checks the name (letters, digits, dot, dash, underscore; a path-shaped name is refused) and the stored `key` and `nodes`, and only a missing file moves the lookup to the next dir. A refused `start` returns `{ kind: "error", error: { code, message } }` and no `run_id`: report the tool's own code and message. Without `full_codemode`, Code Mode has no `tools.read` or `tools.shell`, so the program stops with that error: run the shell command it names with the `shell` tool (it prints the first hit in the same order), read only that file with the `read` tool, then run the rest of the program from `JSON.parse` on with the text you read. Never pick the dir yourself: a same-name definition in a later dir must not win. Where this session has no Code Mode, do the same steps with the `read` and `workflow` tools directly.
 
 ## Key rotation: the one rule that matters
 
