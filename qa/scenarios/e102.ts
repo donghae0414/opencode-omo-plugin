@@ -1,10 +1,11 @@
 import { check } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
+import { existsSync, watch } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
-import { dagRoot, node, nodePrompt, runEvents, startText, waitForRun, workflowSessions } from "./workflow-support.ts"
+import { dagRoot, node, nodePrompt, runEvents, runs, startText, waitForRun, workflowSessions, type WorkflowDefinition } from "./workflow-support.ts"
 
-// E102~E104: workflow 사용자 Stop/Resume(omo `dag-run-pause-source.ts`, `dag-runtime-pause-wiring.ts`).
+// E102~E105: workflow 사용자 Stop/Resume(omo `dag-run-pause-source.ts`, `dag-runtime-pause-wiring.ts`).
 // 사용자 Stop은 부모 세션의 interrupt(TUI Esc와 같은 API)이고, Resume은 부모 세션에 사람이 보내는 다음 메시지이다.
 
 const DEFINITION = {
@@ -21,13 +22,13 @@ type Event = { readonly type: string; readonly data?: { readonly sessionID?: str
 const of = (sessionID: string) => (event: unknown) => (event as Event).data?.sessionID === sessionID
 
 /** 부모가 run을 시작하고 기다리는 동안(`wait`, detach false) 노드 long이 실행 중일 때 부모를 사용자 Stop으로 멈춘다. */
-async function stopWhileWaiting(host: QaHost) {
+async function stopWhileWaiting(host: QaHost, definition: WorkflowDefinition = DEFINITION) {
   const session = await host.createSession()
   await host.plugin()
   const feed = await host.events()
   await host.client.session.prompt({ sessionID: session.sessionID,
-    text: startText(DEFINITION, "Then call the workflow tool once more with action \"wait\", that run_id and detach false. Then end your turn.") }, host.options)
-  const running = await waitForRun(host, "running", (run) => run.runKey === DEFINITION.key && node(run, "long").state === "running")
+    text: startText(definition, "Then call the workflow tool once more with action \"wait\", that run_id and detach false. Then end your turn.") }, host.options)
+  const running = await waitForRun(host, "running", (run) => run.runKey === definition.key && node(run, "long").state === "running")
   const longSession = (await workflowSessions(host)).find((item) => item.metadata?.["nodeId"] === "long")
   check(longSession !== undefined, "the long node has no session")
   const cursor = feed.events.length
@@ -110,4 +111,76 @@ export async function e104(host: QaHost) {
     `the run is ${restored.status} after the restart`)
   check(node(restored, "long").state === "paused", `long is ${node(restored, "long").state} after the restart`)
   await resumeAndFinish(host, stopped.session, stopped.runId, stopped.longSessionID)
+}
+
+// E105: Stop 뒤 Resume한 run이 부모가 쉬는 동안 끝나면, 완료 깨우기가 부모 턴을 시작한다. 부모가 run 끝을 아는 길은 이 깨우기뿐이다
+// (결정 Q3). 사람의 입력은 Stop이 건 run 울타리도 풀어야 한다(senpi `releaseAll("input")`). 울타리가 남으면 깨우기는 inbox에만 남는다.
+// 부모가 쉬는 동안 run이 끝나도록 long 노드를 E102보다 길게 둔다(부모는 Resume 뒤 약 12초에 쉰다). 셸 도구의 기본 제한 시간(120초)보다는 짧게 둔다.
+// 고치기 전 첫 실측에서 부모 턴은 todo 계속 알림으로 run 끝까지 이어졌으므로, Resume 메시지가 열린 todo를 닫게 한다.
+const E105_DEFINITION = {
+  key: "e105-stop",
+  name: "E105 stop",
+  nodes: [
+    { id: "long", category: "quick", prompt: nodePrompt("Run the shell command `sleep 50` with your shell tool, then reply with the single word LONG-DONE.") },
+    { id: "after", category: "quick", dependsOn: ["long"], prompt: nodePrompt("Reply with the single word AFTER-DONE.") },
+  ],
+} as const
+
+export async function e105(host: QaHost) {
+  const stopped = await stopWhileWaiting(host, E105_DEFINITION)
+  await checkStopped(host, stopped)
+  const { session, feed, runId } = stopped
+  // 부모는 Resume 메시지에 짧게 답하고 쉰다. 그 뒤에 run이 끝난다.
+  await host.prompt(session, "The workflow run resumes on its own now. If you have open todo items, mark them all completed with the todo tool. Then reply with the single word OK and call no other tools.")
+  const idle = feed.events.length
+  const atIdle = (await runs(host)).find((run) => run.runId === runId)
+  host.observations.runAtParentIdle = atIdle?.status
+  check(atIdle !== undefined && atIdle.status !== "completed", "inconclusive: the run ended before the parent went idle")
+  const done = await waitForRun(host, "done", (run) => run.runId === runId && run.status === "completed", 360_000).catch(async (error: unknown) => {
+    // 끝나지 않은 run의 마지막 상태를 영수증에 남긴다.
+    const last = (await runs(host)).find((run) => run.runId === runId)
+    host.observations.runAtTimeout = last && { status: last.status, nodes: last.nodes.map((item) => ({ id: item.id, state: item.state, output: item.output })) }
+    host.observations.runEventsAtTimeout = (await runEvents(host, runId)).map((event) => ({ seq: event.seq, type: event.type, nodeId: event.nodeId, to: event.to }))
+    throw error
+  })
+  check(node(done, "after").state === "completed", "after did not run after Resume")
+  const wake = await feed.wait("session.inbox.enqueued", { after: idle, match: (event) => of(session.sessionID)(event) &&
+    String((event as { data?: { inboxID?: string } }).data?.inboxID).startsWith(`msg_workflow_${runId}_`) &&
+    JSON.stringify(event).includes("completed") })
+  host.observations.completionWake = wake
+  const woken = feed.wait("session.execution.started", { after: feed.events.indexOf(wake), match: of(session.sessionID) })
+  const deadline = new Promise<undefined>((resolve) => {
+    AbortSignal.timeout(120_000).addEventListener("abort", () => resolve(undefined), { once: true })
+  })
+  const started = await Promise.race([woken, deadline])
+  host.observations.parentTurnAfterWake = started ?? null
+  host.observations.parentEventsAfterIdle = feed.events.slice(idle).filter(of(session.sessionID)).map((event) => (event as Event).type)
+  check(started !== undefined, "the completion wake did not start a parent turn")
+  await host.idle(session)
+  // 오너 결정: 지운 세션은 Resume할 수 없으므로 플러그인이 hold 기록과 함께 그 세션의 멈춤 기록 파일도 지운다.
+  const root = await dagRoot(host)
+  check(root !== undefined, "the workflow store does not exist")
+  const record = join(dirname(root), "pause", `${session.sessionID}.json`)
+  check(existsSync(record), "the parent has no pause record before it is deleted")
+  const deletedAt = feed.events.length
+  await host.client.session.remove({ sessionID: session.sessionID }, host.options)
+  await feed.wait("session.deleted", { after: deletedAt, match: of(session.sessionID) })
+  host.observations.pauseRecordRemoved = await removed(record, 30_000)
+  check(host.observations.pauseRecordRemoved === true, "the pause record outlived the deleted session")
+}
+
+/** 파일이 지워질 때까지 그 디렉터리를 지켜본다. 시간 안에 지워지지 않으면 false이다. */
+function removed(path: string, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const watcher = watch(dirname(path), () => {
+      if (!existsSync(path)) finish(true)
+    })
+    const deadline = AbortSignal.timeout(ms)
+    const finish = (value: boolean) => {
+      watcher.close()
+      resolve(value)
+    }
+    deadline.addEventListener("abort", () => finish(!existsSync(path)), { once: true })
+    if (!existsSync(path)) finish(true)
+  })
 }
