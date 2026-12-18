@@ -6,13 +6,19 @@ import { createFakeTuiRpc } from "../helpers/fake-tui-rpc.ts"
 /** 여기의 답은 모두 promise 사슬이다. event loop 한 바퀴면 끝난다. */
 const settled = () => new Promise<void>((resolve) => setImmediate(resolve))
 const ROW = "▶ release audit running wave 1/2 0/3 done, 2 running"
+const PAUSED = "· release audit paused wave 1/2 0/3 done"
+// 클라이언트가 던지는 RPC 오류의 모양이다(opencode `packages/client/src/promise/rpc.ts`). 값은 실제 `opencode serve`에서 본 것이다.
+const UNAVAILABLE = { type: "rpc.unavailable", message: "RPC is unavailable: opencode-omo-plugin-workflow" }
+const INTERNAL = { type: "rpc.internal", message: "RPC call failed" }
 
 function fixture() {
   const host = createFakeTuiRpc()
-  const server = { rows: [ROW], calls: 0 }
+  // `failures`의 오류를 앞에서부터 하나씩 다음 `status` 호출의 답으로 던진다.
+  const server = { rows: [ROW], calls: 0, failures: [] as unknown[] }
   host.setRpcCall(async ({ rpcID, method }) => {
     if (rpcID !== workflowRpc.id || method !== "status") throw new Error(`unexpected ${rpcID}.${method}`)
     server.calls++
+    if (server.failures.length > 0) throw server.failures.shift()
     return { output: { rows: server.rows } }
   })
   // 따라가기 heartbeat의 timer이다. 시험이 직접 부른다.
@@ -56,10 +62,10 @@ test("shows pushed changes of the followed session and of no other, and clears w
   expect(shown).toEqual([[ROW], []])
 })
 
-test("shows nothing when the server has no workflow", async () => {
+test("shows nothing and calls status no more when the server has no workflow", async () => {
   // given
-  const { host, follow, shown } = fixture()
-  host.setRpcCall(() => Promise.reject({ type: "rpc.unavailable", message: "RPC is unavailable: opencode-omo-plugin-workflow" }))
+  const { server, follow, shown, beats } = fixture()
+  server.failures = [UNAVAILABLE]
 
   // when
   follow()
@@ -67,6 +73,26 @@ test("shows nothing when the server has no workflow", async () => {
 
   // then
   expect(shown).toEqual([[]])
+  expect(beats.size).toBe(0)
+})
+
+test("brings the line of a paused run back with the heartbeat when the first status call fails for a transient reason", async () => {
+  // given 멈춘 run은 run 사건이 없다. 줄은 status의 답으로만 온다
+  const { server, follow, shown, beats, beat } = fixture()
+  server.rows = [PAUSED]
+  server.failures = [INTERNAL]
+  follow()
+  await settled()
+  expect(shown).toEqual([[]])
+
+  // when
+  beat()
+  await settled()
+
+  // then
+  expect(server.calls).toBe(2)
+  expect(shown).toEqual([[], [PAUSED]])
+  expect(beats.size).toBe(1)
 })
 
 test("fetches again after the server reconnects", async () => {
@@ -88,6 +114,23 @@ test("fetches again after the server reconnects", async () => {
   expect(shown).toEqual([[ROW], [], [ROW], [ROW]])
 })
 
+test("keeps the shown line when the status call after a reconnect fails", async () => {
+  // given
+  const { host, server, follow, shown, beats } = fixture()
+  follow()
+  await settled()
+  server.failures = [INTERNAL]
+
+  // when
+  host.emit("server.connected", { type: "server.connected", data: {} } as Parameters<typeof host.emit>[1])
+  await settled()
+
+  // then
+  expect(server.calls).toBe(2)
+  expect(shown).toEqual([[ROW]])
+  expect(beats.size).toBe(1)
+})
+
 test("calls status again on every heartbeat while the session is followed, and stops when it is no longer followed", async () => {
   // given
   const { feed, follow, server, shown, beats, beat } = fixture()
@@ -96,13 +139,13 @@ test("calls status again on every heartbeat while the session is followed, and s
   expect([...beats.values()].map((entry) => entry.ms)).toEqual([WORKFLOW_FOLLOW_HEARTBEAT_MS])
 
   // when
-  server.rows = ["· release audit paused wave 1/2 0/3 done"]
+  server.rows = [PAUSED]
   beat()
   await settled()
 
   // then
   expect(server.calls).toBe(2)
-  expect(shown).toEqual([[ROW], ["· release audit paused wave 1/2 0/3 done"]])
+  expect(shown).toEqual([[ROW], [PAUSED]])
 
   // when
   unfollow()
@@ -139,6 +182,14 @@ test("makes no periodic status call while the session shows no run, and starts t
   expect(beats.size).toBe(1)
   expect(shown).toEqual([[], [ROW], [ROW]])
 
+  // when 줄이 보이는 동안 다른 줄이 온다
+  await host.publishRpc(workflowRpc, "changed", { sessionID: "s", rows: [PAUSED] })
+  await settled()
+
+  // then 줄만 바꾸고 status는 부르지 않는다
+  expect(server.calls).toBe(2)
+  expect(shown).toEqual([[], [ROW], [ROW], [PAUSED]])
+
   // when run이 끝나 줄이 빈다
   await host.publishRpc(workflowRpc, "changed", { sessionID: "s", rows: [] })
 
@@ -149,10 +200,10 @@ test("makes no periodic status call while the session shows no run, and starts t
 
 test("keeps the shown line when a heartbeat status call fails", async () => {
   // given
-  const { host, follow, shown, beats, beat } = fixture()
+  const { server, follow, shown, beats, beat } = fixture()
   follow()
   await settled()
-  host.setRpcCall(() => Promise.reject({ type: "rpc.unavailable", message: "RPC is unavailable: opencode-omo-plugin-workflow" }))
+  server.failures = [UNAVAILABLE]
 
   // when
   beat()
