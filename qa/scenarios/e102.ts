@@ -38,6 +38,9 @@ async function stopWhileWaiting(host: QaHost) {
   // 멈춤의 두 신호를 기다린다: 노드 세션의 interrupt와, 부모에 기록만 하는 Stop 깨우기(synthetic, inbox에 들어감)이다.
   await feed.wait("session.execution.interrupted", { after: cursor, match: of(longSession.id) })
   await feed.wait("session.inbox.enqueued", { after: cursor, match: of(session.sessionID) })
+  // 오너 결정: 사용자에게는 같은 문장을 바로 TUI toast로 보인다. 플러그인의 toast는 RPC `notice` 사건이다.
+  host.observations.stopToast = await feed.wait("rpc.opencode-omo-plugin.notice", { after: cursor,
+    match: (event) => of(session.sessionID)(event) && JSON.stringify(event).includes("paused by your Stop") })
   await host.idle(session)
   await host.idle({ sessionID: longSession.id })
   return { session, feed, cursor, runId: running.runId, longSessionID: longSession.id, paused }

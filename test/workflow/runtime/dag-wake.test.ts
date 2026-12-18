@@ -14,6 +14,7 @@ function fixture() {
     async send(message) { delivered.push(message) },
     warn(error) { throw error },
     held: () => false,
+    notify: () => undefined,
   })
   return { wake, delivered }
 }
@@ -52,6 +53,7 @@ function failingFixture(options: { readonly modelFails?: boolean; readonly sendF
     },
     warn(error) { warnings.push(error) },
     held: () => false,
+    notify: () => undefined,
   })
   return { wake, delivered, warnings }
 }

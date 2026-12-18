@@ -44,11 +44,13 @@ async function open(host: ReturnType<typeof createFakeServerContext>, stateDir: 
   await holds.load()
   const barrier = new AdmissionBarrier()
   const wakes: { readonly text: string; readonly resume: boolean }[] = []
+  const toasts: string[] = []
   const wake = createDagWake({
     modelFor: async () => undefined,
     send: async (message) => { wakes.push({ text: message.text, resume: message.resume }) },
     warn: (error) => { throw error },
     held: (sessionID, runId) => holds.isHeld(sessionID) || holds.holdsWake(sessionID, { kind: "dag", id: runId }),
+    notify: (_sessionID, text) => { toasts.push(text) },
   })
   const taskManager = createOpencodeTaskManager({
     stateDir, sessions: runner, defaultConcurrency: 4, barrier, holds, warn: (error) => { throw error },
@@ -81,7 +83,7 @@ async function open(host: ReturnType<typeof createFakeServerContext>, stateDir: 
   }
   const settledPause = () => settled("paused")
   const settledResume = () => settled("resumed")
-  return { holds, runPause, runtime, taskManager, wakes, wake, close, settledPause, settledResume }
+  return { holds, runPause, runtime, taskManager, wakes, toasts, wake, close, settledPause, settledResume }
 }
 
 function world() {
@@ -134,6 +136,8 @@ test("#given A done, B running and C queued #when the user stops the parent #the
   expect(s.w.runPause.registry.require(PARENT).phase).toBe("applied")
   await s.w.wake.drain()
   expect(s.w.wakes.slice(wakesBefore)).toEqual([{ text: expect.stringContaining("paused by your Stop"), resume: false }])
+  // 오너 결정: 모델에는 다음 턴에 가는 깨우기를 사용자에게는 바로 toast로 보인다.
+  expect(s.w.toasts).toEqual([expect.stringContaining("paused by your Stop")])
 
   // 실측 E102: 멈춘 노드 세션도 실행을 시작할 수 있다. 어댑터는 그 실행을 다시 멈춘다.
   const stopped = s.runner.child("b").nextStop()

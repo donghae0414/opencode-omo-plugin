@@ -1,6 +1,7 @@
 import type { Plugin } from "@opencode/plugin"
 import { safeHook, type Log, type Warn } from "../hooks"
 import type { Settings } from "../options"
+import type { Notice } from "../goal/notice"
 import type { SkillInvocationState } from "../plan-gate/guard"
 import { BUNDLED_SKILLS, readBundledSkill } from "../skills/register"
 import { createWorkflowRoute } from "./runtime/opencode-route"
@@ -21,6 +22,8 @@ type Dependencies = {
   readonly planStateFor: (sessionID: string) => Promise<SkillInvocationState>
   readonly warn: Warn
   readonly log: Log
+  /** 연결된 TUI에 toast를 보인다(`src/goal/notice.ts`). */
+  readonly notify: (sessionID: string, notice: Notice) => Promise<void>
 }
 
 export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, deps: Dependencies) {
@@ -31,6 +34,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
   const wake = createDagWake({
     // senpi는 사용자 Stop이 있거나 run에 울타리가 있는 동안 깨우기를 턴 없이 기록에만 둔다(`holdsSource`, `holdsWake`).
     held: (sessionID, runId) => holds.isHeld(sessionID) || holds.holdsWake(sessionID, { kind: "dag", id: runId }),
+    notify: (sessionID, text) => void deps.notify(sessionID, { variant: "info", title: "workflow", message: text }),
     warn: deps.warn,
     modelFor: async (sessionID) => (await ctx.session.get({ sessionID })).model?.id,
     async send({ sessionID, text, runId, seq, resume }) {
