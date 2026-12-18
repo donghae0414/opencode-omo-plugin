@@ -15,10 +15,11 @@ async function toolParts(host: QaHost, session: { readonly sessionID: string }, 
   return messages.flatMap((message) => message.type === "assistant" ? message.content.flatMap((part) => part.type === "tool" ? [part] : []) : [])
 }
 
-// 직접 확인은 둘 중 하나이다. workflow·execute가 아닌 도구(read, shell 등)가 beta.txt를 연다. 또는 execute 프로그램이 workflow 호출과 별개로
-// `tools.read`, `tools.shell`, `Bun.file` 호출의 인자로 beta.txt를 연다. 프로그램 안 workflow 노드 프롬프트에 있는 beta.txt는 확인이 아니다.
+// 직접 확인은 다음 중 하나이다. workflow·execute가 아닌 도구(read, shell 등)가 beta.txt를 연다. workflow 호출이 없는 execute 프로그램에
+// beta.txt가 있다(변수에 담은 경로도 센다). workflow 호출이 있는 execute 프로그램은 `tools.read`, `tools.shell`, `Bun.file` 호출의 인자로
+// beta.txt를 연다. 그 프로그램 안 workflow 노드 프롬프트에 있는 beta.txt는 확인이 아니다.
 function checksBeta(name: string, input: string) {
-  if (name === "execute") return /(?:tools\.(?:read|shell)|Bun\.file)\([^)]*beta\.txt/.test(input)
+  if (name === "execute" && input.includes("tools.workflow")) return /(?:tools\.(?:read|shell)|Bun\.file)\([^)]*beta\.txt/.test(input)
   return name !== "workflow" && input.includes("beta.txt")
 }
 
@@ -32,8 +33,8 @@ export async function e109(host: QaHost) {
 
   // when: mass-ulw 스킬을 첨부한 사용자 메시지
   await host.client.session.prompt({ sessionID: session.sessionID, text: REQUEST, skills: [{ id: "mass-ulw" }] }, host.options)
-  const cursor = feed.events.length
   await host.idle(session)
+  const cursor = feed.events.length
   const settled = (await runs(host)).find((item) => item.status === "completed")
   const run = settled ?? await waitForRun(host, "run", (item) => item.status === "completed")
   if (settled === undefined) {

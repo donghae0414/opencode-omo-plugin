@@ -55,8 +55,8 @@ async function savedGraph(host: QaHost, labels: readonly string[]) {
   for (const label of labels) {
     const before = new Set((await runs(host)).map((item) => item.runId))
     await host.client.session.prompt({ sessionID: session.sessionID, text: "Run the saved graph nightly-audit.", skills: [{ id: "mass-ulw" }] }, host.options)
-    const cursor = feed.events.length
     await host.idle(session)
+    const cursor = feed.events.length
     const fresh = (item: RunRecord) => !before.has(item.runId) && item.status === "completed"
     const settled = (await runs(host)).find(fresh)
     const run = settled ?? await waitForRun(host, label, fresh)
