@@ -181,8 +181,8 @@ export default Plugin.define({
     // 없다. 이 플러그인도 그 에이전트와 요청 줄이기만 등록한다.
     const persona = reflectionPersonaPath(process.env)
     if (persona !== undefined) return registerReflectionChild(ctx, persona)
-    const { settings, planGate, stop } = await setupPlugin(ctx)
-    return startWorkflow(stop, () => registerWorkflow(ctx, settings, { planStateFor: planGate.stateFor, warn, log }))
+    const { settings, planGate, stop, notify } = await setupPlugin(ctx)
+    return startWorkflow(stop, () => registerWorkflow(ctx, settings, { planStateFor: planGate.stateFor, warn, log, notify }))
   },
 })
 

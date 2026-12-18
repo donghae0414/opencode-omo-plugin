@@ -5,6 +5,7 @@ import { parseNotification, parseOptionalOwner, parseOptionalResolvedModel, pars
 import { readOptionalTaskStartFailureKind, readOptionalTaskStartFailureReason } from "./start-failure-parse"
 import { parseRunStats } from "./run-stats-parse"
 import { parseOptionalHostClaim } from "./host-claim-parse"
+import { parseOptionalRunPause } from "./run-pause-parse"
 import { isRecord, readNumber, readOptionalBoolean, readOptionalNumber, readOptionalString, readString } from "./scalar-read"
 
 const TERMINAL_STATUSES = new Set(["completed", "error", "cancelled", "interrupted", "lost"])
@@ -37,6 +38,7 @@ export function parseTaskRecord(value: unknown, path: string): TaskRecord {
   const failureKind = readOptionalTaskStartFailureKind(value)
   // An unknown cause (a newer build's) is dropped: the record still parses and the interrupt stays silent.
   const failureReason = readOptionalTaskStartFailureReason(value)
+  const runPause = parseOptionalRunPause(value)
 
   return {
     task_id: parseTaskId(readString(value, "task_id")),
@@ -71,6 +73,7 @@ export function parseTaskRecord(value: unknown, path: string): TaskRecord {
     ...(runStats === undefined ? {} : { run_stats: runStats }),
     ...(resumedRunEpoch === undefined ? {} : { resumed_run_epoch: resumedRunEpoch }),
     ...(runStartEpoch === undefined ? {} : { run_start_epoch: runStartEpoch }),
+    ...(runPause === undefined ? {} : { run_pause: runPause }),
   }
 }
 

@@ -3,6 +3,7 @@ import { readFile, readdir } from "node:fs/promises"
 import { join } from "node:path"
 import { check, isRecord } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
+import { decodePausedNodes } from "../../src/workflow/engine/dag/paused-node-encoding.ts"
 
 // E92~E101의 공통 도우미이다. run 상태는 모델의 답이 아니라 디스크의 workflow 저장소에서 읽는다.
 // 저장소 위치는 omo 규칙의 기본값이다(결정 Q5): 프로젝트 `.omo/senpi-task`에 기록이 없으면 `~/.omo/agent/projects/<key>/senpi-task`이다.
@@ -66,7 +67,8 @@ export async function runs(host: QaHost): Promise<RunRecord[]> {
   const root = await dagRoot(host)
   if (root === undefined) return []
   const names = (await readdir(join(root, "runs")).catch(() => [] as string[])).filter((name) => name.endsWith(".json"))
-  return Promise.all(names.map(async (name) => JSON.parse(await readFile(join(root, "runs", name), "utf8")) as RunRecord))
+  // 디스크의 멈춘 노드는 이전 판과 맞게 `running` + `paused: true`이다(`paused-node-encoding.ts`). 저장소처럼 풀어서 읽는다.
+  return Promise.all(names.map(async (name) => decodePausedNodes(JSON.parse(await readFile(join(root, "runs", name), "utf8")) as RunRecord)))
 }
 
 export async function runEvents(host: QaHost, runId: string): Promise<RunEvent[]> {

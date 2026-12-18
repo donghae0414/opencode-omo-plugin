@@ -1,13 +1,14 @@
 // omo dag-runtime-recovery.test-support.ts의 호스트 상수와 노드 구성이다.
 import type { DagLeaseWatchTimerHandle, DagLeaseWatchTimers } from "../../../src/workflow/engine/dag/index"
 import { LongRunningTaskManager } from "../engine/dag/__fixtures__/reattached-run"
+import { withPauseMethods } from "./run-pause.test-support"
 
 export const FOREIGN_HOST_PID = 2_147_483_647
 export function dagNode(id: string, dependsOn?: readonly string[]) {
   return { id, prompt: id, subagent_type: "explore", model: "omo-mock/mock-1", ...(dependsOn === undefined ? {} : { dependsOn }) }
 }
 export function fakeTaskManager() {
-  return Object.assign(new LongRunningTaskManager(), { registerOwnerResumeFence: () => () => undefined })
+  return withPauseMethods(Object.assign(new LongRunningTaskManager(), { registerOwnerResumeFence: () => () => undefined }))
 }
 export async function within<T>(promise: Promise<T>, step: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined

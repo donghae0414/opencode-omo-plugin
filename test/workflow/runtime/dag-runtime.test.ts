@@ -8,6 +8,7 @@ import type { DagRunRecordV1 } from "../../../src/workflow/engine/dag/manager"
 import { createDagRuntime } from "../../../src/workflow/runtime/dag-runtime"
 import type { DagWakeEvent } from "../../../src/workflow/runtime/dag-wake"
 import { fakeTaskManager, within } from "./dag-runtime-recovery.test-support"
+import { runtimePause } from "./run-pause.test-support"
 import { node, pausedRecord } from "../engine/dag/__fixtures__/reattached-run"
 
 const logger = { info: () => undefined, warn: () => undefined, error: () => undefined }
@@ -18,7 +19,8 @@ function fixture() {
   onTestFinished(() => rmSync(projectDir, { recursive: true, force: true }))
   const store = createDagFileStore({ project_dir: projectDir, task: settings })
   const events: Array<{ readonly owner: string; readonly event: DagWakeEvent }> = []
-  const open = () => createDagRuntime({ projectDir, settings, logger, taskManager: fakeTaskManager(),
+  const open = (taskManager = fakeTaskManager()) => createDagRuntime({ projectDir, settings, logger, taskManager,
+    ...runtimePause(settings.state_dir, taskManager),
     wake: (record, event) => { events.push({ owner: record.parentSessionId, event }) },
   })
   return { store, open, events }

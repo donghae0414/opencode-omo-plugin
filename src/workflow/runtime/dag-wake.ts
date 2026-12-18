@@ -12,6 +12,13 @@ type WakeHost = {
   readonly modelFor: (sessionID: string) => Promise<string | undefined>
   readonly send: (message: { readonly sessionID: string; readonly text: string; readonly runId: string; readonly seq: number; readonly resume: boolean }) => Promise<void>
   readonly warn: (error: unknown) => void | Promise<void>
+  /** 부모 세션에 사용자 Stop이 있거나 run에 울타리가 있으면 true이다. 그때 깨우기는 기록에만 남고 턴을 시작하지 않는다. */
+  readonly held: (sessionID: string, runId: string) => boolean
+  /**
+   * 사용자에게 바로 보이는 알림(TUI toast)이다. 사용자 Stop으로 멈춘 run의 깨우기는 다음 턴까지 모델에 가지 않으므로 같은 문장을
+   * 사용자에게도 보인다(오너 결정). senpi는 이 알림이 없다.
+   */
+  readonly notify: (sessionID: string, text: string) => void
 }
 
 // 깨우기는 부모가 run 끝을 아는 유일한 길이다(결정 Q3). omo는 coordinator 버퍼가 주입을 잃지 않는다.
@@ -35,7 +42,7 @@ export function createDagWake(host: WakeHost) {
           return undefined
         })
         const message = { sessionID, text: wakeText(run.name, event, model), runId: run.runId, seq: event.seq,
-          resume: event.type !== "dag.run.paused" || event.reason !== "session_shutdown" }
+          resume: !host.held(sessionID, run.runId) && (event.type !== "dag.run.paused" || event.reason !== "session_shutdown") }
         for (let attempt = 1; ; attempt++) {
           try {
             await host.send(message)
@@ -45,6 +52,7 @@ export function createDagWake(host: WakeHost) {
           }
         }
         delivered.set(run.runId, Math.max(delivered.get(run.runId) ?? 0, event.seq))
+        if (event.type === "dag.run.paused" && event.reason === "user_stop") host.notify(sessionID, message.text)
       }).catch(host.warn).finally(() => {
         if (pending.get(sessionID) === queued) pending.delete(sessionID)
       })

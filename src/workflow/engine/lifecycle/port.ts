@@ -9,3 +9,23 @@ export type ProcessSignaller = {
 }
 
 export type ColdRevivalFailureCode = "admission_refused" | "cwd_unavailable" | "config_generation_mismatch"
+
+export type RespawnFailureCode =
+  | "model_unavailable"
+  | "usage_limit"
+  | "tools_unavailable"
+  | "spawn_spec_unavailable"
+  | "session_unavailable"
+  | "team_inactive"
+  // A previous generation of the daemon still holds this session path while it drains. Retryable
+  // by construction: the child is NEVER lost for it.
+  | "host_draining"
+  // The agent-dir store index could not be written, or the recorded host is incompatible: the child
+  // was opened nowhere and waits for the next reconcile.
+  | "store_index_unavailable"
+  | "host_incompatible"
+  // The recorded host cannot hold the child's instructions and tool policy (#13057): retryable, never lost.
+  | "host_persona_unsupported"
+  // The child's run is stopped: nothing launches until its Resume (which respawns it paused).
+  | "run_paused"
+  | "respawn_failed"

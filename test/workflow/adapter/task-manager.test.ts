@@ -3,22 +3,27 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createOpencodeTaskManager } from "../../../src/workflow/adapter/task-manager"
+import type { OpencodeTaskManagerDeps } from "../../../src/workflow/adapter/types"
 import type { DagNodeId, DagRunId } from "../../../src/workflow/engine/dag/types"
 import { completed, ControlledRunner, failed } from "../engine/dag/__fixtures__/controlled-runner"
+import { pauseDeps } from "../runtime/run-pause.test-support"
 
 const cleanup: (() => void)[] = []
 afterEach(() => { for (const close of cleanup.splice(0)) close() })
 
-function fixture(defaultConcurrency = 1) {
+type Route = OpencodeTaskManagerDeps["route"]
+const testRoute: Route = async (spec) => ({
+  agent: "test-agent", model: { providerID: "test", id: spec.model ?? "first" }, prompt: "do " + spec.prompt,
+})
+
+function fixture(defaultConcurrency = 1, route: Route = testRoute) {
   const stateDir = mkdtempSync(join(tmpdir(), "workflow-adapter-"))
   const sessions = new ControlledRunner()
   const warnings: unknown[] = []
+  const pause = pauseDeps()
   function open() {
     const manager = createOpencodeTaskManager({
-      stateDir, sessions, defaultConcurrency, warn: (error) => void warnings.push(error),
-      route: async (spec) => ({
-        agent: "test-agent", model: { providerID: "test", id: spec.model ?? "first" }, prompt: "do " + spec.prompt,
-      }),
+      stateDir, sessions, defaultConcurrency, warn: (error) => void warnings.push(error), ...pause, route,
     })
     cleanup.unshift(() => manager.dispose())
     return manager
@@ -32,8 +37,11 @@ function fixture(defaultConcurrency = 1) {
     if (result.kind !== "started") throw new Error(result.kind)
     return result.task_id
   }
-  return { manager, start, open, sessions, warnings }
+  return { manager, start, open, sessions, warnings, barrier: pause.barrier }
 }
+
+const ownerOf = (name: string) =>
+  ({ kind: "dag", runId: "run" as DagRunId, nodeId: name as DagNodeId, fingerprint: name }) as const
 
 test("a concurrent owner claim creates one internal session and persists its result", async () => {
   const { manager, sessions, start } = fixture()
@@ -50,6 +58,36 @@ test("a concurrent owner claim creates one internal session and persists its res
   expect(await manager.waitFor(id)).toMatchObject({
     child_session_id: session.id, host_pid: process.pid, owner: { nodeId: "A" }, status: "completed", final_response: "output:A",
   })
+})
+
+test("#given the user's Stop closed the parent's admission barrier #when the engine starts a node #then the start is held with the Stop's sequence and makes no task record or session", async () => {
+  const { manager, sessions, barrier } = fixture()
+  barrier.close("parent", 1)
+
+  const result = await manager.startOwned({ prompt: "A", parent_session_id: "parent", depth: 1 }, ownerOf("A"))
+
+  expect(result).toMatchObject({ kind: "held", pauseSeq: 1 })
+  expect(manager.findOwnedTasks({ kind: "dag" })).toEqual([])
+  expect(sessions.sessions.size).toBe(0)
+})
+
+test("#given a node start waiting on its route #when the user's Stop closes the barrier before the route answers #then the start is held and makes no task record or session", async () => {
+  let answer = (_route: Awaited<ReturnType<Route>>): void => undefined
+  let routed = (): void => undefined
+  const asked = new Promise<void>((resolve) => { routed = resolve })
+  const { manager, sessions, barrier } = fixture(1, async () => {
+    routed()
+    return new Promise((resolve) => { answer = resolve })
+  })
+  const starting = manager.startOwned({ prompt: "A", parent_session_id: "parent", depth: 1 }, ownerOf("A"))
+  await asked
+
+  barrier.close("parent", 1)
+  answer(await testRoute({ prompt: "A", parent_session_id: "parent", depth: 1 }))
+
+  expect(await starting).toMatchObject({ kind: "held", pauseSeq: 1 })
+  expect(manager.findOwnedTasks({ kind: "dag" })).toEqual([])
+  expect(sessions.sessions.size).toBe(0)
 })
 
 test("steer keeps the active epoch; revive starts a fresh epoch until the session is removed", async () => {

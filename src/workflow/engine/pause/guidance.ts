@@ -1,5 +1,4 @@
-// omo packages/senpi-task/src/pause/guidance.ts (oh-my-openagent 26b30fd7af)에서 workflow 엔진과 그 테스트가 쓰는 선언만 옮겼다.
-// 옮긴 선언의 본문은 바꾸지 않았다. 쓰지 않는 선언과 인터페이스 멤버는 옮기지 않았다.
+// omo packages/senpi-task/src/pause/guidance.ts (oh-my-openagent 26b30fd7af)를 바꾸지 않고 옮겼다.
 export type Guidance = {
   readonly id: string
   readonly revision: number
@@ -48,4 +47,60 @@ export function changeGuidance(
           state: input.remove === true ? "removed" : "draft",
         },
   )
+}
+
+export async function dispatchGuidance(
+  initial: readonly Guidance[],
+  targets: readonly { readonly nodeId: string; readonly taskId?: string }[],
+  ports: {
+    save(records: readonly Guidance[]): void
+    deliver(
+      taskId: string,
+      input: { readonly inputId: string; readonly revision: number; readonly text: string },
+    ): Promise<{ readonly entryId?: string }>
+  },
+): Promise<void> {
+  let records = initial
+  const save = (record: Guidance): void => {
+    records = records.map((entry) => (entry.id === record.id ? record : entry))
+    ports.save(records)
+  }
+  for (const observed of [...initial].sort(
+    (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+  )) {
+    if (observed.state === "removed" || observed.state === "delivered") continue
+    let guidance: Guidance = { ...observed, state: "dispatching" }
+    save(guidance)
+    const selected = targets.filter(
+      (target) => guidance.scope.kind === "run" || guidance.scope.nodeId === target.nodeId,
+    )
+    for (const target of selected) {
+      if (target.taskId === undefined || guidance.deliveries.some((delivery) => delivery.taskId === target.taskId))
+        continue
+      const receipt = await ports.deliver(target.taskId, {
+        inputId: guidance.id,
+        revision: guidance.revision,
+        text: guidance.text,
+      })
+      guidance = {
+        ...guidance,
+        deliveries: [
+          ...guidance.deliveries,
+          {
+            taskId: target.taskId,
+            ...(receipt.entryId === undefined ? {} : { entryId: receipt.entryId }),
+          },
+        ],
+      }
+      save(guidance)
+    }
+    if (
+      selected.every(
+        (target) =>
+          target.taskId !== undefined && guidance.deliveries.some((delivery) => delivery.taskId === target.taskId),
+      )
+    ) {
+      save({ ...guidance, state: "delivered" })
+    }
+  }
 }

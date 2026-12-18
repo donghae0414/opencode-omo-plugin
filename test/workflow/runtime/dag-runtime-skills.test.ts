@@ -7,6 +7,7 @@ import type { DagTaskOwner, OwnedStartResult } from "../../../src/workflow/engin
 import type { ManagerStartSpec } from "../../../src/workflow/engine/manager/types"
 import { createDagRuntime } from "../../../src/workflow/runtime/dag-runtime"
 import { LongRunningTaskManager, taskRecord } from "../engine/dag/__fixtures__/reattached-run"
+import { runtimePause, withPauseMethods } from "./run-pause.test-support"
 
 const roots: string[] = []
 afterEach(() => {
@@ -33,9 +34,10 @@ describe("createDagRuntime skill wiring", () => {
   test("#given a shared task skill loader #when a skilled node starts #then dispatch receives the materialized prompt", async () => {
     const cwd = fs.mkdtempSync(join(tmpdir(), "omo-senpi-dag-shared-skill-"))
     roots.push(cwd)
-    const taskManager = new CapturingTaskManager()
+    const taskManager = withPauseMethods(new CapturingTaskManager())
     const runtime = createDagRuntime({
       projectDir: cwd, settings: { state_dir: join(cwd, "state") }, taskManager, logger: silentLogger,
+      ...runtimePause(join(cwd, "state"), taskManager),
       loadSkills: (names) => ({
         prepend: names.length === 0 ? "" : '<skill name="shared">\nSHARED BODY\n</skill>\n\n',
         resolved: names,

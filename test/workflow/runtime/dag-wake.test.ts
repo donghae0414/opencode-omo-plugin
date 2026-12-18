@@ -13,6 +13,8 @@ function fixture() {
     modelFor: async (sessionID) => sessionID === run.parentSessionId ? "gpt-6.2-astra" : undefined,
     async send(message) { delivered.push(message) },
     warn(error) { throw error },
+    held: () => false,
+    notify: () => undefined,
   })
   return { wake, delivered }
 }
@@ -50,6 +52,8 @@ function failingFixture(options: { readonly modelFails?: boolean; readonly sendF
       delivered.push(message)
     },
     warn(error) { warnings.push(error) },
+    held: () => false,
+    notify: () => undefined,
   })
   return { wake, delivered, warnings }
 }

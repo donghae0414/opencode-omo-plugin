@@ -8,6 +8,8 @@ import { createDagRunReservations } from "../engine/dag/run-acquisition"
 import { ownerLiveness } from "../engine/dag/run-lease"
 import { liveRunChildren } from "../engine/dag/run-children-stop"
 import type { TaskManager } from "../engine/manager/manager-contract"
+import type { TaskPauseMethods } from "../engine/manager/run-pause"
+import type { AdmissionBarrier } from "../engine/pause/admission-barrier"
 import type { SkillLoader } from "../engine/tools/task/types"
 import { admissionTaskManager } from "./dag-admission-task-manager"
 import { scheduleDagRetentionSweep, type DagRetentionSweepOptions } from "./dag-retention-sweep"
@@ -18,6 +20,9 @@ import { createDagRecoverySweeps } from "./dag-recovery-sweeps"
 import { seedDeliveredSequences } from "./dag-runtime-recovery"
 import { createDagRunCancel } from "./dag-run-cancel"
 import { createShutdownPause } from "./dag-runtime-shutdown"
+import { registerDagPauseSource } from "./dag-runtime-pause-wiring"
+import type { EngineRunPause } from "./engine-run-pause"
+import type { SessionHolds } from "./session-holds"
 import type { DagWakeEvent } from "./dag-wake"
 import type { ComponentLogger } from "./logger"
 
@@ -29,7 +34,13 @@ type DagRuntimeManager = Omit<DagManager, "attach"> & {
 export interface DagRuntimeDeps {
   readonly projectDir: string
   readonly settings: NonNullable<DagStoreConfig["task"]>
-  readonly taskManager: TaskManager & { readonly registerOwnerResumeFence: OpencodeTaskManager["registerOwnerResumeFence"] }
+  readonly taskManager: TaskManager & Pick<TaskPauseMethods, "holdTaskInput"> & {
+    readonly registerOwnerResumeFence: OpencodeTaskManager["registerOwnerResumeFence"]
+  }
+  /** 사용자 Stop/Resume의 run-pause이다(`engine-run-pause.ts`). DAG 원천을 여기에 등록한다. */
+  readonly runPause: EngineRunPause
+  readonly barrier: AdmissionBarrier
+  readonly holds: SessionHolds
   readonly loadSkills?: SkillLoader
   readonly wake?: (record: DagRunRecordV1, event: DagWakeEvent) => void
   readonly logger: ComponentLogger
@@ -142,7 +153,12 @@ export function createDagRuntime(deps: DagRuntimeDeps) {
   })
   const cancel = async (sessionId: string, runId: DagRunId, reason?: string): Promise<void> => {
     coreManager.record(runId, sessionId)
-    await cancelRun(runId, sessionId, reason)
+    // A user-stopped run then lets the parent's fence for the run go.
+    const record = await cancelRun(runId, sessionId, reason)
+    if (record === undefined || record.status !== "paused" || record.pause?.reason !== "user_stop") return
+    const runRef = { kind: "dag" as const, id: runId }
+    await deps.runPause.forgetRun(record.parentSessionId, runRef)
+    deps.holds.releaseFences(record.parentSessionId, [runRef])
   }
 
   // The admission latch is cleared on every re-entry: only recovery's shutdown pause ever sets it, it
@@ -215,6 +231,19 @@ export function createDagRuntime(deps: DagRuntimeDeps) {
     },
     onRecovered: () => undefined,
   })
+  const unregisterPauseSource = registerDagPauseSource({
+    deps: { runPause: deps.runPause, barrier: deps.barrier, manager: deps.taskManager, logger: deps.logger },
+    coreManager,
+    store,
+    schedulerOptions,
+    schedulers,
+    reservations,
+    stoppedAdmissions,
+    clearAdmissionLatch,
+    recovery,
+    adoptInstalled,
+    cancelRun,
+  })
   const stopRetentionSweep = scheduleDagRetentionSweep(baseStore, deps)
   return {
     ...controls,
@@ -235,6 +264,7 @@ export function createDagRuntime(deps: DagRuntimeDeps) {
     }),
     dispose() {
       stopRetentionSweep()
+      unregisterPauseSource()
       stopObservingSchedulers()
       stopFencingResumes()
       sweeps.cancelWatches()
