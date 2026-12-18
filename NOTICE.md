@@ -84,6 +84,10 @@ Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, n
 
 `src/workflow/adapter/types.ts`, `src/workflow/adapter/opencode-sessions.ts`, `src/workflow/runtime/opencode-route.ts`, `src/workflow/runtime/logger.ts` and `src/workflow/register.ts` are this package's own MIT code.
 
+## senpi mass-ulw skill (Sustainable Use License 1.0)
+
+Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 26b30fd7af, `packages/omo-senpi/skills/mass-ulw/`: the `mass-ulw` skill in `skills/mass-ulw/` (`SKILL.md`, `references/planning.md` and `references/library.md`). The files have no license header, because the plugin gives the text to the model unchanged. Modified: the JS SDK (`sdk.js`) and the saved-graph library (`library.js`) examples are replaced with `workflow` tool calls (`tools.workflow` in a Code Mode `execute` program), and the library steps (look up, key rotation, placeholders) are written as a Code Mode program; the Python cell paragraphs, the team lines and the mass research section are removed; eval cells, `monitor` and `task` are replaced with Code Mode programs, background shell commands and `subagent`; and the `required` field of the authorization question is removed. `docs/senpi-parity.md` lists each change with the original text.
+
 ## comment-checker
 
 Copyright (c) YeonGyu Kim. MIT License. The `@code-yeongyu/comment-checker` dependency provides the `comment-checker` binary; it is installed from npm, not copied into this package.

@@ -302,7 +302,7 @@ describe("bundled skills", () => {
     const ultrawork = skills.find((skill) => skill.id === "ultrawork")!
 
     // then
-    expect(skills.map((skill) => String(skill.id))).toEqual(["ast-grep", "ulw-loop", "ulw-plan", "ulw-execute", "ultrawork"])
+    expect(skills.map((skill) => String(skill.id))).toEqual(["ast-grep", "ulw-loop", "ulw-plan", "ulw-execute", "ultrawork", "mass-ulw"])
     expect(ulwPlan.description).toStartWith("Explore-first planning consultant that writes one decision-complete work plan")
     expect(ulwPlan.path).toEndWith("/skills/ulw-plan/SKILL.md")
     expect(ultrawork.description).toStartWith("The binding ultrawork-mode directive.")
