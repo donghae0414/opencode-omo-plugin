@@ -37,6 +37,14 @@ export type Settings = {
   readonly excludeModels: readonly string[]
   readonly memory: MemorySettings
   readonly task: WorkflowTaskSettings
+  /** omo.json `agents.<이름>`의 키 중 `task` 도구의 깊이 판정이 읽는 키이다. 설정이 없는 에이전트는 키가 없다. */
+  readonly agents: Readonly<Record<string, AgentTaskSettings>>
+}
+
+/** omo `OmoAgentDefSchema`(`schema/agent.ts`)의 `allowed_subagents`와 `max_depth`이다. 둘 다 그 에이전트를 자식으로 시작할 때 본다. */
+export type AgentTaskSettings = {
+  readonly allowedSubagents?: readonly string[]
+  readonly maxDepth?: number
 }
 
 // omo packages/omo-config-core/src/schema/task.ts (oh-my-openagent 26b30fd7af)의 workflow 옵션이다.
@@ -44,6 +52,8 @@ type WorkflowDagKey = "max_nodes_per_run" | "max_runs_per_session" | "retention_
   | "history_max_limit" | "max_prompt_bytes"
 export type WorkflowTaskSettings = {
   readonly default_concurrency: number
+  /** `task` 자식의 최대 깊이이다. omo처럼 기본 1이고, 사용자의 최상위 세션이 시작한 자식이 깊이 1이다. */
+  readonly max_depth: number
   readonly state_dir?: string
   readonly dag: Pick<DagSettings, WorkflowDagKey>
 }
@@ -53,13 +63,14 @@ const TASK_DAG_KEYS = new Set([
 ])
 
 function readTask(value: unknown, report: (problem: string) => void): WorkflowTaskSettings {
-  const task = readSection("task", value, new Set(["default_concurrency", "state_dir", "dag"]), report)
+  const task = readSection("task", value, new Set(["default_concurrency", "max_depth", "state_dir", "dag"]), report)
   const dag = readSection("task.dag", isRecord(value) ? value.dag : undefined, TASK_DAG_KEYS, report)
   const limit = (key: WorkflowDagKey) => dag.pick(key, (item): item is number => isCount(item, 1), DAG_SETTINGS_DEFAULTS[key], "a positive integer")
   const stateDir = task.pick("state_dir", (item): item is string => typeof item === "string", undefined, "a string")
   return {
     // omo처럼 0은 제한 없음이다(src/workflow/adapter/admission.ts `ModelSlots`).
     default_concurrency: task.pick("default_concurrency", (item): item is number => isCount(item, 0), 5, "an integer of 0 or more"),
+    max_depth: task.pick("max_depth", (item): item is number => isCount(item, 0), 1, "an integer of 0 or more"),
     ...(stateDir === undefined ? {} : { state_dir: stateDir }),
     dag: {
       max_nodes_per_run: limit("max_nodes_per_run"), max_runs_per_session: limit("max_runs_per_session"),
@@ -490,6 +501,26 @@ function readReflectionLayer(name: string, value: unknown, report: (problem: str
   return { ...definedFields(fields), ...(Object.keys(triggerLayer).length === 0 ? {} : { trigger: triggerLayer }) }
 }
 
+/** omo.json `agents`이다. 에이전트마다 `allowed_subagents`와 `max_depth`만 읽고, 다른 키는 보고하고 무시한다. */
+function readAgentTaskSettings(value: unknown, report: (problem: string) => void): Record<string, AgentTaskSettings> {
+  if (value === undefined) return {}
+  if (!isRecord(value)) {
+    report('option "agents" must be an object like { "explore": { "allowed_subagents": ["explore"], "max_depth": 2 } }')
+    return {}
+  }
+  const result: Record<string, AgentTaskSettings> = {}
+  for (const [name, entry] of Object.entries(value)) {
+    const section = readSection(`agents.${name}`, entry, AGENT_TASK_KEYS, report)
+    const settings = definedFields({
+      allowedSubagents: section.pick("allowed_subagents", isStringList, undefined, "an array of agent names"),
+      maxDepth: section.pick("max_depth", (item): item is number => isCount(item, 0), undefined, "an integer of 0 or more"),
+    })
+    if (Object.keys(settings).length > 0) result[name] = settings
+  }
+  return result
+}
+const AGENT_TASK_KEYS = new Set(["allowed_subagents", "max_depth"])
+
 /** 값이 있는 키만 남긴다(agent 덮어쓰기의 layer). */
 const definedFields = <T extends object>(object: T) => Object.fromEntries(Object.entries(object).filter(([, item]) => item !== undefined)) as T
 
@@ -607,7 +638,7 @@ function readExcludeModels(value: unknown, report: (problem: string) => void): s
 }
 
 /**
- * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`, `todo_fanout_reminder`, `categories`, `exclude_models`, `memory`, `task`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
+ * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`, `todo_fanout_reminder`, `categories`, `exclude_models`, `memory`, `task`, `agents`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
  */
 export function readSettings(options: PluginOptions | undefined, report: (problem: string) => void): Settings {
   const lsp = options?.lsp
@@ -638,5 +669,6 @@ export function readSettings(options: PluginOptions | undefined, report: (proble
     excludeModels: readExcludeModels(options?.exclude_models, report),
     memory: readMemory(options?.memory, report),
     task: readTask(options?.task, report),
+    agents: readAgentTaskSettings(options?.agents, report),
   }
 }
