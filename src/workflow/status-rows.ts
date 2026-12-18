@@ -1,8 +1,9 @@
 // omo packages/omo-senpi/src/components/task/dag-status-row-format.ts, dag-status-paused.ts, dag-status-ui.ts
 // (oh-my-openagent 26b30fd7af)에서 옮겼다. TUI footer의 workflow 줄이 쓰는 run 머리 줄이다.
 // 바꾼 점(결정 Q7): omo 위젯은 살아 있는 run마다 머리 줄과 노드 줄(최대 12개)을 편집기 아래에 그린다. 여기서는 footer 한 줄이므로
-// 머리 줄만 옮겼다. 노드 줄, 노드 활동, 경과 시간, 1초 갱신은 옮기지 않았다. 머리 줄의 텍스트(아이콘, 이름, 상태, stop owed,
+// 머리 줄만 옮겼다. 노드 줄, 노드 활동, 경과 시간은 옮기지 않았다. 머리 줄의 텍스트(아이콘, 이름, 상태, stop owed,
 // wave, 개수)와 멈춘 run의 상태 문구는 omo와 같다. 어떤 run을 보일지(끝나지 않은 run, snapshot을 읽지 못하면 tracking 줄)도 같다.
+// 1초 갱신은 머리 줄이 사건 없이 바뀔 수 있는 run(멈춘 run, stop owed인 run)이 있는 동안만 한다(`status-feed.ts`).
 import { excerptRendererText, normalizeRendererText } from "../memory/worker/renderer-text"
 
 const LABEL_MAX = 32
@@ -30,8 +31,16 @@ export interface DagStatusRunSnapshot {
   readonly outstandingStop?: { readonly liveTaskIds: readonly string[] }
 }
 
+// manager 요약(engine/dag/manager.ts의 DagRunSummary)의 구조 사본이다.
+export interface DagStatusRunSummary {
+  readonly runId: string
+  readonly status: string
+  readonly createdAt: string
+  readonly outstandingStop?: unknown
+}
+
 export interface DagStatusManager {
-  list(parentSessionId: string): readonly { readonly runId: string; readonly status: string }[]
+  list(parentSessionId: string): readonly DagStatusRunSummary[]
   snapshot(runId: string, parentSessionId: string): DagStatusRunSnapshot
 }
 
@@ -53,18 +62,36 @@ const NODE_ICONS: Readonly<Record<string, string>> = {
 // run의 멈춤은 일부러 중립 아이콘이다. 재개 정리 중에 ▶ 노드 옆의 ⏸는 서로 맞지 않게 읽힌다.
 const PAUSED_RUN_ICON = "·"
 
+export interface LiveRunView {
+  readonly rows: string[]
+  /**
+   * 멈춘 run이나 stop owed인 run이 있다. 그 머리 줄(`resuming`, `stop owed`)은 run 사건 없이 바뀔 수 있다(lease 주인의 생존,
+   * 자식 task 기록). 이때 footer는 1초마다 다시 계산한다(omo `dag-status-ui.ts`의 `LIVE_REFRESH_MS`).
+   */
+  readonly refresh: boolean
+}
+
 /**
  * 세션의 살아 있는(끝나지 않은) run마다 머리 줄 하나이다. 멈춘 run(사용자 Stop 포함)도 살아 있는 run이다.
+ * 순서는 가장 최근에 만든 run이 먼저이다(`createdAt` 내림차순, 같으면 runId). `manager.list()`는 `updatedAt` 순이므로, 그 순서를
+ * 쓰면 오래된 run에 사건이 올 때 footer의 머리 줄이 그 run으로 바뀐다.
  * run이 목록에 있지만 snapshot을 읽지 못하면 비우지 않고 tracking 줄을 보인다. 비우면 일하는 run이 끝난 것처럼 보인다.
  */
-export function liveRunRows(manager: DagStatusManager, sessionId: string, isAlive: (pid: number) => boolean = isProcessAlive): string[] {
-  const live = manager.list(sessionId).filter((summary) => !TERMINAL_RUN_STATUSES.has(summary.status))
+export function liveRunView(manager: DagStatusManager, sessionId: string, isAlive: (pid: number) => boolean = isProcessAlive): LiveRunView {
+  const live = manager.list(sessionId)
+    .filter((summary) => !TERMINAL_RUN_STATUSES.has(summary.status))
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.runId < b.runId ? -1 : a.runId > b.runId ? 1 : 0))
+  const refresh = live.some((summary) => summary.status === "paused" || summary.outstandingStop !== undefined)
   const rows = live.flatMap((summary) => {
     const snapshot = readSnapshot(manager, summary.runId, sessionId)
     return snapshot === undefined ? [] : [runHeaderRow(snapshot, isAlive)]
   })
-  if (rows.length === 0 && live.length > 0) return [trackingRow(live.length)]
-  return rows
+  if (rows.length === 0 && live.length > 0) return { rows: [trackingRow(live.length)], refresh }
+  return { rows, refresh }
+}
+
+export function liveRunRows(manager: DagStatusManager, sessionId: string, isAlive: (pid: number) => boolean = isProcessAlive): string[] {
+  return liveRunView(manager, sessionId, isAlive).rows
 }
 
 function readSnapshot(manager: DagStatusManager, runId: string, sessionId: string): DagStatusRunSnapshot | undefined {

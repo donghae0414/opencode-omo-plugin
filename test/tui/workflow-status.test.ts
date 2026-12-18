@@ -76,7 +76,7 @@ test("fetches again after the server reconnects", async () => {
   expect(shown).toEqual([[ROW], [], [ROW]])
 })
 
-test("the footer line is the newest run's header, with the count of the other live runs", () => {
+test("the footer line is the first row (the most recently created run) with the count of the other live runs", () => {
   expect(workflowFooterLine([])).toBeUndefined()
   expect(workflowFooterLine([ROW])).toBe(ROW)
   expect(workflowFooterLine([ROW, "· b paused", "◌ c pending"])).toBe(`${ROW} +2 more`)

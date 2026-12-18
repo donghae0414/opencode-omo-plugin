@@ -19,12 +19,18 @@ function snapshot(overrides: Partial<DagStatusRunSnapshot> & { runId: string }):
   }
 }
 
-function fakeManager(runs: readonly DagStatusRunSnapshot[], sessionId = "session-a"): DagStatusManager & { readonly snapshotCalls: string[] } {
+const CREATED_AT = "2026-12-18T00:00:00.000Z"
+
+// list는 받은 순서로 돌려준다. 실제 manager.list()의 `updatedAt` 내림차순(engine/dag/manager.ts)을 시험이 그 순서로 준다.
+function fakeManager(
+  runs: readonly (DagStatusRunSnapshot & { readonly createdAt?: string })[],
+  sessionId = "session-a",
+): DagStatusManager & { readonly snapshotCalls: string[] } {
   const snapshotCalls: string[] = []
   return {
     snapshotCalls,
     list: (parentSessionId) =>
-      parentSessionId !== sessionId ? [] : runs.map((run) => ({ runId: run.runId, status: run.status })),
+      parentSessionId !== sessionId ? [] : runs.map((run) => ({ runId: run.runId, status: run.status, createdAt: run.createdAt ?? CREATED_AT })),
     snapshot: (runId, parentSessionId) => {
       snapshotCalls.push(runId)
       const found = runs.find((run) => run.runId === runId)
@@ -102,6 +108,21 @@ describe("liveRunRows", () => {
     expect(rows).toEqual(["▶ ship-it running wave 2/3 1/4 done, 1 running, 1 failed"])
   })
 
+  it("#given an older run updated after a newer run started #when rendering #then the most recently created run leads", () => {
+    // given 오래된 run에 노드 사건이 와서 updatedAt 순 목록의 첫째이다
+    const manager = fakeManager([
+      { ...snapshot({ runId: "dag_old", name: "old", nodes: [node({ id: "a", state: "running" })] }), createdAt: "2026-12-18T00:00:00.000Z" },
+      { ...snapshot({ runId: "dag_b", name: "new-b", nodes: [node({ id: "a", state: "pending" })] }), createdAt: "2026-12-18T00:01:00.000Z" },
+      { ...snapshot({ runId: "dag_a", name: "new-a", nodes: [node({ id: "a", state: "pending" })] }), createdAt: "2026-12-18T00:01:00.000Z" },
+    ])
+
+    // when
+    const rows = liveRunRows(manager, "session-a", alive)
+
+    // then 만든 시각 내림차순이고, 같으면 runId 순이다
+    expect(rows.map((row) => row.split(" ")[1])).toEqual(["new-a", "new-b", "old"])
+  })
+
   it("#given a settled run that still owes a stop #when it is live #then the header says stop owed", () => {
     // given
     const manager = fakeManager([
@@ -137,7 +158,7 @@ describe("liveRunRows", () => {
     // given
     const manager = fakeManager([snapshot({ runId: "dag_1", nodes: [node({ id: "a", state: "running" })] })])
     const withGone: DagStatusManager = {
-      list: (parentSessionId) => [...manager.list(parentSessionId), { runId: "dag_gone", status: "running" }],
+      list: (parentSessionId) => [...manager.list(parentSessionId), { runId: "dag_gone", status: "running", createdAt: CREATED_AT }],
       snapshot: manager.snapshot,
     }
 
@@ -151,7 +172,7 @@ describe("liveRunRows", () => {
   it("#given a live run whose snapshot throws #when rendering #then a tracking row keeps the line instead of clearing it", () => {
     // given 실행 중인 run을 목록에 두지만 snapshot을 만들지 못하는 manager
     const manager: DagStatusManager = {
-      list: () => [{ runId: "dag_x", status: "running" }, { runId: "dag_y", status: "paused" }],
+      list: () => [{ runId: "dag_x", status: "running", createdAt: CREATED_AT }, { runId: "dag_y", status: "paused", createdAt: CREATED_AT }],
       snapshot: () => {
         throw new Error("checkpoint unreadable")
       },

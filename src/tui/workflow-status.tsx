@@ -77,7 +77,10 @@ export function createWorkflowFeed(context: WorkflowFeedContext, warn: Warn) {
 
 export type WorkflowFeed = ReturnType<typeof createWorkflowFeed>
 
-/** footer 한 줄이다. 살아 있는 run이 여럿이면 가장 최근 run의 머리 줄 뒤에 나머지 수를 붙인다(omo 위젯의 `+N more`). */
+/**
+ * footer 한 줄이다. 살아 있는 run이 여럿이면 가장 최근에 만든 run의 머리 줄(`rows[0]`, `status-rows.ts`의 순서) 뒤에
+ * 나머지 살아 있는 run 수를 붙인다(이 PR의 결정). omo의 `+N more`는 run 하나의 노드 줄이 12개를 넘을 때의 남은 노드 수이다.
+ */
 export function workflowFooterLine(rows: readonly string[]): string | undefined {
   const [first, ...rest] = rows
   if (first === undefined) return undefined

@@ -91,7 +91,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
     holds,
     loadSkills: (names, cwd) => loadSkills(names, cwd),
     wake: wake.onRunEvent,
-    changed: (record) => runChanged(record.parentSessionId),
+    changed: (parentSessionId) => runChanged(parentSessionId),
     logger: {
       info: (message, context) => deps.log(logMessage(message, context)),
       warn: (message, context) => { void deps.warn(new Error(logMessage(message, context))) },

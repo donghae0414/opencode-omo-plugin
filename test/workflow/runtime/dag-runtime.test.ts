@@ -46,6 +46,39 @@ test("startup claims shutdown-paused runs owned by multiple sessions without rep
   expect(events.map(({ owner, event }) => [owner, event.type]).sort()).toEqual(parents.map((owner) => [owner, "dag.run.completed"]))
 })
 
+test("a footer refresh that throws neither stops the settle wake nor the run, and it is told the parent session", async () => {
+  // given footer 갱신이 던지는 runtime
+  const projectDir = mkdtempSync(join(tmpdir(), "opencode-workflow-runtime-"))
+  const settings = { state_dir: join(projectDir, "state") }
+  onTestFinished(() => rmSync(projectDir, { recursive: true, force: true }))
+  const taskManager = fakeTaskManager()
+  const woken: string[] = []
+  const changed: string[] = []
+  const warnings: string[] = []
+  const runtime = createDagRuntime({ projectDir, settings, taskManager, ...runtimePause(settings.state_dir, taskManager),
+    logger: { ...logger, warn: (message) => void warnings.push(message) },
+    wake: (_record, event) => void woken.push(event.type),
+    changed: (parentSessionId) => {
+      changed.push(parentSessionId)
+      throw new Error("footer down")
+    },
+  })
+  onTestFinished(() => runtime.dispose())
+
+  // when
+  const { snapshot } = await runtime.manager.start({
+    parentSessionId: "parent", rootSessionId: "parent", definition: { key: "footer", name: "Footer", nodes: [node("only")] },
+  })
+  const result = await within(runtime.wait(snapshot.runId, "parent"), "the run with a failing footer refresh")
+
+  // then
+  expect(result.status).toBe("completed")
+  expect(woken).toEqual(["dag.run.completed"])
+  expect(changed.length).toBeGreaterThan(0)
+  expect(new Set(changed)).toEqual(new Set(["parent"]))
+  expect(warnings.length).toBe(changed.length)
+})
+
 test("a missing skill records a diagnostic but does not fail the run", async () => {
   const { open } = fixture()
   const runtime = open()
