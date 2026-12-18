@@ -15,6 +15,13 @@ async function toolParts(host: QaHost, session: { readonly sessionID: string }, 
   return messages.flatMap((message) => message.type === "assistant" ? message.content.flatMap((part) => part.type === "tool" ? [part] : []) : [])
 }
 
+// 직접 확인은 둘 중 하나이다. workflow·execute가 아닌 도구(read, shell 등)가 beta.txt를 연다. 또는 execute 프로그램이 workflow 호출과 별개로
+// `tools.read`, `tools.shell`, `Bun.file` 호출의 인자로 beta.txt를 연다. 프로그램 안 workflow 노드 프롬프트에 있는 beta.txt는 확인이 아니다.
+function checksBeta(name: string, input: string) {
+  if (name === "execute") return /(?:tools\.(?:read|shell)|Bun\.file)\([^)]*beta\.txt/.test(input)
+  return name !== "workflow" && input.includes("beta.txt")
+}
+
 // 사용자가 mass-ulw 스킬을 첨부하고 의존이 있는 작은 일을 준다. 모델은 planning.md를 읽고, 노드 프롬프트 계약(TASK, STOP WHEN)을
 // 지키는 그래프를 `workflow`로 실행하고, run이 끝난 뒤 결과 파일을 직접 확인한다(조사 E103, 이 레인의 번호 E109).
 export async function e109(host: QaHost) {
@@ -54,5 +61,5 @@ export async function e109(host: QaHost) {
   host.observations.parentTools = parts.map((part) => ({ name: part.name, status: part.state.status, input: isRecord(part.state) ? part.state.input : undefined }))
   const inputs = parts.map((part) => ({ name: part.name, input: JSON.stringify(isRecord(part.state) ? part.state.input : undefined) }))
   check(inputs.some((part) => (part.name === "read" || part.name === "execute") && part.input.includes("references/planning.md")), "the model did not read references/planning.md")
-  check(inputs.some((part) => part.name !== "workflow" && part.input.includes("beta.txt") && !part.input.includes("workflow")), "the model did not check notes/beta.txt itself")
+  check(inputs.some((part) => checksBeta(part.name, part.input)), "the model did not check notes/beta.txt itself")
 }
