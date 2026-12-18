@@ -18,7 +18,8 @@ export type WorkflowFeedContext = {
 
 /**
  * 세션 하나를 보이는 footer이다. `turn`은 가져오기와 받은 변경을 센다. 늦게 온 답이 새 변경을 덮지 않는다.
- * `heartbeat`는 heartbeat를 멈추는 함수이다. 마지막으로 보인 줄이 비어 있지 않은 동안만 있다.
+ * `heartbeat`는 heartbeat를 멈추는 함수이다. 마지막으로 보인 줄이 비어 있지 않은 동안 있다. 따라가기 처음의 일시적 실패 뒤에도
+ * 줄을 되찾을 때까지 있다.
  */
 type Follower = {
   readonly sessionID: string
