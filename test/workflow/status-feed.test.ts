@@ -1,7 +1,7 @@
 // src/workflow/status-feed.ts의 시험이다. omo dag-status-ui.test.ts처럼 timer를 주입받아 sleep 없이 debounce와 1초 갱신을 직접 돌린다.
 // 가짜 manager의 list와 snapshot은 실제 manager(engine/dag/manager.ts)의 요약·snapshot 필드 중 footer가 읽는 것만 둔다.
 import { describe, expect, it } from "bun:test"
-import { createWorkflowStatusFeed, type WorkflowStatusTimers } from "../../src/workflow/status-feed.ts"
+import { createWorkflowStatusFeed, FOLLOW_TTL_MS, type WorkflowStatusTimers } from "../../src/workflow/status-feed.ts"
 import type { DagStatusManager, DagStatusRunSnapshot } from "../../src/workflow/status-rows.ts"
 
 type Run = DagStatusRunSnapshot & { createdAt: string }
@@ -32,9 +32,12 @@ function fakeTimers() {
 
 function harness(initial: readonly Run[], publishError?: Error) {
   const runs = initial.map((run) => ({ ...run }))
+  // snapshot을 읽지 못하는 run이다(omo dag-status-ui.test.ts의 "unreadable snapshot"처럼 snapshot이 던진다).
+  const unreadable = new Set<string>()
   const manager: DagStatusManager = {
     list: (sessionId) => sessionId !== "session-a" ? [] : runs.map(({ runId, status, createdAt, outstandingStop }) => ({ runId, status, createdAt, outstandingStop })),
     snapshot: (runId) => {
+      if (unreadable.has(runId)) throw new Error(`dag run "${runId}" checkpoint is unreadable`)
       const found = runs.find((run) => run.runId === runId)
       if (found === undefined) throw new Error(`unknown dag run "${runId}"`)
       return found
@@ -43,6 +46,7 @@ function harness(initial: readonly Run[], publishError?: Error) {
   const published: (readonly string[])[] = []
   const warnings: unknown[] = []
   const clock = fakeTimers()
+  const time = { now: 0 }
   const feed = createWorkflowStatusFeed({
     manager,
     publish: async (sessionID, rows) => {
@@ -52,8 +56,9 @@ function harness(initial: readonly Run[], publishError?: Error) {
     },
     warn: (error) => void warnings.push(error),
     timers: clock.timers,
+    now: () => time.now,
   })
-  return { runs, published, warnings, clock, feed }
+  return { runs, unreadable, published, warnings, clock, time, feed }
 }
 
 function run(overrides: Partial<Run> = {}): Run {
@@ -132,11 +137,11 @@ describe("createWorkflowStatusFeed", () => {
     expect(h.published).toEqual([])
   })
 
-  it("#given a paused run #when its header changes without a run event #then the one-second refresh publishes it and stops once no run needs it", () => {
-    // given 멈춘 run이다. lease 주인이 없으므로 머리 줄은 paused이다
+  it("#given a paused run the TUI follows #when its header changes without a run event #then the one-second refresh publishes it and stops once no run needs it", () => {
+    // given TUI가 status를 부른 세션의 멈춘 run이다. lease 주인이 없으므로 머리 줄은 paused이다
     const h = harness([run({ status: "paused", nodes: [{ id: "a", state: "pending" }] })])
-    h.feed.changed("session-a")
-    h.clock.fire(250)
+    h.feed.rows("session-a")
+    h.clock.fire(1_000)
     expect(h.published).toEqual([["· ship-it paused wave 1/1 0/1 done"]])
     expect(h.clock.count(1_000)).toBe(1)
 
@@ -163,12 +168,13 @@ describe("createWorkflowStatusFeed", () => {
   })
 
   it("#given a live run that owes a stop #when its rows are published #then the one-second refresh runs until the feed is disposed", () => {
-    // given omo dag-status-ui.test.ts의 stop owed 머리 줄 fixture와 같은 run이다
+    // given omo dag-status-ui.test.ts의 stop owed 머리 줄 fixture와 같은 run이다. omo 원본 형태를 따른 조건이고, 지금 manager는
+    // outstandingStop을 끝난 run에만 주므로(outstanding-stop.ts) 살아 있는 run에는 생기지 않는다
     const h = harness([run({ status: "pending", outstandingStop: { liveTaskIds: ["st_1"] }, nodes: [{ id: "a", state: "pending" }] })])
+    h.feed.rows("session-a")
 
     // when
-    h.feed.changed("session-a")
-    h.clock.fire(250)
+    h.clock.fire(1_000)
 
     // then
     expect(h.published).toEqual([["◌ ship-it pending stop owed wave 1/1 0/1 done"]])
@@ -186,6 +192,98 @@ describe("createWorkflowStatusFeed", () => {
     h.clock.fire(250)
 
     // then
+    expect(h.clock.count(1_000)).toBe(0)
+  })
+
+it("#given a paused run no TUI follows #when its rows are published #then no one-second refresh is scheduled", () => {
+    // given status RPC를 부르지 않은 세션이다
+    const h = harness([run({ status: "paused", nodes: [{ id: "a", state: "pending" }] })])
+
+    // when
+    h.feed.changed("session-a")
+    h.clock.fire(250)
+
+    // then
+    expect(h.published).toEqual([["· ship-it paused wave 1/1 0/1 done"]])
+    expect(h.clock.count(1_000)).toBe(0)
+  })
+
+  it("#given a paused run the TUI follows #when the TUI stops calling status #then the one-second refresh stops after the follow window", () => {
+    // given
+    const h = harness([run({ status: "paused", nodes: [{ id: "a", state: "pending" }] })])
+    h.feed.rows("session-a")
+    h.time.now = FOLLOW_TTL_MS
+    h.clock.fire(1_000)
+    expect(h.clock.count(1_000)).toBe(1)
+
+    // when status가 더 오지 않고 따라가는 기간이 지난다
+    h.time.now = FOLLOW_TTL_MS + 1
+    h.clock.fire(1_000)
+
+    // then
+    expect(h.clock.count(1_000)).toBe(0)
+
+    // when TUI가 다시 status를 부른다
+    h.feed.rows("session-a")
+
+    // then
+    expect(h.clock.count(1_000)).toBe(1)
+  })
+
+  it("#given a live run whose snapshot cannot be read #when the TUI follows #then the tracking row is refreshed every second until the snapshot reads", () => {
+    // given
+    const h = harness([run()])
+    h.unreadable.add("dag_1")
+
+    // when
+    const rows = h.feed.rows("session-a")
+
+    // then
+    expect(rows).toEqual(["◌ tracking 1 dag run"])
+    expect(h.clock.count(1_000)).toBe(1)
+
+    // when snapshot을 다시 읽을 수 있다
+    h.unreadable.delete("dag_1")
+    h.clock.fire(1_000)
+
+    // then
+    expect(h.published).toEqual([[RUNNING_ROW]])
+    expect(h.clock.count(1_000)).toBe(0)
+  })
+
+  it("#given the empty rows were published after the last run ended #when more changes come #then the empty rows are not sent again", () => {
+    // given
+    const h = harness([run()])
+    h.feed.changed("session-a")
+    h.clock.fire(250)
+    h.runs[0]!.status = "completed"
+    h.feed.changed("session-a")
+    h.clock.fire(250)
+
+    // when 끝난 run에 checkpoint 쓰기(lease 해제 등)가 더 있다
+    h.feed.changed("session-a")
+    h.clock.fire(250)
+    h.feed.changed("session-a")
+    h.clock.fire(250)
+
+    // then
+    expect(h.published).toEqual([[RUNNING_ROW], []])
+  })
+
+  it("#given a debounced change and a status call that started the one-second refresh #when the run no longer needs it before the debounce fires #then the refresh stops", () => {
+    // given
+    const h = harness([run({ status: "paused", nodes: [{ id: "a", state: "pending" }] })])
+    h.feed.changed("session-a")
+    h.feed.rows("session-a")
+    expect(h.clock.count(1_000)).toBe(1)
+
+    // when
+    h.runs[0]!.status = "running"
+    h.runs[0]!.nodes = [{ id: "a", state: "running" }]
+    h.clock.fire(250)
+
+    // then
+    expect(h.published).toEqual([[RUNNING_ROW]])
     expect(h.clock.count(1_000)).toBe(0)
   })
 

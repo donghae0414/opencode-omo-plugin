@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createDagFileStore, type DagRunId } from "../../../src/workflow/engine/dag/index"
+import { listRunRecords } from "../../../src/workflow/engine/dag/recovery"
 import type { DagRunRecordV1 } from "../../../src/workflow/engine/dag/manager"
 import { createDagRuntime } from "../../../src/workflow/runtime/dag-runtime"
 import type { DagWakeEvent } from "../../../src/workflow/runtime/dag-wake"
@@ -23,7 +24,7 @@ function fixture() {
     ...runtimePause(settings.state_dir, taskManager),
     wake: (record, event) => { events.push({ owner: record.parentSessionId, event }) },
   })
-  return { store, open, events }
+  return { store, open, events, projectDir, settings }
 }
 
 test("startup claims shutdown-paused runs owned by multiple sessions without replaying old wake events", async () => {
@@ -77,6 +78,32 @@ test("a footer refresh that throws neither stops the settle wake nor the run, an
   expect(changed.length).toBeGreaterThan(0)
   expect(new Set(changed)).toEqual(new Set(["parent"]))
   expect(warnings.length).toBe(changed.length)
+})
+
+test("a checkpoint write with no run event, the start's lease claim, refreshes the footer of the parent session once", async () => {
+  // given 실제 runtime에서 start는 pending checkpoint에 lease만 더해 쓰고, 그때는 run 사건을 내지 않는다(dag.run.started는 그 뒤)
+  const { store, projectDir, settings } = fixture()
+  const taskManager = fakeTaskManager()
+  const seen: Array<{ readonly parent: string; readonly status: string; readonly leaseHolderPid?: number }> = []
+  const runtime = createDagRuntime({ projectDir, settings, logger, taskManager,
+    ...runtimePause(settings.state_dir, taskManager),
+    changed: (parentSessionId) => {
+      for (const record of listRunRecords(store)) {
+        seen.push({ parent: parentSessionId, status: record.status, leaseHolderPid: record.leaseHolderPid })
+      }
+    },
+  })
+  onTestFinished(() => runtime.dispose())
+
+  // when
+  const { snapshot } = await runtime.manager.start({
+    parentSessionId: "parent", rootSessionId: "parent", definition: { key: "claim", name: "Claim", nodes: [node("only")] },
+  })
+  await within(runtime.wait(snapshot.runId, "parent"), "the run whose lease claim is watched")
+
+  // then
+  expect(seen.filter((entry) => entry.status === "pending" && entry.leaseHolderPid === process.pid))
+    .toEqual([{ parent: "parent", status: "pending", leaseHolderPid: process.pid }])
 })
 
 test("a missing skill records a diagnostic but does not fail the run", async () => {

@@ -3,7 +3,7 @@
 // 바꾼 점(결정 Q7): omo 위젯은 살아 있는 run마다 머리 줄과 노드 줄(최대 12개)을 편집기 아래에 그린다. 여기서는 footer 한 줄이므로
 // 머리 줄만 옮겼다. 노드 줄, 노드 활동, 경과 시간은 옮기지 않았다. 머리 줄의 텍스트(아이콘, 이름, 상태, stop owed,
 // wave, 개수)와 멈춘 run의 상태 문구는 omo와 같다. 어떤 run을 보일지(끝나지 않은 run, snapshot을 읽지 못하면 tracking 줄)도 같다.
-// 1초 갱신은 머리 줄이 사건 없이 바뀔 수 있는 run(멈춘 run, stop owed인 run)이 있는 동안만 한다(`status-feed.ts`).
+// 1초 갱신은 머리 줄이 사건 없이 바뀔 수 있을 때(멈춘 run이 있음, tracking 줄을 보임)만, TUI가 따라가는 세션에서만 한다(`status-feed.ts`).
 import { excerptRendererText, normalizeRendererText } from "../memory/worker/renderer-text"
 
 const LABEL_MAX = 32
@@ -65,8 +65,8 @@ const PAUSED_RUN_ICON = "·"
 export interface LiveRunView {
   readonly rows: string[]
   /**
-   * 멈춘 run이나 stop owed인 run이 있다. 그 머리 줄(`resuming`, `stop owed`)은 run 사건 없이 바뀔 수 있다(lease 주인의 생존,
-   * 자식 task 기록). 이때 footer는 1초마다 다시 계산한다(omo `dag-status-ui.ts`의 `LIVE_REFRESH_MS`).
+   * 줄이 run 사건 없이 바뀔 수 있다. 멈춘 run의 머리 줄(`resuming`)은 lease 주인의 생존으로 바뀐다. tracking 줄은 다음에 snapshot을
+   * 읽으면 바뀐다(omo `render`도 tracking 줄을 그리는 동안 다시 그린다). 이때 footer는 1초마다 다시 계산한다(omo `LIVE_REFRESH_MS`).
    */
   readonly refresh: boolean
 }
@@ -81,12 +81,14 @@ export function liveRunView(manager: DagStatusManager, sessionId: string, isAliv
   const live = manager.list(sessionId)
     .filter((summary) => !TERMINAL_RUN_STATUSES.has(summary.status))
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.runId < b.runId ? -1 : a.runId > b.runId ? 1 : 0))
+  // `outstandingStop` 조건은 omo 원본 형태(stop owed 머리 줄)를 따른다. 지금 manager에서는 끝난 run에만 생기고(`outstanding-stop.ts`),
+  // 끝난 run은 위에서 걸렀으므로 살아 있는 run에는 생기지 않는다. 실제로 1초 갱신을 켜는 것은 멈춘 run과 tracking 줄이다.
   const refresh = live.some((summary) => summary.status === "paused" || summary.outstandingStop !== undefined)
   const rows = live.flatMap((summary) => {
     const snapshot = readSnapshot(manager, summary.runId, sessionId)
     return snapshot === undefined ? [] : [runHeaderRow(snapshot, isAlive)]
   })
-  if (rows.length === 0 && live.length > 0) return { rows: [trackingRow(live.length)], refresh }
+  if (rows.length === 0 && live.length > 0) return { rows: [trackingRow(live.length)], refresh: true }
   return { rows, refresh }
 }
 

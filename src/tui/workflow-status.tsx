@@ -6,7 +6,7 @@ import type { Plugin } from "@opencode/plugin/tui"
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
 import { safeHook } from "../hooks.ts"
 import type { Warn } from "../hooks.ts"
-import { workflowRpc } from "../rpc.ts"
+import { WORKFLOW_FOLLOW_HEARTBEAT_MS, workflowRpc } from "../rpc.ts"
 import type { WorkflowStatus } from "../rpc.ts"
 
 type Context = Plugin.Context
@@ -21,10 +21,23 @@ type Follower = {
   readonly sessionID: string
   readonly show: (rows: readonly string[]) => void
   turn: number
+  stopHeartbeat: () => void
 }
 
-/** 서버의 workflow 줄을 따라간다. 플러그인이나 workflow가 없는 서버의 세션은 빈 줄이다. */
-export function createWorkflowFeed(context: WorkflowFeedContext, warn: Warn) {
+/** 일정 간격으로 다시 부르는 timer 자리이다. 돌려주는 함수가 멈춘다. 시험은 sleep 없이 직접 부른다. */
+export type WorkflowRepeat = (callback: () => void, ms: number) => () => void
+
+const everyInterval: WorkflowRepeat = (callback, ms) => {
+  const handle = setInterval(callback, ms)
+  return () => clearInterval(handle)
+}
+
+/**
+ * 서버의 workflow 줄을 따라간다. 플러그인이나 workflow가 없는 서버의 세션은 빈 줄이다.
+ * 따라가는 동안 `status`를 `WORKFLOW_FOLLOW_HEARTBEAT_MS`마다 다시 부른다. 서버는 이것으로 TUI가 보는 세션을 알고, 그 세션에서만
+ * 1초 갱신을 한다(`src/workflow/status-feed.ts`).
+ */
+export function createWorkflowFeed(context: WorkflowFeedContext, warn: Warn, repeat: WorkflowRepeat = everyInterval) {
   const rpc = context.client.rpc(workflowRpc)
   const followers = new Set<Follower>()
 
@@ -62,14 +75,19 @@ export function createWorkflowFeed(context: WorkflowFeedContext, warn: Warn) {
 
   return {
     follow(sessionID: string, show: Follower["show"]) {
-      const follower: Follower = { sessionID, show, turn: 0 }
+      const follower: Follower = { sessionID, show, turn: 0, stopHeartbeat: () => undefined }
       followers.add(follower)
       load(follower)
-      return () => void followers.delete(follower)
+      follower.stopHeartbeat = repeat(() => load(follower), WORKFLOW_FOLLOW_HEARTBEAT_MS)
+      return () => {
+        follower.stopHeartbeat()
+        followers.delete(follower)
+      }
     },
     dispose() {
       unlisten()
       stop()
+      for (const follower of followers) follower.stopHeartbeat()
       followers.clear()
     },
   }
