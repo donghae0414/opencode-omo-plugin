@@ -297,6 +297,35 @@ test("#given a user-stopped run #when the server restarts #then the Stop is rest
   expect((await within(after.runtime.wait(s.runId, PARENT), "the run after restart")).status).toBe("completed")
 })
 
+test("#given a running run without a Stop #when the server restarts #then the boot wiring recovers it: the interrupted node is prompted to continue and the run completes", async () => {
+  const { host, stateDir } = world()
+  const runner = new ControlledRunner()
+  const w = await open(host, stateDir, runner)
+  cleanup.unshift(w.close)
+  const started = await w.runtime.manager.start({
+    parentSessionId: PARENT, rootSessionId: PARENT,
+    definition: { key: "restart-running", name: "restart running", nodes: [
+      { id: "a", prompt: "a", category: "quick" },
+      { id: "b", prompt: "b", category: "quick", dependsOn: ["a"] },
+    ] },
+  })
+  const runId = started.snapshot.runId as DagRunId
+  await within(runner.whenStarted(1), "node a starts")
+  await w.runtime.pauseForShutdown()
+  await w.close()
+  cleanup.shift()
+  runner.restart()
+
+  const after = await open(host, stateDir, runner)
+  cleanup.unshift(after.close)
+  // 재시작 복구는 `wireUserStop`이 멈춤 기록을 복원한 뒤에 부른다. 끊긴 노드 a는 같은 세션에서 이어 간다.
+  expect(runner.child("a").prompts.at(-1)?.text).toBe("Continue the interrupted task from where you left off.")
+  runner.settle("a", completed("a"))
+  await within(runner.whenStarted(2), "node b starts after the restart")
+  runner.settle("b", completed("b"))
+  expect((await within(after.runtime.wait(runId, PARENT), "the run after restart")).status).toBe("completed")
+})
+
 test("#given one slot, A running and B queued #when the user stops the parent and the server restarts #then B gets no prompt until the user's next message", async () => {
   const { host, stateDir } = world()
   const runner = new ControlledRunner()
