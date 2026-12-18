@@ -43,6 +43,8 @@ export interface DagRuntimeDeps {
   readonly holds: SessionHolds
   readonly loadSkills?: SkillLoader
   readonly wake?: (record: DagRunRecordV1, event: DagWakeEvent) => void
+  /** run 사건마다 부른다. TUI footer의 workflow 줄을 다시 만든다(`src/workflow/status-feed.ts`). omo 위젯의 `scheduleSync`와 같은 자리이다. */
+  readonly changed?: (record: DagRunRecordV1) => void
   readonly logger: ComponentLogger
   readonly nodeSpawnPolicy?: DagNodeSpawnPolicy
   readonly leaseWatch?: DagLeaseWatchOptions
@@ -203,15 +205,16 @@ export function createDagRuntime(deps: DagRuntimeDeps) {
     attach: waitSurface.attach,
   }
   function onEvent(event: DagRunEvent): void {
+    const record = baseStore.readCheckpoint<DagRunRecordV1>(event.runId)
+    if (record === null) return
+    deps.changed?.(record)
     switch (event.type) {
       case "dag.run.paused":
       case "dag.run.completed":
       case "dag.run.failed":
-      case "dag.run.cancelled": {
-        const record = baseStore.readCheckpoint<DagRunRecordV1>(event.runId)
-        if (record !== null) deps.wake?.(record, event)
+      case "dag.run.cancelled":
+        deps.wake?.(record, event)
         return
-      }
     }
   }
 

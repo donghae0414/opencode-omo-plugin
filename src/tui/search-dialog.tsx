@@ -108,7 +108,7 @@ export function SearchDialog(props: { readonly context: SearchDialogContext; rea
 }
 
 /**
- * `/search` 결과 알림을 패널로 연다. 결과의 출처 줄(`12. session <id> · <시각> · assistant`)은 80자를 넘는다. large dialog의
+ * `/search` 결과 알림을 패널로 연다. `/dag`의 run 목록과 wave 트리도 같은 패널로 연다(결정 Q7). 결과의 출처 줄(`12. session <id> · <시각> · assistant`)은 80자를 넘는다. large dialog의
  * 텍스트 폭은 80열이다. 그래서 가장 넓은 dialog(텍스트 폭 108열)를 쓴다. host는 dialog의 폭을 터미널 폭에 맞춘다.
  * host는 새 dialog를 늘 medium 크기로 연다. 그래서 크기는 연 뒤에 정한다.
  */

@@ -26,12 +26,15 @@ function serverWithBuiltinGoal() {
   }
 }
 
-test("claims one place, appended to the sidebar content", async () => {
+test("claims the sidebar content and the prompt footer status", async () => {
   // given / when
   const { host } = await launch()
 
   // then
-  expect(host.slots.map(({ render: _render, ...placement }) => placement)).toEqual([{ append: "sidebar.content" }])
+  expect(host.slots.map(({ render: _render, ...placement }) => placement)).toEqual([
+    { append: "sidebar.content" },
+    { append: "prompt.footer.status" },
+  ])
 })
 
 test("shows a pushed notice as a toast for its session", async () => {
@@ -52,6 +55,18 @@ test("shows a pushed search result as a dialog on the screen of its session", as
 
   // when
   await host.publishRpc(todoRpc, "notice", { ...notice, variant: "info", title: "/search", kind: "search" })
+
+  // then
+  expect({ dialogs: host.dialogs.length, toasts: host.toasts }).toEqual({ dialogs: 1, toasts: [] })
+})
+
+test("shows a pushed /dag text as a dialog on the screen of its session", async () => {
+  // given
+  const { host } = await launch()
+  host.navigate({ type: "session", sessionID: "s" })
+
+  // when
+  await host.publishRpc(todoRpc, "notice", { ...notice, variant: "info", title: "/dag", kind: "dag" })
 
   // then
   expect({ dialogs: host.dialogs.length, toasts: host.toasts }).toEqual({ dialogs: 1, toasts: [] })

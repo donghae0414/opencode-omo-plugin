@@ -40,7 +40,7 @@ const REVERT_EVENTS = ["session.revert.staged", "session.revert.cleared", "sessi
 
 /**
  * The TUI's live feed from the plugin's server part: the todo list and goal of every followed session, the server's notices
- * as toasts, a `/search` result list as a scrollable panel, and one warning per TUI launch while opencode's builtin goal is
+ * as toasts, a `/search` result list or `/dag` text as a scrollable panel, and one warning per TUI launch while opencode's builtin goal is
  * still enabled.
  */
 export function createTodoFeed(context: FeedContext, warn: Warn) {
@@ -97,7 +97,7 @@ export function createTodoFeed(context: FeedContext, warn: Warn) {
       })),
       rpc.events.on("notice", safeHook(warn, (event) => {
         const { title, message, variant, sessionID, kind } = event.data as OfSession<Notice>
-        if (kind === "search" && onScreen(sessionID)) return showSearchDialog(context, { title, message })
+        if ((kind === "search" || kind === "dag") && onScreen(sessionID)) return showSearchDialog(context, { title, message })
         context.ui.toast.show({ title, message, variant, sessionID })
       })),
     ]
