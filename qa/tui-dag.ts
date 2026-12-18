@@ -42,6 +42,8 @@ const TWO_RUNS = /▶ TUI dag( 2)? running wave 1\/[12] 0\/[12] done, 1 running 
 const HEAD = /\/dag +esc/
 const ESCAPE = "\x1b"
 const NOTICE_CAP_MS = 60_000
+/** footer의 run 머리 줄이다(아이콘과 run 이름). 대화와 제목에도 run 이름이 있으므로 이름만으로 찾지 않는다. */
+const FOOTER_ROW = /[▶◌◔·○✓✗⊘] TUI dag( 2)? (running|pending|paused|resuming|suspended)/
 /** 명령 팝업에 보이는 `/dag`의 설명이다. */
 const POPUP_TEXT = "List dag runs, or show"
 
@@ -148,8 +150,8 @@ async function run(): Promise<number> {
 
     // then: run이 끝나면 footer 줄이 사라진다
     await waitForRun(host, "done", (record) => record.runId === running.runId && record.status === "completed", 360_000)
-    const settled = await screen.until(() => view(screen), (current) => !current.screen.some((row) => row.includes("TUI dag ")))
-    check(settled && !settled.screen.some((row) => row.includes("TUI dag ")), "the footer line stayed after the run settled")
+    const settled = await screen.until(() => view(screen), (current) => !current.screen.some((row) => FOOTER_ROW.test(row)))
+    check(settled && !settled.screen.some((row) => FOOTER_ROW.test(row)), "the footer line stayed after the run settled")
     await shoot(env, screen, "footer-settled", settled)
     const done = await dag(env, tui, feed, running.runId, "detail-settled")
     receipt.detailSettled = done
