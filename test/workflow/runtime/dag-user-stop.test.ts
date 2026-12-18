@@ -3,7 +3,7 @@
 // 이 시험은 opencode 사건(`session.execution.interrupted`, reason `user`)과 `prompt` 훅으로 준다.
 // 노드 세션은 실제 opencode serve에서 본 동작을 따르는 ControlledRunner이다(qa/workflow-observe.ts, qa/workflow-stop-observe.ts).
 import { afterEach, expect, test } from "bun:test"
-import { mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { ServerEvent } from "../../helpers/fake-context.ts"
@@ -174,7 +174,7 @@ test("#given a user-stopped run #when the user sends the parent a message #then 
   expect(s.w.holds.getPauseState(PARENT).holds).toEqual([])
 })
 
-test("#given a resumed run #when the holds are released #then the node's empty hold record leaves the storage, the parent's stays while its pause record does, and deleting the parent removes it", async () => {
+test("#given a resumed run #when the holds are released #then the node's empty hold record leaves the storage, the parent's stays while its pause record does, and deleting the parent removes it with its pause record", async () => {
   const s = await stoppedOnB()
   await s.host.deliver(interrupted(PARENT))
   await within(s.w.settledPause(), "the Stop")
@@ -189,13 +189,16 @@ test("#given a resumed run #when the holds are released #then the node's empty h
   // 부모의 멈춤 기록은 순번을 보므로, 빈 hold 기록도 그 순번과 함께 남는다.
   expect(await s.host.context.storage.get(SESSION_HOLD_KEY_PREFIX + PARENT)).toMatchObject({ holds: [] })
 
+  expect(existsSync(join(s.stateDir, "pause", `${PARENT}.json`))).toBe(true)
   await s.host.deliver({ type: "session.deleted", data: { sessionID: PARENT } } as unknown as ServerEvent)
   await s.w.holds.settled()
   expect(await s.host.context.storage.get(SESSION_HOLD_KEY_PREFIX + PARENT)).toBeUndefined()
+  // 오너 결정: 지운 세션은 Resume할 수 없으므로 멈춤 기록 파일도 지운다.
+  expect(existsSync(join(s.stateDir, "pause", `${PARENT}.json`))).toBe(false)
   expect(s.w.holds.sessions()).not.toContain(PARENT)
 })
 
-test("#given a stopped session that no longer exists #when the server restarts #then its hold record is removed", async () => {
+test("#given a stopped session that no longer exists #when the server restarts #then its hold record and pause record are removed", async () => {
   const { host, stateDir } = world()
   const runner = new ControlledRunner()
   const w = await open(host, stateDir, runner)
@@ -203,12 +206,14 @@ test("#given a stopped session that no longer exists #when the server restarts #
   w.holds.stamp(GONE)
   await within(w.settledPause(), "the Stop of the missing session")
   await w.close()
+  expect(existsSync(join(stateDir, "pause", `${GONE}.json`))).toBe(true)
 
   const after = await open(host, stateDir, runner)
   cleanup.unshift(after.close)
   await after.holds.settled()
   expect(after.holds.sessions()).not.toContain(GONE)
   expect(await host.context.storage.get(SESSION_HOLD_KEY_PREFIX + GONE)).toBeUndefined()
+  expect(existsSync(join(stateDir, "pause", `${GONE}.json`))).toBe(false)
 })
 
 test("#given a running workflow #when the plugin interrupts a session itself, prompts a node, or another location's session is stopped #then neither counts as the user's Stop or Resume, nor does a Stop in another location", async () => {

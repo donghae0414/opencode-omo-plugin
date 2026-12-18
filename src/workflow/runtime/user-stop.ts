@@ -8,7 +8,7 @@
 // - opencode는 플러그인을 location마다 하나 만들고, 세션 사건은 모든 인스턴스에 온다. senpi의 hold 기록은 세션마다 하나이므로,
 //   이 인스턴스는 자기 location의 세션만 다룬다(실측: 다른 location의 인스턴스가 같은 Stop을 두 번 처리했다).
 import { existsSync } from "node:fs"
-import { readdir } from "node:fs/promises"
+import { readdir, rm } from "node:fs/promises"
 import { join } from "node:path"
 import type { Plugin } from "@opencode/plugin"
 import { safeHook, type Warn } from "../../hooks"
@@ -19,7 +19,9 @@ import type { SessionHolds } from "./session-holds"
 
 /** 부모 세션의 멈춤 기록(`PauseRegistry`, `pause/<sessionID>.json`)이 있는지 본다. hold 기록을 남길지 정한다(`SessionHolds`). */
 export const pauseRecorded = (stateDir: string) => (sessionID: string): boolean =>
-  existsSync(join(stateDir, "pause", `${sessionID}.json`))
+  existsSync(pauseRecordPath(stateDir, sessionID))
+
+const pauseRecordPath = (stateDir: string, sessionID: string) => join(stateDir, "pause", `${sessionID}.json`)
 
 export async function wireUserStop(ctx: Pick<Plugin.Context, "event"> & {
   readonly location: { readonly directory: string }
@@ -44,12 +46,19 @@ export async function wireUserStop(ctx: Pick<Plugin.Context, "event"> & {
     }
   }
   const ours = async (sessionID: string) => await locate(sessionID) === "ours"
+  // 오너 결정: 지운 세션은 Resume할 수 없으므로 hold 기록과 함께 그 세션의 멈춤 기록 파일도 지운다. omo는 멈춤 기록을
+  // 지우지 않는다. 멈춤 기록 경로에 쓸 수 없는 id(`PauseRegistry`와 같은 규칙)는 파일을 건드리지 않는다.
+  const forget = async (sessionID: string) => {
+    holds.forget(sessionID)
+    if (sessionID === "" || sessionID === "." || sessionID === ".." || /[\\/\0:]/.test(sessionID)) return
+    await rm(pauseRecordPath(deps.stateDir, sessionID), { force: true })
+  }
   // 스트림이 끝나거나 실패해도 Stop을 계속 받도록 노드 사건 구독과 같은 재구독 루프를 쓴다.
   const unsubscribe = subscribeUntilStopped(
     (signal) => ctx.event.subscribe({ signal, types: ["session.execution.interrupted", "session.deleted"] }),
     async (event) => {
-      // 지운 세션의 hold 기록은 쓸 곳이 없다. 노드 세션은 어댑터도 지운다(`task-manager.ts`).
-      if (event.type === "session.deleted") return holds.forget(event.data.sessionID)
+      // 지운 세션의 기록은 쓸 곳이 없다. 노드 세션의 hold 기록은 어댑터도 지운다(`task-manager.ts`).
+      if (event.type === "session.deleted") return forget(event.data.sessionID)
       const { data } = event
       if (data.reason !== "user" || deps.sessions.ownInterrupt(data.sessionID)) return
       if (await ours(data.sessionID)) holds.stamp(data.sessionID)
@@ -68,7 +77,7 @@ export async function wireUserStop(ctx: Pick<Plugin.Context, "event"> & {
   for (const sessionID of new Set([...holds.sessions(), ...registered])) {
     try {
       const where = await locate(sessionID)
-      if (where === "missing") holds.forget(sessionID)
+      if (where === "missing") await forget(sessionID)
       if (where !== "ours") continue
       await runPause.bridgeFor(sessionID).restore(sessionID)
       restored.push(sessionID)
