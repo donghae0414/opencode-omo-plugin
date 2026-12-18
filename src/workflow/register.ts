@@ -99,7 +99,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
       await taskManager.recoverDropped()
       await runtime.recover()
     })
-    stopUserStop = await wireUserStop(ctx, { stateDir, holds, runPause, sessions, recover, warn: deps.warn })
+    stopUserStop = await wireUserStop(ctx, { stateDir, holds, runPause, sessions, runtime, recover, warn: deps.warn })
     if (!settings.disabledTools.has(WORKFLOW_TOOL_NAME)) await registerDagTool(ctx.tool, runtime, refreshSkills)
   } catch (error) {
     stopUserStop()

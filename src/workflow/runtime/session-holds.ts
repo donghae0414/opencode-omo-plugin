@@ -175,6 +175,14 @@ export class SessionHolds {
     return { released: true, otherHoldLive: direct.length > observed.length }
   }
 
+  /**
+   * 취소한 노드 세션에서 부모 run이 건 hold를 푼다. senpi는 취소한 in-process 자식 세션을 닫으므로 그 hold도 같이 없어진다.
+   * opencode 노드 세션은 남고, 그 run의 Resume은 끝난 노드를 다시 열지 않는다. 그래서 여기서 푼다.
+   */
+  dropInherited(sessionId: string): void {
+    this.#release(sessionId, [INHERITED_KEY])
+  }
+
   /** 멈춘 자식에 맡긴 입력이다. Resume이 자식을 다시 시작할 때 전달한다. */
   holdInput(sessionId: string, parentSessionId: string, input: Omit<HeldInput, "entryId" | "delivered">): EngineHoldInputResult {
     if (this.inheritedOwner(sessionId)?.parentSessionId !== parentSessionId)

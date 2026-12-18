@@ -4,6 +4,9 @@
 // - senpi는 엔진 runtime 문맥이 세션마다 하나이고 bridge가 그 세션의 hold 기록을 읽는다. opencode 서버의 플러그인은 모든 세션에 하나이다.
 //   그래서 `bridgeFor`가 부모 세션마다 bridge 하나를 만들고, 그 bridge의 `getPauseState`는 그 세션의 hold 기록(`session-holds.ts`)을 읽는다.
 // - 대기 중 작업의 모델 lane 기록(`manager.concurrency`)은 opencode 어댑터에 없으므로 `admission`은 언제나 비어 있다.
+// - `cancel`: 어떤 원천에도 그 run이 없으면(끝난 run) 아무것도 하지 않는다. omo는 오류를 던진다. 그러나 `dag-runtime.ts`의 `cancel`은
+//   run을 취소한 뒤에 `forgetRun`을 부르므로, 사용자 Stop이 남긴 run 단위 participant(`held_admission`)에서 언제나 그 오류가 났다.
+//   그러면 부모의 run 울타리를 풀지 못했다.
 import { TERMINAL_STATUSES } from "../engine/lifecycle/context"
 import type { TaskManager } from "../engine/manager/manager-contract"
 import type { TaskPauseMethods } from "../engine/manager/run-pause"
@@ -206,7 +209,9 @@ export function createEngineRunPause(ports: {
             .refs(parentSessionId)
             .some((ref) => ref.kind === participant.runRef.kind && ref.id === participant.runRef.id),
         )
-        if (source?.cancel === undefined) throw new Error("held run cancellation port is not configured")
+        // 끝난 run은 원천의 `refs`에 없다. 취소할 것이 남지 않았다.
+        if (source === undefined) return
+        if (source.cancel === undefined) throw new Error("held run cancellation port is not configured")
         await source.cancel(parentSessionId, participant.runRef)
       }
     },

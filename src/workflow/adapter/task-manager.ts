@@ -165,6 +165,7 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
         const session = get(id)?.child_session_id
         if (session) await interrupt(session)
         runs.finish(task, { status: "cancelled", error_message: reason })
+        if (session) deps.holds.dropInherited(session)
         return { kind: "cancelled", task_id: id, previous_status: status }
       }
       const answer = cancel().finally(() => { runs.stopping.delete(id); cancelling.delete(id) })

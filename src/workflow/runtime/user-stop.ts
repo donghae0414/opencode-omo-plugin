@@ -14,6 +14,8 @@ import type { Plugin } from "@opencode/plugin"
 import { safeHook, type Warn } from "../../hooks"
 import { subscribeUntilStopped, WORKFLOW_PROMPT_METADATA } from "../adapter/opencode-sessions"
 import type { WorkflowSessionPort } from "../adapter/types"
+import { TERMINAL_DAG_RUN_STATUSES } from "../engine/dag/types"
+import type { DagRuntime } from "./dag-runtime"
 import type { EngineRunPause } from "./engine-run-pause"
 import type { SessionHolds } from "./session-holds"
 
@@ -31,6 +33,8 @@ export async function wireUserStop(ctx: Pick<Plugin.Context, "event"> & {
   readonly holds: SessionHolds
   readonly runPause: EngineRunPause
   readonly sessions: Pick<WorkflowSessionPort, "ownInterrupt">
+  /** 지운 부모 세션의 run을 찾고 취소한다. */
+  readonly runtime: Pick<DagRuntime, "manager" | "cancel">
   /** 끊긴 노드와 저장된 run의 재시작 복구이다. 멈춤 기록을 복원한 뒤, 재조정하기 전에 부른다. */
   readonly recover: () => Promise<void>
   readonly warn: Warn
@@ -46,9 +50,20 @@ export async function wireUserStop(ctx: Pick<Plugin.Context, "event"> & {
     }
   }
   const ours = async (sessionID: string) => await locate(sessionID) === "ours"
-  // 오너 결정: 지운 세션은 Resume할 수 없으므로 hold 기록과 함께 그 세션의 멈춤 기록 파일도 지운다. omo는 멈춤 기록을
-  // 지우지 않는다. 멈춤 기록 경로에 쓸 수 없는 id(`PauseRegistry`와 같은 규칙)는 파일을 건드리지 않는다.
+  // 오너 결정: 지운 세션은 Resume할 수 없고 run 결과를 받을 곳도 없다. 그래서 그 세션이 부모인 끝나지 않은 run(멈춘 run 포함)을
+  // 취소하고, hold 기록과 그 세션의 멈춤 기록 파일도 지운다. omo는 부모 세션 삭제를 받지 않으므로 run을 취소하지 않고 멈춤 기록도
+  // 지우지 않는다. 취소는 `dag-runtime.ts`의 `cancel`을 쓴다. 그 취소가 노드를 멈추고, 멈춤 기록에서 run을 빼고, 노드의 hold와
+  // 부모의 울타리를 푼다. 그래서 hold 기록을 지우기 전에 취소한다.
+  // 멈춤 기록 경로에 쓸 수 없는 id(`PauseRegistry`와 같은 규칙)는 파일을 건드리지 않는다.
   const forget = async (sessionID: string) => {
+    for (const run of deps.runtime.manager.list(sessionID)) {
+      if (TERMINAL_DAG_RUN_STATUSES.has(run.status)) continue
+      try {
+        await deps.runtime.cancel(sessionID, run.runId, "parent_session_deleted")
+      } catch (error) {
+        await warn(error)
+      }
+    }
     holds.forget(sessionID)
     if (sessionID === "" || sessionID === "." || sessionID === ".." || /[\\/\0:]/.test(sessionID)) return
     await rm(pauseRecordPath(deps.stateDir, sessionID), { force: true })

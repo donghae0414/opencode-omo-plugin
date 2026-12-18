@@ -69,7 +69,7 @@ async function open(host: ReturnType<typeof createFakeServerContext>, stateDir: 
     await taskManager.recoverDropped()
     await runtime.recover()
   }
-  const stop = await wireUserStop(host.context, { stateDir, holds, runPause, sessions: runner, recover, warn: (error) => { throw error } })
+  const stop = await wireUserStop(host.context, { stateDir, holds, runPause, sessions: runner, runtime, recover, warn: (error) => { throw error } })
   const close = async () => {
     stop()
     await wake.drain()
@@ -196,6 +196,41 @@ test("#given a resumed run #when the holds are released #then the node's empty h
   // 오너 결정: 지운 세션은 Resume할 수 없으므로 멈춤 기록 파일도 지운다.
   expect(existsSync(join(s.stateDir, "pause", `${PARENT}.json`))).toBe(false)
   expect(s.w.holds.sessions()).not.toContain(PARENT)
+})
+
+test("#given a user-stopped run #when the parent session is deleted #then the run is cancelled, no hold record is left, and after a restart nothing is paused, prompted or woken", async () => {
+  const s = await stoppedOnB()
+  await s.host.deliver(interrupted(PARENT))
+  await within(s.w.settledPause(), "the Stop")
+  const nodeSession = s.w.taskManager.get(s.bTask())?.child_session_id ?? ""
+
+  await s.host.context.session.remove({ sessionID: PARENT })
+  await s.host.deliver({ type: "session.deleted", data: { sessionID: PARENT } } as unknown as ServerEvent)
+  await s.w.holds.settled()
+
+  // 오너 결정: 지운 부모는 Resume할 수 없으므로 그 부모의 run을 취소한다. omo는 부모 세션 삭제를 받지 않는다.
+  expect(s.read().status).toBe("cancelled")
+  expect(s.w.taskManager.get(s.bTask())?.status).not.toBe("paused")
+  expect(await s.host.context.storage.get(SESSION_HOLD_KEY_PREFIX + nodeSession)).toBeUndefined()
+  expect(s.w.holds.sessions()).toEqual([])
+  expect(existsSync(join(s.stateDir, "pause", `${PARENT}.json`))).toBe(false)
+  await s.w.wake.drain()
+  const woken = s.w.wakes.length
+  await s.w.close()
+  cleanup.shift()
+  s.runner.restart()
+
+  const after = await open(s.host, s.stateDir, s.runner)
+  cleanup.unshift(after.close)
+  await after.holds.settled()
+  await after.wake.drain()
+  expect((after.runtime.manager.record(s.runId, PARENT) as DagRunRecordV1).status).toBe("cancelled")
+  expect(after.holds.sessions()).toEqual([])
+  expect((await s.host.context.storage.scan({ prefix: SESSION_HOLD_KEY_PREFIX })).entries).toEqual([])
+  expect(s.runner.startedSpecs.map((spec) => spec.prompt)).toEqual(["do a", "do b"])
+  expect(s.runner.child("b").prompts.at(-1)?.text).toBe("do b")
+  expect(after.wakes).toEqual([])
+  expect(s.w.wakes.length).toBe(woken)
 })
 
 test("#given a stopped session that no longer exists #when the server restarts #then its hold record and pause record are removed", async () => {
