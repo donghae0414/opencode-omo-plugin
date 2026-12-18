@@ -34,12 +34,12 @@ if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) throw new Error(`dag library: in
 const catalog = Object.keys(tools)
 if (!catalog.includes("read") || !catalog.includes("shell")) {
   throw new Error("dag library: this Code Mode has no tools.read or tools.shell (they need experimental.full_codemode). " +
-    `Run this with the shell tool; it prints the first ${name}.json in the lookup order ($OMO_DAG_LIBRARY entries, then $PWD/.omo/dags, then $HOME/.omo/dags): ` +
-    `(set -f; IFS=:; for d in $OMO_DAG_LIBRARY "$PWD/.omo/dags" "$HOME/.omo/dags"; do [ -n "$d" ] || continue; if [ -f "$d/${name}.json" ]; then echo "$d/${name}.json"; break; fi; done) ` +
+    `Run this with the shell tool (it needs a POSIX shell); it prints the first ${name}.json in the lookup order ($OMO_DAG_LIBRARY entries, then $PWD/.omo/dags, then $HOME/.omo/dags): ` +
+    `(set -f; case "$HOME$(uname -s 2>/dev/null)" in [A-Za-z]:*|*MINGW*|*MSYS*|*CYGWIN*) IFS=';' ;; *) IFS=: ;; esac; for d in $OMO_DAG_LIBRARY "$PWD/.omo/dags" "$HOME/.omo/dags"; do [ -n "$d" ] || continue; if [ -f "$d/${name}.json" ]; then echo "$d/${name}.json"; break; fi; done) ` +
     "Read only that file with the read tool, then use a program only for the key rotation, the placeholders and the workflow calls.")
 }
-const [library, pwd, home] = (await tools.shell({ command: 'printf "%s\\n" "$OMO_DAG_LIBRARY" "$PWD" "$HOME"' })).output.split("\n")
-const separator = /^[A-Za-z]:[\\/]/.test(home) ? ";" : ":"
+const [library, pwd, home, os] = (await tools.shell({ command: 'printf "%s\\n" "$OMO_DAG_LIBRARY" "$PWD" "$HOME" "$(uname -s 2>/dev/null)"' })).output.split("\n")
+const separator = /^[A-Za-z]:/.test(home) || /MINGW|MSYS|CYGWIN/.test(os) ? ";" : ":"
 const dirs = library.split(separator).filter((dir) => dir !== "")
 if (pwd !== "") dirs.push(`${pwd}/.omo/dags`)
 if (home !== "") dirs.push(`${home}/.omo/dags`)
