@@ -75,6 +75,8 @@ export class SessionHolds {
     private readonly storage: Pick<Plugin.Context["storage"], "get" | "set" | "remove" | "scan">,
     private readonly onChange: (sessionId: string, change: SessionHoldChange) => void,
     private readonly warn: (error: unknown) => void,
+    /** 멈춤 기록(`pause/<sessionID>.json`)이 있는 세션이다. 그 기록은 이 기록의 순번을 보므로, 빈 기록도 지우지 않는다. */
+    private readonly retained: (sessionId: string) => boolean,
   ) {}
 
   /** 이전 프로세스가 남긴 기록을 읽는다. 플러그인을 등록할 때 한 번 부른다. */
@@ -230,16 +232,20 @@ export class SessionHolds {
     const present = new Set(keys.filter((key) => ledger.holds.some((hold) => hold.key === key)))
     if (present.size === 0) return
     const next: Ledger = { ...ledger, holds: ledger.holds.filter((hold) => !present.has(hold.key)) }
+    const open = this.#open.has(sessionId)
     this.#write(sessionId, next)
     // A pause emits one `session_resumed` when it ends, however many `session_paused` it announced (senpi#6900); a
     // fence that outlives the pause resumes nothing (senpi#3811).
-    if (this.#open.has(sessionId) && !pausing(next.holds)) {
+    if (open && !pausing(next.holds)) {
       this.#open.delete(sessionId)
-      this.onChange(sessionId, { change: "resumed", ...this.getPauseState(sessionId) })
+      this.onChange(sessionId, { change: "resumed", pauseSeq: next.pauseSeq, holds: next.holds.map((hold) => ({ ...hold })) })
     }
   }
 
+  // hold와 맡긴 입력이 모두 비면 기록을 지운다. 저장소에 서버 재시작 뒤에 필요한 상태만 둔다(AGENTS.md 상태 저장 규칙 2).
+  // 멈춤 기록이 있는 세션은 순번을 0부터 다시 세면 새 Stop이 그 기록보다 낮은 순번이 되므로 남긴다.
   #write(sessionId: string, ledger: Ledger): void {
+    if (ledger.holds.length === 0 && ledger.inputs.length === 0 && !this.retained(sessionId)) return this.forget(sessionId)
     this.#ledgers.set(sessionId, ledger)
     this.#persist(sessionId, ledger)
   }

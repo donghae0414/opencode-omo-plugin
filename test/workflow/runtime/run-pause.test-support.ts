@@ -7,7 +7,7 @@ import { createFakeServerContext } from "../../helpers/fake-context"
 type PauseManager = Parameters<typeof createEngineRunPause>[0]["manager"]
 
 export function sessionHolds(onChange: (sessionId: string, change: SessionHoldChange) => void = () => undefined) {
-  return new SessionHolds(createFakeServerContext().context.storage, onChange, (error) => { throw error })
+  return new SessionHolds(createFakeServerContext().context.storage, onChange, (error) => { throw error }, () => false)
 }
 
 export function pauseDeps() {

@@ -15,8 +15,8 @@ import { AdmissionBarrier } from "../../../src/workflow/engine/pause/admission-b
 import { createDagRuntime } from "../../../src/workflow/runtime/dag-runtime"
 import { createDagWake } from "../../../src/workflow/runtime/dag-wake"
 import { createEngineRunPause } from "../../../src/workflow/runtime/engine-run-pause"
-import { SessionHolds, type SessionHoldChange } from "../../../src/workflow/runtime/session-holds"
-import { wireUserStop } from "../../../src/workflow/runtime/user-stop"
+import { SESSION_HOLD_KEY_PREFIX, SessionHolds, type SessionHoldChange } from "../../../src/workflow/runtime/session-holds"
+import { pauseRecorded, wireUserStop } from "../../../src/workflow/runtime/user-stop"
 import { createFakeServerContext } from "../../helpers/fake-context"
 import { completed, ControlledRunner } from "../engine/dag/__fixtures__/controlled-runner"
 import { within } from "./dag-runtime-recovery.test-support"
@@ -40,7 +40,7 @@ async function open(host: ReturnType<typeof createFakeServerContext>, stateDir: 
   const handled: { readonly change: SessionHoldChange["change"]; readonly done: Promise<void> }[] = []
   const holds = new SessionHolds(host.context.storage, (id, change) => {
     handled.push({ change: change.change, done: changed(id, change) })
-  }, (error) => { throw error })
+  }, (error) => { throw error }, pauseRecorded(stateDir))
   await holds.load()
   const barrier = new AdmissionBarrier()
   const wakes: { readonly text: string; readonly resume: boolean }[] = []
@@ -172,6 +172,43 @@ test("#given a user-stopped run #when the user sends the parent a message #then 
   await s.w.wake.drain()
   expect(s.w.wakes.at(-1)).toEqual({ text: expect.stringContaining("completed"), resume: true })
   expect(s.w.holds.getPauseState(PARENT).holds).toEqual([])
+})
+
+test("#given a resumed run #when the holds are released #then the node's empty hold record leaves the storage, the parent's stays while its pause record does, and deleting the parent removes it", async () => {
+  const s = await stoppedOnB()
+  await s.host.deliver(interrupted(PARENT))
+  await within(s.w.settledPause(), "the Stop")
+  const nodeSession = s.w.taskManager.get(s.bTask())?.child_session_id ?? ""
+  await s.w.holds.settled()
+  expect(await s.host.context.storage.get(SESSION_HOLD_KEY_PREFIX + nodeSession)).toBeDefined()
+
+  await s.host.fire("prompt", prompt(PARENT))
+  await within(s.w.settledResume(), "the Resume")
+  await s.w.holds.settled()
+  expect(await s.host.context.storage.get(SESSION_HOLD_KEY_PREFIX + nodeSession)).toBeUndefined()
+  // 부모의 멈춤 기록은 순번을 보므로, 빈 hold 기록도 그 순번과 함께 남는다.
+  expect(await s.host.context.storage.get(SESSION_HOLD_KEY_PREFIX + PARENT)).toMatchObject({ holds: [] })
+
+  await s.host.deliver({ type: "session.deleted", data: { sessionID: PARENT } } as unknown as ServerEvent)
+  await s.w.holds.settled()
+  expect(await s.host.context.storage.get(SESSION_HOLD_KEY_PREFIX + PARENT)).toBeUndefined()
+  expect(s.w.holds.sessions()).not.toContain(PARENT)
+})
+
+test("#given a stopped session that no longer exists #when the server restarts #then its hold record is removed", async () => {
+  const { host, stateDir } = world()
+  const runner = new ControlledRunner()
+  const w = await open(host, stateDir, runner)
+  const GONE = "gone-session"
+  w.holds.stamp(GONE)
+  await within(w.settledPause(), "the Stop of the missing session")
+  await w.close()
+
+  const after = await open(host, stateDir, runner)
+  cleanup.unshift(after.close)
+  await after.holds.settled()
+  expect(after.holds.sessions()).not.toContain(GONE)
+  expect(await host.context.storage.get(SESSION_HOLD_KEY_PREFIX + GONE)).toBeUndefined()
 })
 
 test("#given a running workflow #when the plugin interrupts a session itself, prompts a node, or another location's session is stopped #then neither counts as the user's Stop or Resume, nor does a Stop in another location", async () => {

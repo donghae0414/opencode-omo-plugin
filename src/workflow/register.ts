@@ -14,7 +14,7 @@ import { createDagWake, DAG_WAKE_MESSAGE_TYPE } from "./runtime/dag-wake"
 import { AdmissionBarrier } from "./engine/pause/admission-barrier"
 import { createEngineRunPause } from "./runtime/engine-run-pause"
 import { SessionHolds, type SessionHoldChange } from "./runtime/session-holds"
-import { wireUserStop } from "./runtime/user-stop"
+import { pauseRecorded, wireUserStop } from "./runtime/user-stop"
 import { registerDagTool } from "./tool/register-workflow-tool"
 import { WORKFLOW_TOOL_NAME } from "./tool/dag-tool"
 
@@ -29,7 +29,9 @@ type Dependencies = {
 export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, deps: Dependencies) {
   const projectDir = ctx.location.directory
   let holdChanged = (_sessionID: string, _change: SessionHoldChange): void => undefined
-  const holds = new SessionHolds(ctx.storage, (sessionID, change) => holdChanged(sessionID, change), deps.warn)
+  const stateDir = resolveStateDir({ project_dir: projectDir, task: settings.task })
+  const holds = new SessionHolds(ctx.storage, (sessionID, change) => holdChanged(sessionID, change), deps.warn,
+    pauseRecorded(stateDir))
   await holds.load()
   const wake = createDagWake({
     // senpi는 사용자 Stop이 있거나 run에 울타리가 있는 동안 깨우기를 턴 없이 기록에만 둔다(`holdsSource`, `holdsWake`).
@@ -55,7 +57,6 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
     loadSkills = createFsSkillLoader({ catalog: [...listed.data, ...bundled] })
   }
   const sessions = createWorkflowSessionPort(ctx, deps.warn)
-  const stateDir = resolveStateDir({ project_dir: projectDir, task: settings.task })
   const barrier = new AdmissionBarrier()
   const taskManager = createOpencodeTaskManager({
     sessions,
