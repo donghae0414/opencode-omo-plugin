@@ -46,35 +46,48 @@ export function createWorkflowSessionPort(ctx: Context, warn: Warn): WorkflowSes
       return messages.findLast((message) => message.type === "assistant")?.content
         .flatMap((part) => part.type === "text" ? [part.text] : []).join("\n")
     },
-    subscribe(listener) {
-      const controller = new AbortController()
-      const { signal } = controller
-      // 사건 하나의 실패나 끝난 스트림이 self-resume과 세션 삭제 사건을 끊지 않게, 구독을 멈출 때까지 다시 연다.
-      void (async () => {
-        while (!signal.aborted) {
-          let delivered = false
+    subscribe: (listener) => subscribeUntilStopped(
+      (signal) => ctx.event.subscribe({ signal, types: SESSION_EVENTS }),
+      ({ type, data }) => listener({ type, sessionID: data.sessionID }),
+      warn,
+    ),
+  }
+}
+
+/**
+ * 사건 구독을 멈출 때까지 연다. 사건 하나의 처리 실패는 알리고 다음 사건을 받는다. 스트림이 끝나거나 실패하면 다시 연다.
+ * 노드 세션 사건(self-resume, 세션 삭제)과 사용자 Stop 사건(`runtime/user-stop.ts`)이 쓴다.
+ */
+export function subscribeUntilStopped<E>(
+  open: (signal: AbortSignal) => AsyncIterable<E>,
+  listener: (event: E) => void | Promise<void>,
+  warn: Warn,
+): () => void {
+  const controller = new AbortController()
+  const { signal } = controller
+  void (async () => {
+    while (!signal.aborted) {
+      let delivered = false
+      try {
+        for await (const event of open(signal)) {
+          if (signal.aborted) return
+          delivered = true
           try {
-            for await (const { type, data } of ctx.event.subscribe({ signal, types: SESSION_EVENTS })) {
-              if (signal.aborted) return
-              delivered = true
-              try {
-                listener({ type, sessionID: data.sessionID })
-              } catch (error) {
-                await warn(error)
-              }
-            }
+            await listener(event)
           } catch (error) {
-            if (signal.aborted) return
             await warn(error)
           }
-          // 사건 없이 끝난 스트림은 잠깐 기다린 뒤 다시 연다. 바로 끝나는 스트림으로 쉬지 않고 돌지 않는다.
-          if (!delivered) await new Promise<void>((resolve) => {
-            const timer = setTimeout(resolve, RESUBSCRIBE_DELAY_MS)
-            signal.addEventListener("abort", () => { clearTimeout(timer); resolve() }, { once: true })
-          })
         }
-      })()
-      return () => controller.abort()
-    },
-  }
+      } catch (error) {
+        if (signal.aborted) return
+        await warn(error)
+      }
+      // 사건 없이 끝난 스트림은 잠깐 기다린 뒤 다시 연다. 바로 끝나는 스트림으로 쉬지 않고 돌지 않는다.
+      if (!delivered) await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, RESUBSCRIBE_DELAY_MS)
+        signal.addEventListener("abort", () => { clearTimeout(timer); resolve() }, { once: true })
+      })
+    }
+  })()
+  return () => controller.abort()
 }

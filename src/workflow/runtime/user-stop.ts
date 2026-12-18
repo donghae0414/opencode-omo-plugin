@@ -11,7 +11,7 @@ import { readdir } from "node:fs/promises"
 import { join } from "node:path"
 import type { Plugin } from "@opencode/plugin"
 import { safeHook, type Warn } from "../../hooks"
-import { WORKFLOW_PROMPT_METADATA } from "../adapter/opencode-sessions"
+import { subscribeUntilStopped, WORKFLOW_PROMPT_METADATA } from "../adapter/opencode-sessions"
 import type { WorkflowSessionPort } from "../adapter/types"
 import type { EngineRunPause } from "./engine-run-pause"
 import type { SessionHolds } from "./session-holds"
@@ -38,14 +38,15 @@ export async function wireUserStop(ctx: Pick<Plugin.Context, "event"> & {
       throw error
     }
   }
-  const controller = new AbortController()
-  void (async () => {
-    for await (const event of ctx.event.subscribe({ signal: controller.signal, types: ["session.execution.interrupted"] })) {
-      if (event.data.reason !== "user" || deps.sessions.ownInterrupt(event.data.sessionID)) continue
-      if (await ours(event.data.sessionID).catch(async (error: unknown) => { await warn(error); return false }))
-        holds.stamp(event.data.sessionID)
-    }
-  })().catch(warn)
+  // 스트림이 끝나거나 실패해도 Stop을 계속 받도록 노드 사건 구독과 같은 재구독 루프를 쓴다.
+  const unsubscribe = subscribeUntilStopped(
+    (signal) => ctx.event.subscribe({ signal, types: ["session.execution.interrupted"] }),
+    async ({ data }) => {
+      if (data.reason !== "user" || deps.sessions.ownInterrupt(data.sessionID)) return
+      if (await ours(data.sessionID)) holds.stamp(data.sessionID)
+    },
+    warn,
+  )
   await ctx.session.hook("prompt", safeHook(warn, async ({ sessionID, metadata }) => {
     if (metadata?.[WORKFLOW_PROMPT_METADATA] === true || !await ours(sessionID)) return
     holds.releaseAll(sessionID)
@@ -74,5 +75,5 @@ export async function wireUserStop(ctx: Pick<Plugin.Context, "event"> & {
       await warn(error)
     }
   }
-  return () => controller.abort()
+  return unsubscribe
 }
