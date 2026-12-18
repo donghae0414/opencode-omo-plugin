@@ -1,7 +1,8 @@
 // omo packages/senpi-task/src/manager/run-pause.ts (oh-my-openagent 26b30fd7af)의 `createTaskRunPause`를 opencode 노드 세션에 맞췄다.
 // senpi는 자식 엔진이 스스로 턴을 멈추고(`pauseForRun`) 다시 이어 간다(`resumeForRun`). opencode에는 그 짝이 없으므로 플러그인이 한다:
 // - 멈춤: 노드 세션에 부모 run의 hold(`inherited_hold`)를 걸고, 기록을 `paused`로 쓴 뒤 세션 실행을 interrupt한다.
-//   기록이 `paused`이므로 끊긴 실행의 결과(`interrupted`)는 노드를 끝내지 않는다(`Executions.finish`).
+//   기록이 `paused`이므로 끊긴 실행의 결과(`interrupted`)는 노드를 끝내지 않는다(`Executions.fold`). 멈춘 노드가 다시 실행을 시작하면
+//   어댑터가 다시 interrupt한다(`task-manager.ts`).
 // - 재개: hold를 풀고, 기록을 `running`으로 되돌리고, 노드 세션에 이어 가라는 프롬프트를 보낸 뒤 다시 지켜본다.
 //   맡긴 guidance는 그 프롬프트 뒤에 붙인다.
 // 노드 세션은 서버에 남으므로 omo의 재생성(`restorePausedChild`)은 필요 없다. 다른 프로세스의 기록은 그 프로세스가 끝났을 때만 가져온다.
