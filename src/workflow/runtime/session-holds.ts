@@ -147,7 +147,7 @@ export class SessionHolds {
     const current = this.inheritedOwner(sessionId)
     if (current !== undefined && current.parentSessionId !== owner.parentSessionId) return { refused: "wrong_parent" }
     const highWater = Math.max(current?.highWater ?? 0, owner.parentPauseSeq)
-    // A raised pause replaces the held record in place: the session never stops being held (senpi#3944).
+    // 올라간 멈춤은 hold 기록을 그 자리에서 바꾼다. 세션은 멈춘 상태를 잠시도 벗어나지 않는다(senpi#3944).
     this.#add(sessionId, {
       kind: "inherited_hold",
       key: INHERITED_KEY,
@@ -219,8 +219,8 @@ export class SessionHolds {
       holds: [...ledger.holds.filter((entry) => entry.key !== hold.key), hold],
     }
     this.#write(sessionId, next)
-    // A run fence alone does not pause the session, so it emits no `session_paused` (senpi#3811). Any other hold
-    // announces its seq, even while already paused: Resume quotes that seq (senpi#6900).
+    // run 울타리 하나만으로는 세션이 멈추지 않으므로 `session_paused`를 보내지 않는다(senpi#3811). 다른 hold는 이미 멈춘
+    // 동안에도 그 순번을 알린다. Resume이 그 순번을 쓴다(senpi#6900).
     if (hold.kind !== "run_fence" && current === undefined && pausing(next.holds)) {
       this.#open.add(sessionId)
       this.onChange(sessionId, { change: "paused", ...this.getPauseState(sessionId) })
@@ -234,8 +234,8 @@ export class SessionHolds {
     const next: Ledger = { ...ledger, holds: ledger.holds.filter((hold) => !present.has(hold.key)) }
     const open = this.#open.has(sessionId)
     this.#write(sessionId, next)
-    // A pause emits one `session_resumed` when it ends, however many `session_paused` it announced (senpi#6900); a
-    // fence that outlives the pause resumes nothing (senpi#3811).
+    // 멈춤은 `session_paused`를 몇 번 알렸든 끝날 때 `session_resumed`를 한 번 보낸다(senpi#6900). 멈춤보다 오래 남는
+    // 울타리는 아무것도 다시 시작하지 않는다(senpi#3811).
     if (open && !pausing(next.holds)) {
       this.#open.delete(sessionId)
       this.onChange(sessionId, { change: "resumed", pauseSeq: next.pauseSeq, holds: next.holds.map((hold) => ({ ...hold })) })

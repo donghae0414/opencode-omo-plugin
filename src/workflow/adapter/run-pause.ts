@@ -46,7 +46,7 @@ export function createNodeRunPause(runs: Executions, ports: {
     return record
   }
 
-  // The owner is saved on the record so a restarted host re-holds the child under exactly this run.
+  // 소유자를 기록에 둔다. 다시 시작한 호스트가 이 run 아래에서 그 자식을 다시 멈추게 한다.
   function remember(taskId: string, owner: RunPauseOwner): void {
     store.mutate(taskId, (fresh) => ({
       ...fresh,
@@ -129,8 +129,8 @@ export function createNodeRunPause(runs: Executions, ports: {
     return sessionID === undefined ? undefined : ports.holds.observe(sessionID, parentSessionId)
   }
 
-  // A child the run recorded as lost may still be held by its hold record (the pause failed after the
-  // hold landed). Release it with the cutoff the record reports now.
+  // run이 잃은 것으로 적은 자식도 hold 기록에는 아직 멈춘 채일 수 있다(hold를 건 뒤 멈춤이 실패한 경우).
+  // 지금 기록이 알려 주는 순번 한계로 푼다.
   async function resumeLostTask(taskId: string, request: LostResumeRequest): Promise<LostResumeResult> {
     const record = load(taskId)
     if (record.status !== "running" && record.status !== "paused") return { notHeld: true }
@@ -159,7 +159,7 @@ export function createNodeRunPause(runs: Executions, ports: {
     return ports.holds.holdInput(sessionID, owner.parentSessionId, input)
   }
 
-  // A paused child the run's Resume could not reach, with no live session left: its run ends as an error.
+  // run의 Resume이 닿지 못했고 살아 있는 세션도 없는 멈춘 자식이다. 그 run은 오류로 끝난다.
   function endLostPausedTask(taskId: string, reason: string): boolean {
     if (records.resident.has(taskId)) return false
     let ended = false
