@@ -3,7 +3,7 @@ import type { QaHost, Session } from "../lib/e2e-host.ts"
 import type { Notice } from "../../src/goal/notice.ts"
 import type { WorkflowStatus } from "../../src/rpc.ts"
 import { until } from "./e36.ts"
-import { node, nodePrompt, startText, waitForRun, workflowCalls } from "./workflow-support.ts"
+import { node, nodePrompt, startText, waitForRun } from "./workflow-support.ts"
 
 // E107~E108: workflow 화면(omo `dag-commands.ts`, `dag-status-row-format.ts`, `dag-status-paused.ts`, 결정 Q7).
 // E107은 `/dag` 명령의 텍스트와 패널 표시를, E108은 TUI footer가 읽는 workflow 줄을 실제 서버에서 본다.
@@ -116,8 +116,11 @@ export async function e108(host: QaHost) {
 
   // 사용자 Stop(부모 interrupt): run은 paused이고 줄은 남는다. omo처럼 멈춘 run도 살아 있는 run이다.
   // E102처럼 부모가 `wait`(detach false)로 run을 기다리는 동안 멈춘다. `start` 호출 중의 interrupt는 곧 다시 이어 갔다(실측).
-  const waiting = await until(async () => (await workflowCalls(host, session, "parent calls")).some((part) =>
-    part.state.status === "running" && JSON.stringify(part).includes('"action":"wait"')) || undefined, 120_000, host.options.signal)
+  // 모델은 `workflow`를 직접 부르거나 Code Mode `execute` 안에서 부른다(실측 E93). 두 경우의 실행 중인 `wait`를 본다.
+  const waitCall = /action\\?"?\s*:\s*\\?"wait/
+  const waiting = await until(async () => (await host.transcript(session, "parent calls")).some((message) => message.type === "assistant" &&
+    message.content.some((part) => part.type === "tool" && (part.name === "workflow" || part.name === "execute") &&
+      part.state.status === "running" && waitCall.test(JSON.stringify(part.state.input)))) || undefined, 120_000, host.options.signal)
   check(waiting, "the parent never waited on the run")
   const stopCursor = feed.events.length
   const answer = await host.env.request(`/api/session/${session.sessionID}/interrupt`, { method: "POST" }) as { readonly interrupted?: boolean }
