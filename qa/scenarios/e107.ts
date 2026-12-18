@@ -3,7 +3,7 @@ import type { QaHost, Session } from "../lib/e2e-host.ts"
 import type { Notice } from "../../src/goal/notice.ts"
 import type { WorkflowStatus } from "../../src/rpc.ts"
 import { until } from "./e36.ts"
-import { node, nodePrompt, startText, waitForRun } from "./workflow-support.ts"
+import { node, nodePrompt, runEvents, startText, waitForRun } from "./workflow-support.ts"
 
 // E107~E108: workflow 화면(omo `dag-commands.ts`, `dag-status-row-format.ts`, `dag-status-paused.ts`, 결정 Q7).
 // E107은 `/dag` 명령의 텍스트와 패널 표시를, E108은 TUI footer가 읽는 workflow 줄을 실제 서버에서 본다.
@@ -134,9 +134,30 @@ export async function e108(host: QaHost) {
 
   // Resume(사람의 다음 메시지): run이 끝나면 줄이 사라지고, 빈 줄이 사건으로 온다.
   const resumeCursor = feed.events.length
+  // 관측만 한다(검사 아님): Resume 뒤에 서버가 보낸 줄과 받은 시각, run 사건의 시각이다. lease claim(`run-acquisition.ts`)은 run 사건
+  // 없이 checkpoint만 쓴다. 그래서 `resuming` 줄은 사건 없는 갱신(checkpoint 쓰기, 1초 갱신)으로 올 수 있다.
+  const pushed: { readonly at: string; readonly rows: readonly string[] }[] = []
+  const recording = (async () => {
+    for (let cursor = resumeCursor; ;) {
+      const event = await feed.wait(`rpc.${WORKFLOW_RPC}.changed` as never, { after: cursor,
+        match: (item: unknown) => (item as Event).data?.sessionID === session.sessionID }) as unknown as Event
+      cursor = feed.events.indexOf(event as never) + 1
+      const rows = event.data?.rows as readonly string[]
+      pushed.push({ at: new Date().toISOString(), rows })
+      if (rows.length === 0) return
+    }
+  })()
+  // 시나리오가 아래에서 실패하면 아무도 이 기록을 기다리지 않는다. 그때 feed를 닫으면 기다리던 wait가 거부되는데, 이 거부가
+  // 처리되지 않은 거부로 남지 않게 한다. 성공 경로는 아래에서 `await recording`으로 거부를 그대로 받는다.
+  recording.catch(() => undefined)
   await host.prompt(session, "The workflow run resumes on its own now. Reply with the single word OK and call no tools.")
   await waitForRun(host, "done", (run) => run.runId === running.runId && run.status === "completed", 360_000)
   await changed(resumeCursor, "settled", (rows) => rows.length === 0)
+  await recording
+  host.observations["changed:after resume"] = pushed
+  host.observations["run events after resume"] = (await runEvents(host, running.runId))
+    .filter((event) => Date.parse(String(event.at)) >= Date.parse(pushed[0]?.at ?? "") - 60_000)
+    .map((event) => ({ type: event.type, at: event.at, ...(event.nodeId === undefined ? {} : { nodeId: event.nodeId }) }))
   check((await status("settled")).length === 0, "rows remain after the run settled")
   await host.idle(session)
 }

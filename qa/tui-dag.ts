@@ -1,7 +1,7 @@
 // 이 플러그인을 로드한 실제 opencode TUI에서 workflow 화면(결정 Q7)을 확인하고 찍는다. 모델(openai/gpt-6-luna)을 부르므로 로그인이 필요하다.
 // TUI 프롬프트로 workflow run 두 개를 시작한다(`TUI dag`: 노드 long은 `sleep 60`, after는 long 뒤. `TUI dag 2`: 노드 short는
 // `sleep 20`). 그 뒤:
-// - 두 run이 도는 동안 prompt footer는 가장 최근 run의 omo 머리 줄과 `+1 more` 한 줄이다(`footer-two-runs`, 오너 결정).
+// - 두 run이 도는 동안 prompt footer는 가장 최근에 만든 run(`TUI dag 2`)의 omo 머리 줄과 `+1 more` 한 줄이다(`footer-two-runs`, 오너 결정).
 // - `/dag`는 run 목록을, `/dag <run_id>`는 wave 트리를 스크롤 패널로 연다(`dag-list`, `dag-detail`). 패널의 텍스트는 서버가 보낸
 //   notice의 텍스트와 같다.
 // - `TUI dag 2`가 끝나면 footer는 `TUI dag`의 머리 줄 하나이다(`footer-live`).
@@ -36,8 +36,8 @@ const SECOND = {
 } as const
 const START = `Call the workflow tool exactly twice, each time with action "start": first with this exact definition: ${JSON.stringify(DEFINITION)}, then with this exact definition: ${JSON.stringify(SECOND)}. Then end your turn without any other tool call.`
 const LIVE_ROW = "▶ TUI dag running wave 1/2 0/2 done, 1 running"
-/** 두 run이 살아 있을 때의 footer 줄: 가장 최근 run의 머리 줄과 나머지 수이다(오너 결정). */
-const TWO_RUNS = /▶ TUI dag( 2)? running wave 1\/[12] 0\/[12] done, 1 running \+1 more/
+/** 두 run이 살아 있을 때의 footer 줄: 가장 최근에 만든 run의 머리 줄과 나머지 수이다(오너 결정). */
+const TWO_RUNS = /▶ TUI dag 2 running wave 1\/1 0\/1 done, 1 running \+1 more/
 /** 패널의 머리 행: 제목, 빈칸, 닫는 키이다. */
 const HEAD = /\/dag +esc/
 const ESCAPE = "\x1b"
@@ -123,7 +123,7 @@ async function run(): Promise<number> {
       record.nodes.some((item) => item.id === "short" && item.state === "running"))
     receipt.runIds = [running.runId, second.runId]
 
-    // then: 두 run이 살아 있으면 footer는 가장 최근 run의 머리 줄 뒤에 `+1 more`이다
+    // then: 두 run이 살아 있으면 footer는 가장 최근에 만든 run의 머리 줄 뒤에 `+1 more`이다
     const two = await screen.until(() => view(screen), (current) => current.screen.some((row) => TWO_RUNS.test(row)))
     check(two && two.screen.some((row) => TWO_RUNS.test(row)), `the footer did not show two runs as ${TWO_RUNS}`)
     receipt.footerTwoRuns = two.screen.find((row) => TWO_RUNS.test(row))
