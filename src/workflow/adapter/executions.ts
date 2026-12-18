@@ -1,6 +1,7 @@
 // omo packages/senpi-task/src/manager/manager-outcome.ts (oh-my-openagent 26b30fd7af)의 시작과 결과 처리을 opencode 세션에 맞췄다.
 import { internalSessionMetadata } from "../../internal-session"
 import { isTerminalRecord } from "../engine/manager/manager-helpers"
+import type { AdmissionTicket } from "../engine/pause/admission-barrier"
 import type { TaskRecord } from "../engine/state"
 import { ModelSlots } from "./admission"
 import { TaskRecords } from "./task-records"
@@ -86,13 +87,14 @@ export class Executions {
     }
   }
 
-  launch = (record: TaskRecord) => {
-    const pending = this.start(record).finally(() => this.starting.delete(record.task_id))
+  /** `ticket`은 시작을 허락한 admission이다(`ownedStarter`). 그 ticket이 Resume의 credential로 들어왔으면 Resume 중에도 시작한다. */
+  launch = (record: TaskRecord, ticket?: AdmissionTicket) => {
+    const pending = this.start(record, ticket).finally(() => this.starting.delete(record.task_id))
     this.starting.set(record.task_id, pending)
     return pending
   }
 
-  private async start(record: TaskRecord) {
+  private async start(record: TaskRecord, ticket: AdmissionTicket | undefined) {
     const { owner, task_id: id, resolved_model: model, spawn_spec: spec } = record
     try {
       if (!owner || !spec || !record.agent_type) throw new Error("Missing workflow start spec")
@@ -103,7 +105,7 @@ export class Executions {
         metadata: { ...internalSessionMetadata("workflow"), runId: owner.runId, nodeId: owner.nodeId, taskId: id },
       })).id
       if (this.records.disposed.signal.aborted || this.stopping.has(id)) return
-      if (this.#admissionHeld(record)) {
+      if (ticket === undefined ? this.#admissionHeld(record) : ticket.check().kind === "held") {
         this.records.store.mutate(id, (task) => task.status !== "pending" ? task : { ...task, child_session_id: sessionID })
         this.held.add(id)
         return

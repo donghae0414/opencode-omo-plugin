@@ -4,7 +4,7 @@
 //   플러그인이 노드 세션에 보낸 interrupt도 같은 사건이므로 뺀다(`ownInterrupt`). 쉬고 있는 세션의 interrupt는 사건이 없다.
 // - Resume: 그 세션에 사람이 보낸 프롬프트이다(`prompt` 훅). synthetic 메시지는 이 훅을 지나지 않는다(opencode core `session/prompt.ts`).
 // - 프롬프트마다 놓친 Resume을 다시 확인한다(omo `before_agent_start`의 `releaseStale`).
-// - 플러그인이 시작할 때 이전 프로세스의 Stop을 복원한다(omo `session_start`의 `restore`와 `reconciled`).
+// - 플러그인이 시작할 때 이전 프로세스의 Stop을 복원한다(omo `session_start`의 `restore`와 `reconciled`). 재시작 복구(`recover`)는 그 둘 사이에 한다.
 // - opencode는 플러그인을 location마다 하나 만들고, 세션 사건은 모든 인스턴스에 온다. senpi의 hold 기록은 세션마다 하나이므로,
 //   이 인스턴스는 자기 location의 세션만 다룬다(실측: 다른 location의 인스턴스가 같은 Stop을 두 번 처리했다).
 import { readdir } from "node:fs/promises"
@@ -24,6 +24,8 @@ export async function wireUserStop(ctx: Pick<Plugin.Context, "event"> & {
   readonly holds: SessionHolds
   readonly runPause: EngineRunPause
   readonly sessions: Pick<WorkflowSessionPort, "ownInterrupt">
+  /** 끊긴 노드와 저장된 run의 재시작 복구이다. 멈춤 기록을 복원한 뒤, 재조정하기 전에 부른다. */
+  readonly recover: () => Promise<void>
   readonly warn: Warn
 }): Promise<() => void> {
   const { holds, runPause, warn } = deps
@@ -52,12 +54,22 @@ export async function wireUserStop(ctx: Pick<Plugin.Context, "event"> & {
   }))
   const registered = (await readdir(join(deps.stateDir, "pause")).catch(() => [] as string[]))
     .filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length))
+  const restored: string[] = []
   for (const sessionID of new Set([...holds.sessions(), ...registered])) {
     try {
       if (!await ours(sessionID)) continue
-      const bridge = runPause.bridgeFor(sessionID)
-      await bridge.restore(sessionID)
-      await bridge.reconciled(sessionID)
+      await runPause.bridgeFor(sessionID).restore(sessionID)
+      restored.push(sessionID)
+    } catch (error) {
+      await warn(error)
+    }
+  }
+  // 복원이 멈춘 run의 admission barrier를 닫은 뒤에 복구한다. 먼저 복구하면 Stop 동안 대기열에 있던 노드가
+  // 열린 barrier를 보고 첫 프롬프트를 받는다. 재조정은 복구한 run과 노드를 보므로 복구 뒤에 한다.
+  await deps.recover()
+  for (const sessionID of restored) {
+    try {
+      await runPause.bridgeFor(sessionID).reconciled(sessionID)
     } catch (error) {
       await warn(error)
     }

@@ -35,7 +35,7 @@ const prompt = (sessionID: string, metadata?: Record<string, unknown>) =>
   ({ sessionID, messageID: "msg_user", prompt: { text: "continue please" }, delivery: "steer", metadata }) as never
 
 /** 한 서버 프로세스의 workflow이다. 같은 `host`(저장소)와 상태 디렉터리로 다시 열면 재시작이다. */
-async function open(host: ReturnType<typeof createFakeServerContext>, stateDir: string, runner: ControlledRunner) {
+async function open(host: ReturnType<typeof createFakeServerContext>, stateDir: string, runner: ControlledRunner, concurrency = 4) {
   let changed = (_id: string, _change: SessionHoldChange): Promise<void> => Promise.resolve()
   const handled: { readonly change: SessionHoldChange["change"]; readonly done: Promise<void> }[] = []
   const holds = new SessionHolds(host.context.storage, (id, change) => {
@@ -53,7 +53,7 @@ async function open(host: ReturnType<typeof createFakeServerContext>, stateDir: 
     notify: (_sessionID, text) => { toasts.push(text) },
   })
   const taskManager = createOpencodeTaskManager({
-    stateDir, sessions: runner, defaultConcurrency: 4, barrier, holds, warn: (error) => { throw error },
+    stateDir, sessions: runner, defaultConcurrency: concurrency, barrier, holds, warn: (error) => { throw error },
     route: async (spec) => ({ agent: "test", prompt: "do " + spec.prompt }),
   })
   const runPause = createEngineRunPause({
@@ -65,9 +65,11 @@ async function open(host: ReturnType<typeof createFakeServerContext>, stateDir: 
     projectDir: stateDir, settings: { state_dir: stateDir }, taskManager, runPause, barrier, holds,
     wake: wake.onRunEvent, logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
   })
-  await taskManager.recoverDropped()
-  await runtime.recover()
-  const stop = await wireUserStop(host.context, { stateDir, holds, runPause, sessions: runner, warn: (error) => { throw error } })
+  const recover = async () => {
+    await taskManager.recoverDropped()
+    await runtime.recover()
+  }
+  const stop = await wireUserStop(host.context, { stateDir, holds, runPause, sessions: runner, recover, warn: (error) => { throw error } })
   const close = async () => {
     stop()
     await wake.drain()
@@ -216,4 +218,40 @@ test("#given a user-stopped run #when the server restarts #then the Stop is rest
   await within(s.runner.whenStarted(3), "node c starts after restart")
   s.runner.settle("c", completed("c"))
   expect((await within(after.runtime.wait(s.runId, PARENT), "the run after restart")).status).toBe("completed")
+})
+
+test("#given one slot, A running and B queued #when the user stops the parent and the server restarts #then B gets no prompt until the user's next message", async () => {
+  const { host, stateDir } = world()
+  const runner = new ControlledRunner()
+  const w = await open(host, stateDir, runner, 1)
+  cleanup.unshift(w.close)
+  const started = await w.runtime.manager.start({
+    parentSessionId: PARENT, rootSessionId: PARENT,
+    definition: { key: "stop-queued-node", name: "stop queued node", nodes: [
+      { id: "a", prompt: "a", category: "quick" },
+      { id: "b", prompt: "b", category: "quick" },
+    ] },
+  })
+  const runId = started.snapshot.runId as DagRunId
+  await within(runner.whenStarted(1), "node a starts")
+  await host.deliver(interrupted(PARENT))
+  await within(w.settledPause(), "the Stop")
+  await w.runtime.pauseForShutdown()
+  await w.close()
+  cleanup.shift()
+  runner.restart()
+
+  const after = await open(host, stateDir, runner, 1)
+  cleanup.unshift(after.close)
+  // 멈춤 기록을 복원해 admission barrier를 닫은 뒤에 끊긴 노드와 run을 복구한다. 그래서 대기열의 B는 시작하지 않는다.
+  expect((after.runtime.manager.record(runId, PARENT) as DagRunRecordV1).status).toBe("paused")
+  expect(runner.startedSpecs.map((spec) => spec.prompt)).toEqual(["do a"])
+
+  await host.fire("prompt", prompt(PARENT))
+  await within(after.settledResume(), "the Resume after restart")
+  runner.settle("a", completed("a"))
+  await within(runner.whenStarted(2), "node b starts after the Resume")
+  runner.settle("b", completed("b"))
+  expect((await within(after.runtime.wait(runId, PARENT), "the run")).status).toBe("completed")
+  expect(runner.startedSpecs.map((spec) => spec.prompt)).toEqual(["do a", "do b"])
 })
