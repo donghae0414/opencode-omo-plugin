@@ -24,3 +24,5 @@ export const defaultSignaller: ProcessSignaller = {
     }
   },
 }
+
+export const TERMINAL_STATUSES = new Set(["completed", "error", "cancelled", "interrupted", "lost"])
