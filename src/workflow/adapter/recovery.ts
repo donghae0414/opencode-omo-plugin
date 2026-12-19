@@ -10,11 +10,15 @@ export async function recoverDropped(runs: Executions) {
   const view = ownerProcessViewFor(undefined, undefined)
   const tasks = records.findOwnedTasks({ kind: "dag" }).filter((task) => task.execution_mode === "opencode")
   await observeRecordOwners(view, tasks, hostPid)
+  const ownedElsewhere = (task: (typeof tasks)[number]) => task.host_pid !== hostPid && recordOwnerAlive(defaultSignaller.isAlive, view, task)
+  // 멈춘 노드는 대기 작업보다 먼저 slot을 받는다. Resume(`run-pause.ts`)은 slot을 받은 뒤에 이어 간다. omo는 Resume이 원래
+  // 순번(`ResumeAllocation.sequence`)으로 다시 줄을 선다. 이 어댑터의 대기열에는 순번이 없으므로 여기서 먼저 잡는다.
+  for (const task of tasks) if (task.status === "paused" && !ownedElsewhere(task)) slots.reserve(task)
   for (const task of tasks) {
     const id = task.task_id
     if (records.disposed.signal.aborted) return
     if (records.resident.has(id) || slots.position(task) !== undefined || runs.starting.has(id)) continue
-    if (task.host_pid !== hostPid && recordOwnerAlive(defaultSignaller.isAlive, view, task)) continue
+    if (ownedElsewhere(task)) continue
     if (task.residency_state === "disposed" || task.status === "paused") continue
     const claimed = store.mutate(id, (fresh) => {
       if (fresh.host_pid !== task.host_pid || fresh.notification.run_epoch !== task.notification.run_epoch) return fresh

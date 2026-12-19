@@ -153,6 +153,59 @@ test.each<[string, TaskToolInput, string[]]>([
   expect(outerResult.text).toStartWith("output:outer")
 })
 
+// 실행 중인 세션 수이다. ControlledSession은 실행 중일 때만 `idle`을 갖는다.
+const busy = (sessions: ControlledRunner) => [...sessions.sessions.values()].filter((session) => session.idle !== undefined).length
+
+// 리뷰 재현: 노드가 foreground `task`로 slot을 내놓은 동안 사용자 Stop이 오면 도구 호출이 끊기고 내놓은 slot은 버려진다.
+// 그 사이 대기 작업 W가 slot을 받는다. Resume은 omo `ResumeCapacity.acquire`처럼 slot을 대기열에서 다시 받은 뒤에 노드를 이어 간다.
+async function stoppedWhileParked() {
+  const { deps, call, sessions, manager } = fixture({ concurrency: 1, agents: { x: { allowedSubagents: ["x"] } } })
+  const runRef = { kind: "dag", id: "run" } as const
+  const started = await manager.startOwned({ prompt: "node", subagent_type: "x", parent_session_id: "parent", depth: 1 },
+    { kind: "dag", runId: "run" as DagRunId, nodeId: "node" as DagNodeId, fingerprint: "node" })
+  if (started.kind !== "started") throw new Error(`node did not start: ${started.kind}`)
+  const node = sessions.child("node")
+  const tool = new AbortController()
+  const inner = runTaskTool(deps, { prompt: "inner", subagent_type: "x" }, { sessionID: node.id, signal: tool.signal })
+  await sessions.whenStarted(2)
+  const queued = await runTaskTool(deps, { prompt: "w", subagent_type: "x", run_in_background: true }, call)
+  expect(queued.details).toMatchObject({ status: "pending", queue_position: 1 })
+
+  const owner = { parentSessionId: "parent", parentPauseSeq: 1, runRef }
+  const ack = await manager.pauseTask(started.task_id, owner)
+  if ("refused" in ack) throw new Error(`pause refused: ${ack.refused}`)
+  tool.abort()
+  expect((await inner).details.status).toBe("cancelled")
+  await sessions.whenStarted(3)
+  const atResume: number[] = []
+  sessions.onStart = (session) => { if (session === node) atResume.push(busy(sessions)) }
+  return { sessions, manager, owner, node: started.task_id, atResume, childSeqCutoff: ack.childSeq }
+}
+
+test("#given a node parked on a foreground task and a queued same-model task #when Stop then Resume #then the node resumes only after the slot is free", async () => {
+  const { sessions, manager, owner, node, atResume, childSeqCutoff } = await stoppedWhileParked()
+
+  const resuming = manager.resumePausedTask(node, { ...owner, resumeId: "resume-1", childSeqCutoff })
+  sessions.settle("w", completed("w"))
+  await resuming
+
+  expect(atResume).toEqual([1])
+  expect(manager.get(node)?.status).toBe("running")
+})
+
+// omo run-pause.ts `pauseTask`는 slot을 기다리는 Resume(`attempts`)을 중단한다. 그 Resume은 지고, 빈 slot을 받지 않는다.
+test("#given a Resume waiting for the slot #when the user stops again #then that Resume is superseded and the node is not prompted", async () => {
+  const { sessions, manager, owner, node, atResume, childSeqCutoff } = await stoppedWhileParked()
+
+  const resuming = manager.resumePausedTask(node, { ...owner, resumeId: "resume-1", childSeqCutoff })
+  await manager.pauseTask(node, { ...owner, parentPauseSeq: 2 })
+  sessions.settle("w", completed("w"))
+  await expect(resuming).rejects.toThrow("the run Resume was superseded by a hold")
+
+  expect(atResume).toEqual([])
+  expect(manager.get(node)?.status).toBe("paused")
+})
+
 // 실제 workflow 라우터이다. 에이전트 목록은 라우터가 읽는 필드(id, mode, hidden)만 둔다. category 에이전트도 opencode 목록에 있다.
 function workflowRoute(disabled: readonly string[] = []) {
   const data = [

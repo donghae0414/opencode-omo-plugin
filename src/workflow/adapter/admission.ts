@@ -33,12 +33,15 @@ export type ParkedSlot = {
   resumable: boolean
 }
 
+/** 대기열의 한 자리이다. `grant`가 있으면 slot을 받은 뒤 시작하지 않고 `grant`를 부른다(Resume의 `acquire`). */
+type Waiter = { readonly record: TaskRecord; readonly grant?: () => void }
+
 // 모델별로 실행 중인 작업과 시작을 기다리는 작업을 나눈다. 대기 순서는 삽입 순서이다.
 // omo packages/senpi-task/src/manager/concurrency.ts의 park/unpark처럼 foreground로 자식을 기다리는 작업은 slot을 내놓는다(`park`).
 // 기다림이 끝나 다시 잡으려는 작업(`unpark`)은 대기열 머리보다 먼저 slot을 받는다.
 export class ModelSlots {
   readonly #active = new Map<string, string>()
-  readonly #waiting = new Map<string, TaskRecord>()
+  readonly #waiting = new Map<string, Waiter>()
   readonly #parked = new Map<string, ParkedSlot>()
   readonly limit: number
   // omo packages/senpi-task/src/manager/concurrency-routing.ts `getTaskLimit`처럼 0은 제한 없음이다.
@@ -57,19 +60,46 @@ export class ModelSlots {
   }
 
   enqueue(record: TaskRecord): number {
-    this.#waiting.set(record.task_id, record)
+    this.#waiting.set(record.task_id, { record })
     return this.position(record) ?? 1
   }
 
   position(record: TaskRecord): number | undefined {
     if (!this.#waiting.has(record.task_id)) return undefined
-    return [...this.#waiting.values()].filter((task) => task.model === record.model)
-      .findIndex((task) => task.task_id === record.task_id) + 1
+    return [...this.#waiting.values()].filter((waiter) => waiter.record.model === record.model)
+      .findIndex((waiter) => waiter.record.task_id === record.task_id) + 1
+  }
+
+  /**
+   * 멈춘 작업이 Resume에서 slot을 다시 받는다(omo `ResumeCapacity.acquire`). slot이 있으면 바로 true이다. 없으면 대기열 끝에서
+   * 차례를 기다린다. 신호가 중단되거나 작업이 끝나면(`release`) 대기열에서 빠지고 false이다.
+   */
+  async acquire(record: TaskRecord, signal: AbortSignal): Promise<boolean> {
+    const id = record.task_id
+    if (signal.aborted) return false
+    if (this.#active.has(id)) return true
+    const granted = Promise.withResolvers<void>()
+    const withdraw = () => {
+      if (this.#waiting.get(id)?.grant !== granted.resolve) return
+      this.#waiting.delete(id)
+      granted.resolve()
+    }
+    signal.addEventListener("abort", withdraw, { once: true })
+    this.#waiting.set(id, { record, grant: granted.resolve })
+    this.#drain(record.model)
+    try {
+      await granted.promise
+      return this.#active.has(id)
+    } finally {
+      signal.removeEventListener("abort", withdraw)
+    }
   }
 
   /** 작업이 끝났다. 내놓은 slot이 있으면 버린다(omo `releaseTask`). 빈 slot을 받은 대기 작업을 돌려준다. */
   release(id: string): TaskRecord | undefined {
+    const waiter = this.#waiting.get(id)
     this.#waiting.delete(id)
+    waiter?.grant?.()
     const parked = this.#parked.get(id)
     if (parked !== undefined) {
       this.#parked.delete(id)
@@ -119,12 +149,12 @@ export class ModelSlots {
         resumable.resumed.resolve()
         continue
       }
-      const next = [...this.#waiting.values()].find((task) => task.model === model)
-      if (next !== undefined) {
-        this.#waiting.delete(next.task_id)
-        this.#active.set(next.task_id, next.model)
-      }
-      return next
+      const next = [...this.#waiting.values()].find((waiter) => waiter.record.model === model)
+      if (next === undefined) return undefined
+      this.#waiting.delete(next.record.task_id)
+      this.#active.set(next.record.task_id, model)
+      if (next.grant === undefined) return next.record
+      next.grant()
     }
   }
 }

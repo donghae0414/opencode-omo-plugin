@@ -3,8 +3,9 @@
 // - 멈춤: 노드 세션에 부모 run의 hold(`inherited_hold`)를 걸고, 기록을 `paused`로 쓴 뒤 세션 실행을 interrupt한다.
 //   기록이 `paused`이므로 끊긴 실행의 결과(`interrupted`)는 노드를 끝내지 않는다(`Executions.fold`). 멈춘 노드가 다시 실행을 시작하면
 //   어댑터가 다시 interrupt한다(`task-manager.ts`).
-// - 재개: hold를 풀고, 기록을 `running`으로 되돌리고, 노드 세션에 이어 가라는 프롬프트를 보낸 뒤 다시 지켜본다.
-//   맡긴 guidance는 그 프롬프트 뒤에 붙인다.
+// - 재개: omo `ResumeCapacity.acquire`처럼 모델 slot을 먼저 받는다. 노드가 foreground `task`로 slot을 내놓은 동안 멈췄으면 그 slot은
+//   버려졌으므로 대기열 끝에서 차례를 기다린다. 다시 멈추면 기다림을 그만둔다. 그 다음 hold를 풀고, 기록을 `running`으로 되돌리고,
+//   노드 세션에 이어 가라는 프롬프트를 보낸 뒤 다시 지켜본다. 맡긴 guidance는 그 프롬프트 뒤에 붙인다.
 // 노드 세션은 서버에 남으므로 omo의 재생성(`restorePausedChild`)은 필요 없다. 다른 프로세스의 기록은 그 프로세스가 끝났을 때만 가져온다.
 import { defaultSignaller } from "../engine/lifecycle/context"
 import { savedRunOwner } from "../engine/manager/paused-restore"
@@ -39,6 +40,8 @@ export function createNodeRunPause(runs: Executions, ports: {
   const { records, port } = runs
   const { store, hostPid } = records
   const resumed = new Map<string, { readonly resumeId: string; readonly result: ResumeTaskResult }>()
+  /** slot을 기다리는 Resume이다. 다시 멈추면 그 기다림을 중단한다(omo `attempts`). */
+  const attempts = new Map<string, AbortController>()
 
   function load(taskId: string): TaskRecord {
     const record = records.get(taskId)
@@ -84,6 +87,7 @@ export function createNodeRunPause(runs: Executions, ports: {
     if (paused?.status !== "paused") throw new Error(`child ${taskId} changed while pausing`)
     remember(taskId, owner)
     resumed.delete(taskId)
+    attempts.get(taskId)?.abort()
     if (record.status === "running") await ports.interrupt(sessionID)
     return ack
   }
@@ -99,10 +103,15 @@ export function createNodeRunPause(runs: Executions, ports: {
       request.resumeCredential,
     )
     if (entered.kind === "held") throw new RunPauseAdmissionHeld()
+    const attempt = new AbortController()
+    attempts.get(taskId)?.abort()
+    attempts.set(taskId, attempt)
     try {
       const claimed = claim(record)
       const sessionID = claimed.child_session_id
       if (sessionID === undefined) throw new Error(`paused child ${taskId} has no session`)
+      // omo run-pause.ts `resumePausedTask`처럼 hold를 풀기 전에 slot을 받는다. 못 받으면(다시 멈춤, 취소) 이 Resume은 진다.
+      if (!await runs.slots.acquire(claimed, attempt.signal)) throw new RunPauseAdmissionHeld()
       const released = ports.holds.releaseInherited(sessionID, { ...request })
       if (!released.released) throw new NativeResumeRefusedError(taskId, released.reason)
       if (released.otherHoldLive) return { otherHoldLive: true, childSeq: ports.holds.getPauseState(sessionID).pauseSeq }
@@ -120,6 +129,7 @@ export function createNodeRunPause(runs: Executions, ports: {
       resumed.set(taskId, { resumeId: request.resumeId, result: receipt })
       return receipt
     } finally {
+      if (attempts.get(taskId) === attempt) attempts.delete(taskId)
       entered.ticket.leave()
     }
   }
