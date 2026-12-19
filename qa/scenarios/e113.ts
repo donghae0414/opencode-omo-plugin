@@ -287,13 +287,14 @@ const E122_DEFINITION = { key: "e122-park-stop", name: "E122 park stop", nodes: 
 // E122: 모델별 slot 1에서 노드 outer가 foreground `task`를 기다리는 동안 slot을 내놓고, 그 slot을 대기열 머리인 노드 long이 받는다.
 // 이때 사용자 Stop을 하면 outer의 도구 호출이 끊기고 내놓은 slot은 버려진다. Resume에서 outer는 omo `ResumeCapacity.acquire`처럼 slot을 다시 받은
 // 뒤에 이어 간다. 그래서 Resume 뒤 outer의 첫 실행은 long의 실행이 끝난 뒤에 시작한다.
-export async function e122(host: QaHost) {
+// E122와 E123이 같이 쓴다. outer가 slot을 내놓고 long이 도는 동안 사용자 Stop까지 한다.
+async function stoppedWhileParked(host: QaHost, definition: typeof E122_DEFINITION) {
   const session = await host.createSession()
   await host.plugin()
   const feed = await host.events()
   await host.client.session.prompt({ sessionID: session.sessionID,
-    text: startText(E122_DEFINITION, "Then call the workflow tool once more with action \"wait\", that run_id and detach false. Then end your turn.") }, host.options)
-  const running = await waitForRun(host, "running", (run) => run.runKey === E122_DEFINITION.key)
+    text: startText(definition, "Then call the workflow tool once more with action \"wait\", that run_id and detach false. Then end your turn.") }, host.options)
+  const running = await waitForRun(host, "running", (run) => run.runKey === definition.key)
   const sessions = await until(async () => {
     const found = await workflowNodes(host)
     const outer = found.find((item) => item.metadata?.["nodeId"] === "outer")
@@ -323,6 +324,11 @@ export async function e122(host: QaHost) {
   await host.idle({ sessionID: outer.id })
   await host.idle({ sessionID: long.id })
   host.observations.outerTaskAtStop = (await taskResults(host, { sessionID: outer.id }, "outer-stop")).at(-1)
+  return { session, feed, running, outer, long, busy }
+}
+
+export async function e122(host: QaHost) {
+  const { session, feed, running, outer, long } = await stoppedWhileParked(host, E122_DEFINITION)
 
   const resumeAt = feed.events.length
   const timeline = () => feed.events.slice(resumeAt).flatMap((event) => {
@@ -346,8 +352,40 @@ export async function e122(host: QaHost) {
     throw error
   })
   host.observations.timeline = timeline()
+  // outer가 Resume 뒤 `task`를 다시 부르는지는 모델이 고른다. 그래서 outer가 끝났는지만 본다.
   check(node(done, "long").output?.includes("E122-LONG"), "long did not finish after Resume")
-  check(node(done, "outer").output?.includes("E122-INNER"), "outer did not finish its task after Resume")
+  check(node(done, "outer").state === "completed", "outer did not finish after Resume")
+}
+
+const E123_DEFINITION = { ...E122_DEFINITION, key: "e123-park-crash", name: "E123 park crash" }
+
+// E123: E122와 같이 Stop 뒤 Resume하고, outer가 slot을 기다리는 동안(long이 아직 돈다) 서버를 SIGKILL로 죽인다. omo처럼 outer의 기록은
+// slot을 받을 때까지 `paused`이므로, 재시작 복구는 끊긴 실행의 결과(`interrupted`)로 outer를 끝내지 않고 이어 간다. 고치기 전(05f68a1)에는
+// outer가 `interrupted`로 끝났다.
+export async function e123(host: QaHost) {
+  const { session, feed, running, outer, long, busy } = await stoppedWhileParked(host, E123_DEFINITION)
+  const resumeAt = feed.events.length
+  // 부모 턴이 끝나기를 기다리지 않는다. 기다리면 run이 그동안 끝난다(실측 E123 첫 실행).
+  await host.client.session.prompt({ sessionID: session.sessionID,
+    text: "The workflow run resumes on its own now. Reply with the single word OK and call no tools." }, host.options)
+  await waitForRun(host, "resumed", (run) => run.runId === running.runId && run.status === "running")
+  // Stop은 long도 끊는다. Resume이 long에 보낸 이어 가기 프롬프트의 실행이 시작한 뒤에 죽인다(실측: run이 running이 된 때에는 아직 쉬고 있었다).
+  await feed.wait("session.execution.started", { after: resumeAt, match: sessionEvent(long.id) })
+  const outerStarted = feed.events.slice(resumeAt).some((event) => sessionEvent(outer.id)(event) && event.type === "session.execution.started")
+  host.observations.beforeKill = { longBusy: busy(long.id), outerStarted }
+  check(busy(long.id) && !outerStarted, "inconclusive: the kill did not land while outer waited for the slot")
+  await host.restart({ graceful: false })
+  // 플러그인은 location을 처음 쓸 때 다시 뜨고, 그때 재시작 복구를 한다(E104와 같음).
+  await host.plugin()
+  const settled = await waitForRun(host, "settled after the kill", (run) => run.runId === running.runId &&
+    ["completed", "failed", "cancelled"].includes(run.status), 480_000).catch(async (error: unknown) => {
+    const last = (await runs(host)).find((run) => run.runId === running.runId)
+    host.observations.runAtTimeout = last && { status: last.status, nodes: last.nodes.map((item) => ({ id: item.id, state: item.state, output: item.output })) }
+    throw error
+  })
+  host.observations.afterKill = { status: settled.status, nodes: settled.nodes.map((item) => ({ id: item.id, state: item.state, output: item.output })) }
+  check(node(settled, "outer").state === "completed", `outer is ${node(settled, "outer").state} after the kill`)
+  check(settled.status === "completed", `the run is ${settled.status} after the kill`)
 }
 
 const E120_AGENT = [
