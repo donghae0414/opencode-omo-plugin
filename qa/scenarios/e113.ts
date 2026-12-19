@@ -40,13 +40,24 @@ async function taskResults(host: QaHost, session: Pick<Session, "sessionID">, la
     : part.state.status === "error" ? { status: "error", text: part.state.error.message } : { status: part.state.status, text: "" })
 }
 
-/** 자식이 끝난 뒤 opencode가 부모를 깨워 한 턴이 끝날 때까지 기다린다(첫 턴 다음의 두 번째 실행 성공). */
-async function parentWoken(host: QaHost, session: Session, cursor: number) {
+/**
+ * 자식의 보고(`<background-result>` synthetic)가 부모 기록에 들어오기를 기다린 뒤, 부모가 쉴 때까지 기다린다. 보고는 부모의 아직 끝나지 않은
+ * 첫 실행에 steer로 들어갈 수도 있고 새 실행을 열 수도 있다(실측: 리뷰 실행에서는 같은 실행에 들어갔다). 그래서 실행 횟수를 세지 않는다.
+ * 부모의 inbox 전달과 실행 끝마다 기록을 다시 읽는다. 보고는 이 둘 중 하나보다 늦게 기록에 들어갈 수 없다.
+ */
+async function parentReported(host: QaHost, session: Session, cursor: number, reported: (messages: readonly SessionMessageInfo[]) => boolean) {
   const feed = await host.events()
-  const match = (event: Parameters<ReturnType<typeof sessionEvent>>[0]) => sessionEvent(session.sessionID)(event)
-  const first = await feed.wait("session.execution.succeeded", { after: cursor, match })
-  return feed.wait("session.execution.succeeded", { after: feed.events.indexOf(first) + 1, match })
+  let after = cursor
+  for (;;) {
+    const event = await feed.wait(["session.inbox.delivered", "session.execution.succeeded"], { after, match: sessionEvent(session.sessionID) })
+    after = feed.events.indexOf(event) + 1
+    if (reported(await host.transcript(session, "parentReport"))) break
+  }
+  await host.idle(session)
 }
+
+const reportOf = (childID: string, text: string) => (message: SessionMessageInfo) => message.type === "synthetic" &&
+  message.text.includes(`<background-result kind="subagent" sessionID="${childID}"`) && message.text.includes(text)
 
 const QUICK = CATEGORIES.find((category) => category.name === "quick")
 
@@ -58,7 +69,9 @@ export async function e113(host: QaHost) {
   const cursor = feed.events.length
 
   await host.prompt(session, once({ category: "quick", prompt: "Reply with the single word E113-CHILD-OK.", run_in_background: true, task_summary: "e113 probe" }))
-  await parentWoken(host, session, cursor)
+  const [spawned] = await children(host, session.sessionID)
+  check(spawned !== undefined, "the task call made no child session")
+  await parentReported(host, session, cursor, (messages) => messages.some(reportOf(spawned.id, "E113-CHILD-OK")))
 
   const [started] = await taskResults(host, session, "parent")
   host.observations.taskResult = started
@@ -71,8 +84,7 @@ export async function e113(host: QaHost) {
   check(QUICK !== undefined && prompt?.startsWith("Reply with the single word E113-CHILD-OK.") === true &&
     prompt.endsWith(categoryPromptAppend(QUICK, undefined)), "the child's first prompt does not end with the quick category text")
   const messages = await host.transcript(session, "parentAfterWake")
-  const report = messages.findIndex((message) => message.type === "synthetic" &&
-    message.text.includes(`<background-result kind="subagent" sessionID="${child.id}"`) && message.text.includes("E113-CHILD-OK"))
+  const report = messages.findIndex(reportOf(child.id, "E113-CHILD-OK"))
   host.observations.report = messages[report]
   check(report >= 0, "the parent did not receive the child's background-result")
   check(messages.slice(report + 1).some((message) => message.type === "assistant"), "the parent did not take a turn after the report")
