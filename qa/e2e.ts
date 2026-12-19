@@ -103,7 +103,7 @@ import { e107, e108 } from "./scenarios/e107.ts"
 import { e109 } from "./scenarios/e109.ts"
 import { E110_CONFIG, e110, e111 } from "./scenarios/e110.ts"
 import { e112 } from "./scenarios/e112.ts"
-import { E116_OPTIONS, E117_CONFIG, E118_OPTIONS, e113, e114, e115, e116, e117, e118, e119, e120 } from "./scenarios/e113.ts"
+import { E116_OPTIONS, E117_CONFIG, E118_OPTIONS, E121_OPTIONS, e113, e114, e115, e116, e117, e118, e119, e120, e121 } from "./scenarios/e113.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
@@ -116,7 +116,7 @@ const scenarios = {
   E92: e92, E93: e93, E94: e94, E95: e95, E96: e96, E97: e97, E98: e98, E99: e99, E100: e100, E101: e101,
   E102: e102, E103: e103, E104: e104, E105: e105, E106: e106, E107: e107, E108: e108,
   E109: e109, E110: e110, E111: e111, E112: e112,
-  E113: e113, E114: e114, E115: e115, E116: e116, E117: e117, E118: e118, E119: e119, E120: e120,
+  E113: e113, E114: e114, E115: e115, E116: e116, E117: e117, E118: e118, E119: e119, E120: e120, E121: e121,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12는 일부 시나리오만 실행한다. 기본값은 opt-in 시나리오를 뺀 모든 시나리오이다.
@@ -232,6 +232,8 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       id === "E116" ? { pluginSpec: { package: spec, options: E116_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E116_OPTIONS }] } :
       id === "E117" ? { pluginSpec, config: E117_CONFIG } :
       id === "E118" ? { pluginSpec: { package: spec, options: E118_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E118_OPTIONS }] } :
+      // E121은 slot 1과 librarian의 깊이 허용이다(리뷰의 교착 재현 설정).
+      id === "E121" ? { pluginSpec: { package: spec, options: E121_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E121_OPTIONS }] } :
       // E87은 같은 plan-reviewer에 `full_codemode`도 켜서, 스크립트가 계획을 쓰는 동안 Code Mode 작업자의 계약이 고정되는지 본다.
       id === "E87" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E87_CONFIG } :
       // E15는 QA 기본 전역 `permission: "allow"`를 그대로 둔다. explore는 이 설정에서도 읽기 전용이어야 한다.

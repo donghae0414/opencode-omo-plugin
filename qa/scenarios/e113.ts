@@ -157,6 +157,32 @@ export async function e116(host: QaHost) {
   check(nested.some((result) => result.status === "completed" && result.text.includes("E116-LIBRARIAN")), "the librarian grandchild's answer is missing")
 }
 
+export const E121_OPTIONS = { task: { default_concurrency: 1 }, agents: { librarian: { allowed_subagents: ["librarian"] } } }
+
+// E121: 모델별 slot 1에서 깊이 1 quick 자식이 같은 모델의 librarian 손자를 foreground로 부른다. omo처럼 자식이 기다리는 동안 자기 slot을
+// 내놓아야 손자가 시작한다. 내놓지 않으면 손자는 대기열에 머물고 둘 다 끝나지 않는다(교착).
+export async function e121(host: QaHost) {
+  const session = await host.createSession()
+  await host.plugin()
+  await host.events()
+  const inner = `Call the task tool exactly once with these exact arguments: ${JSON.stringify({ subagent_type: "librarian", prompt: "Reply with the single word E121-INNER.", run_in_background: false })}. Then reply with the exact text of the tool result.`
+
+  await host.prompt(session, once({ category: "quick", prompt: inner, run_in_background: false }))
+
+  const [child] = await children(host, session.sessionID)
+  check(child?.agent === "quick", "expected one quick child")
+  const grandchildren = await children(host, child.id)
+  host.observations.sessions = [child, ...grandchildren].map((kid) => ({ id: kid.id, parentID: kid.parentID, agent: kid.agent, model: kid.model }))
+  check(grandchildren.length === 1 && grandchildren[0]?.agent === "librarian", "the librarian grandchild was not created")
+  check(JSON.stringify(grandchildren[0]?.model) === JSON.stringify(child.model), "the child and the grandchild do not share one model slot")
+  const nested = await taskResults(host, { sessionID: child.id }, "child")
+  host.observations.nestedResults = nested
+  check(nested.some((result) => result.status === "completed" && result.text.includes("E121-INNER")), "the grandchild's answer did not reach the child")
+  const outer = await taskResults(host, session, "parent")
+  host.observations.outerResults = outer
+  check(outer[0]?.status === "completed" && outer[0].text.includes("E121-INNER"), "the child's foreground result did not reach the parent")
+}
+
 export const E117_CONFIG = {
   permission: {},
   agents: { build: { permissions: [{ action: "*", resource: "*", effect: "allow" }, { action: "subagent", resource: "librarian", effect: "deny" }] } },
@@ -180,6 +206,11 @@ export async function e117(host: QaHost) {
 
 export const E118_OPTIONS = { task: { default_concurrency: 1 } }
 
+async function workflowNodes(host: QaHost) {
+  const { data } = await host.client.session.list({ directory: host.env.work }, host.options)
+  return data.filter((item) => item.metadata?.["opencode-omo-plugin.internal"] === "workflow")
+}
+
 // E118: 모델별 slot 1에서 workflow 노드 1개와 같은 모델의 task 자식 2개는 한 번에 하나씩만 실행된다.
 export async function e118(host: QaHost) {
   const session = await host.createSession()
@@ -192,18 +223,24 @@ export async function e118(host: QaHost) {
   ] }
 
   await host.prompt(session, startText(definition, `Then call the task tool exactly once with these exact arguments: ${JSON.stringify(batch)}. Then end your turn without any other tool call.`))
-  const kids = await children(host, session.sessionID)
-  const { data } = await host.client.session.list({ directory: host.env.work }, host.options)
-  const node = data.filter((item) => item.metadata?.["opencode-omo-plugin.internal"] === "workflow")
+  const [batchResult] = await taskResults(host, session, "parent")
+  host.observations.batchResult = batchResult
+  check(batchResult?.text.includes("(pending) queue:") === true, "no task child waited for the model slot")
+  // 기다리는 task 자식은 slot을 받을 때 세션이 생긴다. 부모 턴은 그보다 먼저 끝날 수 있다(실측: 노드가 아직 도는 동안 부모가 끝남).
+  // 그래서 세션이 생길 때마다 다시 센다.
+  let kids = await children(host, session.sessionID)
+  let node = await workflowNodes(host)
+  for (let after = cursor; kids.length < 2 || node.length < 1;) {
+    const created = await feed.wait("session.created", { after })
+    after = feed.events.indexOf(created) + 1
+    kids = await children(host, session.sessionID)
+    node = await workflowNodes(host)
+  }
   const ids = [...kids, ...node].map((item) => item.id)
   check(kids.length === 2 && node.length === 1, `expected 2 task children and 1 workflow node, found ${kids.length} and ${node.length}`)
   for (const id of ids) {
     await feed.wait(["session.execution.succeeded", "session.execution.failed"], { after: cursor, match: sessionEvent(id) })
   }
-
-  const [batchResult] = await taskResults(host, session, "parent")
-  host.observations.batchResult = batchResult
-  check(batchResult?.text.includes("(pending) queue:") === true, "no task child waited for the model slot")
   let running = 0
   let most = 0
   const timeline: string[] = []
