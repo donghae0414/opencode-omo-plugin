@@ -360,4 +360,6 @@ test("#given one slot, A running and B queued #when the user stops the parent an
   runner.settle("b", completed("b"))
   expect((await within(after.runtime.wait(runId, PARENT), "the run")).status).toBe("completed")
   expect(runner.startedSpecs.map((spec) => spec.prompt)).toEqual(["do a", "do b"])
+  // 재시작 복구가 멈춘 A의 slot을 먼저 잡는다(`recovery.ts`). 그래서 B는 Stop 동안 slot을 받아 세션만 만들고 다시 시작되지 않는다.
+  expect([...runner.sessions.values()].filter((session) => session.creation.title === "b")).toHaveLength(1)
 })

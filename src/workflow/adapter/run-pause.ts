@@ -3,9 +3,13 @@
 // - 멈춤: 노드 세션에 부모 run의 hold(`inherited_hold`)를 걸고, 기록을 `paused`로 쓴 뒤 세션 실행을 interrupt한다.
 //   기록이 `paused`이므로 끊긴 실행의 결과(`interrupted`)는 노드를 끝내지 않는다(`Executions.fold`). 멈춘 노드가 다시 실행을 시작하면
 //   어댑터가 다시 interrupt한다(`task-manager.ts`).
-// - 재개: omo `ResumeCapacity.acquire`처럼 모델 slot을 먼저 받는다. 노드가 foreground `task`로 slot을 내놓은 동안 멈췄으면 그 slot은
-//   버려졌으므로 대기열 끝에서 차례를 기다린다. 다시 멈추면 기다림을 그만둔다. 그 다음 hold를 풀고, 기록을 `running`으로 되돌리고,
-//   노드 세션에 이어 가라는 프롬프트를 보낸 뒤 다시 지켜본다. 맡긴 guidance는 그 프롬프트 뒤에 붙인다.
+// - 재개: hold를 풀고 기록을 `running`으로 되돌린다. 이어 가라는 프롬프트는 omo `ResumeCapacity.acquire`처럼 모델 slot을 받은 뒤에
+//   보내고 다시 지켜본다. 노드가 foreground `task`로 slot을 내놓은 동안 멈췄으면 그 slot은 버려졌으므로 대기열 끝에서 차례를
+//   기다린다. 다시 멈추거나 취소하면 기다림을 그만둔다. 맡긴 guidance는 그 프롬프트 뒤에 붙인다.
+//   omo는 Resume 트랜잭션 안에서 slot을 기다린다. omo는 멈춘 자식의 slot을 park하고(`settle-paused.ts`) participant를 lane
+//   순번으로 이어 가므로(`registry.orderedAdmissions`) 같은 Resume의 다른 노드를 기다리지 않는다. 이 어댑터에는 그 lane 기록이 없어
+//   멈춘 노드가 slot을 갖고 있다. 그래서 트랜잭션 안에서 기다리면, 아직 이어 가지 않은 다른 노드가 그 slot을 갖고 있을 때 교착한다
+//   (실측 E122 첫 구현). 그래서 프롬프트만 기다리고 트랜잭션은 기다리지 않는다.
 // 노드 세션은 서버에 남으므로 omo의 재생성(`restorePausedChild`)은 필요 없다. 다른 프로세스의 기록은 그 프로세스가 끝났을 때만 가져온다.
 import { defaultSignaller } from "../engine/lifecycle/context"
 import { savedRunOwner } from "../engine/manager/paused-restore"
@@ -42,6 +46,22 @@ export function createNodeRunPause(runs: Executions, ports: {
   const resumed = new Map<string, { readonly resumeId: string; readonly result: ResumeTaskResult }>()
   /** slot을 기다리는 Resume이다. 다시 멈추면 그 기다림을 중단한다(omo `attempts`). */
   const attempts = new Map<string, AbortController>()
+
+  // slot을 받은 뒤에 노드에 이어 가라는 프롬프트를 보낸다. 못 받았거나(다시 멈춤, 취소) 그동안 기록이 바뀌었으면 보내지 않는다.
+  async function promptWhenSlotted(record: TaskRecord, sessionID: string, text: string, attempt: AbortController) {
+    try {
+      if (!await runs.slots.acquire(record, attempt.signal)) return
+      const current = records.get(record.task_id)
+      if (current?.status !== "running" || current.notification.run_epoch !== record.notification.run_epoch) return
+      await port.prompt({ sessionID, text })
+      void runs.watch(record, sessionID)
+    } catch (error) {
+      if (!(error instanceof Error)) throw error
+      runs.finish(record, { status: "error", error_message: error.message })
+    } finally {
+      if (attempts.get(record.task_id) === attempt) attempts.delete(record.task_id)
+    }
+  }
 
   function load(taskId: string): TaskRecord {
     const record = records.get(taskId)
@@ -103,15 +123,10 @@ export function createNodeRunPause(runs: Executions, ports: {
       request.resumeCredential,
     )
     if (entered.kind === "held") throw new RunPauseAdmissionHeld()
-    const attempt = new AbortController()
-    attempts.get(taskId)?.abort()
-    attempts.set(taskId, attempt)
     try {
       const claimed = claim(record)
       const sessionID = claimed.child_session_id
       if (sessionID === undefined) throw new Error(`paused child ${taskId} has no session`)
-      // omo run-pause.ts `resumePausedTask`처럼 hold를 풀기 전에 slot을 받는다. 못 받으면(다시 멈춤, 취소) 이 Resume은 진다.
-      if (!await runs.slots.acquire(claimed, attempt.signal)) throw new RunPauseAdmissionHeld()
       const released = ports.holds.releaseInherited(sessionID, { ...request })
       if (!released.released) throw new NativeResumeRefusedError(taskId, released.reason)
       if (released.otherHoldLive) return { otherHoldLive: true, childSeq: ports.holds.getPauseState(sessionID).pauseSeq }
@@ -123,13 +138,14 @@ export function createNodeRunPause(runs: Executions, ports: {
         return { ...unpaused, status: "running", updated_at: at }
       })
       if (running?.status !== "running") throw new Error("paused child changed while resuming")
-      await port.prompt({ sessionID, text: [RESUME_NODE_PROMPT, ...ports.holds.takeInputs(sessionID)].join("\n\n") })
-      void runs.watch(running, sessionID)
+      const attempt = new AbortController()
+      attempts.get(taskId)?.abort()
+      attempts.set(taskId, attempt)
+      void promptWhenSlotted(running, sessionID, [RESUME_NODE_PROMPT, ...ports.holds.takeInputs(sessionID)].join("\n\n"), attempt)
       const receipt = { turnId: `${taskId}:${request.resumeId}` }
       resumed.set(taskId, { resumeId: request.resumeId, result: receipt })
       return receipt
     } finally {
-      if (attempts.get(taskId) === attempt) attempts.delete(taskId)
       entered.ticket.leave()
     }
   }

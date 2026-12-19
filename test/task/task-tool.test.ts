@@ -157,7 +157,7 @@ test.each<[string, TaskToolInput, string[]]>([
 const busy = (sessions: ControlledRunner) => [...sessions.sessions.values()].filter((session) => session.idle !== undefined).length
 
 // 리뷰 재현: 노드가 foreground `task`로 slot을 내놓은 동안 사용자 Stop이 오면 도구 호출이 끊기고 내놓은 slot은 버려진다.
-// 그 사이 대기 작업 W가 slot을 받는다. Resume은 omo `ResumeCapacity.acquire`처럼 slot을 대기열에서 다시 받은 뒤에 노드를 이어 간다.
+// 그 사이 대기 작업 W가 slot을 받는다. Resume 뒤 노드는 omo `ResumeCapacity.acquire`처럼 slot을 대기열에서 다시 받은 뒤에 이어 간다.
 async function stoppedWhileParked() {
   const { deps, call, sessions, manager } = fixture({ concurrency: 1, agents: { x: { allowedSubagents: ["x"] } } })
   const runRef = { kind: "dag", id: "run" } as const
@@ -178,30 +178,38 @@ async function stoppedWhileParked() {
   expect((await inner).details.status).toBe("cancelled")
   await sessions.whenStarted(3)
   const atResume: number[] = []
-  sessions.onStart = (session) => { if (session === node) atResume.push(busy(sessions)) }
-  return { sessions, manager, owner, node: started.task_id, atResume, childSeqCutoff: ack.childSeq }
+  const prompted = Promise.withResolvers<void>()
+  sessions.onStart = (session) => {
+    if (session !== node) return
+    atResume.push(busy(sessions))
+    prompted.resolve()
+  }
+  return { deps, call, sessions, manager, owner, node: started.task_id, atResume, prompted: prompted.promise, childSeqCutoff: ack.childSeq }
 }
 
 test("#given a node parked on a foreground task and a queued same-model task #when Stop then Resume #then the node resumes only after the slot is free", async () => {
-  const { sessions, manager, owner, node, atResume, childSeqCutoff } = await stoppedWhileParked()
+  const { sessions, manager, owner, node, atResume, prompted, childSeqCutoff } = await stoppedWhileParked()
 
-  const resuming = manager.resumePausedTask(node, { ...owner, resumeId: "resume-1", childSeqCutoff })
+  await manager.resumePausedTask(node, { ...owner, resumeId: "resume-1", childSeqCutoff })
+  expect(atResume).toEqual([])
   sessions.settle("w", completed("w"))
-  await resuming
+  await prompted
 
   expect(atResume).toEqual([1])
   expect(manager.get(node)?.status).toBe("running")
 })
 
-// omo run-pause.ts `pauseTask`는 slot을 기다리는 Resume(`attempts`)을 중단한다. 그 Resume은 지고, 빈 slot을 받지 않는다.
-test("#given a Resume waiting for the slot #when the user stops again #then that Resume is superseded and the node is not prompted", async () => {
-  const { sessions, manager, owner, node, atResume, childSeqCutoff } = await stoppedWhileParked()
+// omo run-pause.ts `pauseTask`는 slot을 기다리는 Resume(`attempts`)을 중단한다. 멈춘 노드는 대기열에서 빠져서 빈 slot을 받지 않는다.
+test("#given a resumed node waiting for the slot #when the user stops again #then the freed slot goes to the next queued task and the node is not prompted", async () => {
+  const { deps, call, sessions, manager, owner, node, atResume, childSeqCutoff } = await stoppedWhileParked()
 
-  const resuming = manager.resumePausedTask(node, { ...owner, resumeId: "resume-1", childSeqCutoff })
+  await manager.resumePausedTask(node, { ...owner, resumeId: "resume-1", childSeqCutoff })
+  await runTaskTool(deps, { prompt: "w2", subagent_type: "x", run_in_background: true }, call)
   await manager.pauseTask(node, { ...owner, parentPauseSeq: 2 })
   sessions.settle("w", completed("w"))
-  await expect(resuming).rejects.toThrow("the run Resume was superseded by a hold")
+  await sessions.whenStarted(4)
 
+  expect(sessions.startedSpecs.at(-1)?.prompt).toBe("w2")
   expect(atResume).toEqual([])
   expect(manager.get(node)?.status).toBe("paused")
 })
