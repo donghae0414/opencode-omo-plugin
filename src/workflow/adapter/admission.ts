@@ -15,7 +15,7 @@ import { createTaskId } from "../engine/state/id"
 import { withTaskRecordLockAsync } from "../engine/store/record-lock"
 import { TaskRecordCollisionError } from "../engine/store/record-store"
 import type { TaskRecordStore } from "../engine/store/types"
-import type { OpencodeTaskManagerDeps, TaskStartResult, WorkflowNodeRoute } from "./types"
+import type { OpencodeTaskManager, OpencodeTaskManagerDeps, TaskStartResult, WorkflowNodeRoute } from "./types"
 
 function ownerLockPath(stateDir: string, owner: DagTaskOwnerKey): string {
   const ownerKey = `${owner.kind}\0${owner.runId}\0${owner.nodeId}`
@@ -129,7 +129,7 @@ export class ModelSlots {
   }
 }
 
-type Admission = Pick<TaskManager, "findOwnedTasks" | "selfResumeStopPending"> & {
+type Admission = Pick<TaskManager, "findOwnedTasks" | "selfResumeStopPending"> & Pick<OpencodeTaskManager, "ancestry"> & {
   readonly store: TaskRecordStore
   readonly slots: ModelSlots
   readonly launch: (record: TaskRecord, ticket?: AdmissionTicket) => Promise<string | undefined>
@@ -198,9 +198,14 @@ export function ownedStarter(deps: OpencodeTaskManagerDeps, tasks: Admission): T
         if (raced !== undefined) return raced
         const route = await deps.route(spec)
         if ("code" in route) return { kind: "plan_unresolved", error: route }
+        // omo는 DAG scheduler에 부르는 세션의 ancestry를 넘기고(dag-runtime.ts:160) `startOwned`도 `#startResolved`의 깊이 판정을
+        // 지난다. 이 플러그인의 scheduler 옵션은 여러 세션의 run이 같이 쓴다. 그래서 run의 부모 세션 깊이를 여기서 구한다.
+        const located = { ...spec, depth: (await tasks.ancestry(spec.parent_session_id)).depth + 1 }
+        const denied = depthDenied(deps, located, route)
+        if (denied !== undefined) return denied
         const admission = ticket.check()
         if (admission.kind === "held") return held(admission.pauseSeq)
-        const record = saveTaskRecord(deps, store, spec, route, () => spec.name ?? owner.nodeId, owner)
+        const record = saveTaskRecord(deps, store, located, route, () => spec.name ?? owner.nodeId, owner)
         ticket.update({ key: record.task_id, runRef })
         return admit(tasks, { ...spec, run_in_background: true }, record, ticket)
       })
@@ -210,19 +215,24 @@ export function ownedStarter(deps: OpencodeTaskManagerDeps, tasks: Admission): T
   }
 }
 
-// omo `TaskManager.start`의 `#startResolved` 순서이다: 라우트(plan) 다음에 깊이, 그 다음에 이름과 기록, 모델 슬롯이다. 깊이의
-// `max_depth`와 `allowed_subagents`는 omo처럼 시작할 자식 에이전트의 설정이다(manager.ts:585-596). admission barrier는 보지 않는다.
+/** omo manager.ts:585-596 `#startResolved`의 깊이 판정이다. `max_depth`와 `allowed_subagents`는 시작할 자식 에이전트의 설정이다. */
+function depthDenied(deps: OpencodeTaskManagerDeps, spec: ManagerStartSpec, route: WorkflowNodeRoute) {
+  const agent = spec.subagent_type === undefined ? undefined : deps.agents[route.agent]
+  const maxDepth = agent?.maxDepth ?? deps.maxDepth
+  const decision = decideDepthPolicy({
+    childDepth: spec.depth, maxDepth, targetAgentType: route.agent, allowedSubagents: agent?.allowedSubagents ?? [],
+  })
+  return decision.allowed ? undefined : { kind: "depth_denied", reason: decision.reason, child_depth: spec.depth, max_depth: maxDepth } as const
+}
+
+// omo `TaskManager.start`의 `#startResolved` 순서이다: 라우트(plan) 다음에 깊이, 그 다음에 이름과 기록, 모델 슬롯이다. admission barrier는 보지 않는다.
 // opencode의 사용자 Stop은 workflow run만 멈추고, 멈춘 `task` 시작을 다시 시작할 Resume이 없다.
 export function taskStarter(deps: OpencodeTaskManagerDeps, tasks: Admission & { readonly names: NameRegistry }) {
   return async (spec: ManagerStartSpec): Promise<TaskStartResult> => {
     const route = await deps.route(spec)
     if ("code" in route) return { kind: "plan_unresolved", error: route }
-    const agent = spec.subagent_type === undefined ? undefined : deps.agents[route.agent]
-    const maxDepth = agent?.maxDepth ?? deps.maxDepth
-    const decision = decideDepthPolicy({
-      childDepth: spec.depth, maxDepth, targetAgentType: route.agent, allowedSubagents: agent?.allowedSubagents ?? [],
-    })
-    if (!decision.allowed) return { kind: "depth_denied", reason: decision.reason, child_depth: spec.depth, max_depth: maxDepth }
+    const denied = depthDenied(deps, spec, route)
+    if (denied !== undefined) return denied
     const requested = spec.name?.trim() ? tasks.names.register(spec.parent_session_id, spec.name) : undefined
     const record = saveTaskRecord(deps, tasks.store, spec, route,
       (taskId) => requested?.name ?? tasks.names.register(spec.parent_session_id, undefined, taskId).name)

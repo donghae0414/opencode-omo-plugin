@@ -87,8 +87,8 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
 
   const manager: OpencodeTaskManager = {
     ...createNodeRunPause(runs, { holds: deps.holds, barrier: deps.barrier, interrupt }),
-    startOwned: ownedStarter(deps, { store, slots, launch: runs.launch, findOwnedTasks, selfResumeStopPending }),
-    start: taskStarter(deps, { store, slots, names: runs.names, launch: runs.launch, findOwnedTasks, selfResumeStopPending }),
+    startOwned: ownedStarter(deps, { store, slots, launch: runs.launch, findOwnedTasks, selfResumeStopPending, ancestry }),
+    start: taskStarter(deps, { store, slots, names: runs.names, launch: runs.launch, findOwnedTasks, selfResumeStopPending, ancestry }),
     ancestry,
     findTaskByChildSession,
     concurrency: { park: (taskId) => runs.park(taskId), unpark: (slot, signal) => slots.unpark(slot, signal) },

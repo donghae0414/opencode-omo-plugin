@@ -297,6 +297,17 @@ test("#given sessions with and without task records #when ancestry is asked #the
   expect(await manager.ancestry("child-grandchild")).toEqual({ depth: 2, rootSessionId: "parent" })
 })
 
+test("#given a workflow run started from a depth-1 task child's session #when its node starts #then the node is counted one level below that child", async () => {
+  const { manager, sessions } = fixture(0, testRoute, { maxDepth: 2, agents: {} })
+  await manager.start(taskSpec("T"))
+  const caller = sessions.child("T").id
+
+  const node = await manager.startOwned({ prompt: "N", parent_session_id: caller, root_session_id: "parent", depth: 1 }, ownerOf("N"))
+
+  expect(node).toMatchObject({ kind: "started" })
+  expect(await manager.ancestry(sessions.child("N").id)).toEqual({ depth: 2, rootSessionId: "parent" })
+})
+
 test("restart re-prompts only dropped executions and reattaches the same child once", async () => {
   const { manager, start, open, sessions } = fixture()
   const id = await start("A")

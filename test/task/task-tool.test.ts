@@ -14,6 +14,7 @@ import type { SkillInvocationState } from "../../src/plan-gate/guard"
 import { createOpencodeTaskManager } from "../../src/workflow/adapter/task-manager"
 import { createWorkflowRoute } from "../../src/workflow/runtime/opencode-route"
 import type { OpencodeTaskManagerDeps } from "../../src/workflow/adapter/types"
+import type { DagNodeId, DagRunId } from "../../src/workflow/engine/dag/types"
 import { createFsSkillLoader } from "../../src/workflow/engine/tools/task/skills"
 import { completed, ControlledRunner } from "../workflow/engine/dag/__fixtures__/controlled-runner"
 import { pauseDeps } from "../workflow/runtime/run-pause.test-support"
@@ -216,6 +217,19 @@ test("#given a batch whose second item's route throws #when spawned #then only t
     `1. ${first?.name} ${first?.task_id} (running)\n\n[task_id: ${first?.task_id} - continue with task_send(to="${first?.task_id}", message="...")]`,
     "2. task (error): agent list failed",
   ].join("\n").split("\n"))
+})
+
+// workflow 노드 세션에는 parentID가 없다(qa/workflow-observe.ts 실측). 그래서 깊이는 parentID 사슬이 아니라 노드 기록에서 온다.
+test("#given a workflow node session without parentID #when it calls task at max_depth 1 #then the node record's depth refuses the spawn", async () => {
+  const { deps, sessions, manager } = fixture()
+  await manager.startOwned({ prompt: "node", parent_session_id: "parent", depth: 1 },
+    { kind: "dag", runId: "run" as DagRunId, nodeId: "node" as DagNodeId, fingerprint: "node" })
+  const node = { sessionID: sessions.child("node").id, signal: new AbortController().signal }
+
+  const result = await runTaskTool(deps, { prompt: "x", category: "quick", run_in_background: true }, node)
+
+  expect(result.details.status).toBe("denied")
+  expect(sessions.sessions.size).toBe(1)
 })
 
 test("#given a plan-reviewer spawn with load_skills #when run #then omo's contract path loads no skill", async () => {

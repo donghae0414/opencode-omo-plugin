@@ -71,7 +71,7 @@ export type OpencodeTaskManagerDeps = {
   readonly route: (spec: ManagerStartSpec) => Promise<WorkflowNodeRoute | PlanResolutionError>
   /** 모델별 동시 실행 작업 수이다(결정 Q4, omo `task.default_concurrency` 기본 5). 0은 제한 없음이다. workflow 노드와 `task` 자식이 같이 쓴다. */
   readonly defaultConcurrency: number
-  /** omo `task.max_depth`이다. `task` 자식의 깊이 판정에만 쓴다. */
+  /** omo `task.max_depth`이다. `task` 자식과 workflow 노드의 깊이 판정에 쓴다. */
   readonly maxDepth: number
   /** omo `agents.<이름>`의 `allowed_subagents`와 `max_depth`이다. */
   readonly agents: Readonly<Record<string, AgentTaskSettings>>
