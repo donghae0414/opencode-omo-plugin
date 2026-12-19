@@ -119,12 +119,13 @@ export class Executions {
     try {
       if (!spec || !record.agent_type) throw new Error("Missing task start spec")
       // workflow 노드는 parentID 없는 내부 세션이다. `task` 자식은 부모의 자식 세션이다(오너 결정 Q2).
+      // 세션 제목: workflow 노드는 노드 이름이고, `task` 자식은 `task_summary`도 쓴다(omo에는 세션 제목이 없다).
       const placement = owner
-        ? { metadata: { ...internalSessionMetadata("workflow"), runId: owner.runId, nodeId: owner.nodeId, taskId: id } }
-        : { parentID: record.parent_session_id, metadata: { taskId: id } }
+        ? { title: record.description ?? record.name ?? id,
+          metadata: { ...internalSessionMetadata("workflow"), runId: owner.runId, nodeId: owner.nodeId, taskId: id } }
+        : { title: record.description ?? record.task_summary ?? record.name ?? id, parentID: record.parent_session_id, metadata: { taskId: id } }
       const sessionID = record.child_session_id ?? (await this.port.create({
         agent: record.agent_type,
-        title: record.description ?? record.task_summary ?? record.name ?? id,
         ...(model?.provider && model.model_id ? { model: { providerID: model.provider, id: model.model_id } } : {}),
         ...placement,
       })).id

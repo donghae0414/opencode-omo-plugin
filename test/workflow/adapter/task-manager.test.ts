@@ -308,6 +308,16 @@ test("#given a workflow run started from a depth-1 task child's session #when it
   expect(await manager.ancestry(sessions.child("N").id)).toEqual({ depth: 2, rootSessionId: "parent" })
 })
 
+test("#given a task_summary on a workflow node and on a task child #when their sessions are created #then only the task child is titled by the summary", async () => {
+  const { manager, sessions } = fixture(0)
+
+  await manager.startOwned({ prompt: "N", task_summary: "node summary", parent_session_id: "parent", depth: 1 }, ownerOf("N"))
+  await manager.start(taskSpec("T", { task_summary: "task summary" }))
+
+  expect(sessions.child("N").creation.title).toBe("N")
+  expect(sessions.child("T").creation.title).toBe("task summary")
+})
+
 test("restart re-prompts only dropped executions and reattaches the same child once", async () => {
   const { manager, start, open, sessions } = fixture()
   const id = await start("A")
