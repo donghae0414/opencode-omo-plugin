@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createOpencodeTaskManager } from "../../../src/workflow/adapter/task-manager"
-import type { OpencodeTaskManagerDeps } from "../../../src/workflow/adapter/types"
+import type { OpencodeTaskManager, OpencodeTaskManagerDeps } from "../../../src/workflow/adapter/types"
 import type { DagNodeId, DagRunId } from "../../../src/workflow/engine/dag/types"
 import { completed, ControlledRunner, failed } from "../engine/dag/__fixtures__/controlled-runner"
 import { pauseDeps } from "../runtime/run-pause.test-support"
@@ -16,14 +16,16 @@ const testRoute: Route = async (spec) => ({
   agent: "test-agent", model: { providerID: "test", id: spec.model ?? "first" }, prompt: "do " + spec.prompt,
 })
 
-function fixture(defaultConcurrency = 1, route: Route = testRoute) {
+type Depth = Pick<OpencodeTaskManagerDeps, "maxDepth" | "agents">
+
+function fixture(defaultConcurrency = 1, route: Route = testRoute, depth: Depth = { maxDepth: 1, agents: {} }) {
   const stateDir = mkdtempSync(join(tmpdir(), "workflow-adapter-"))
   const sessions = new ControlledRunner()
   const warnings: unknown[] = []
   const pause = pauseDeps()
   function open() {
     const manager = createOpencodeTaskManager({
-      stateDir, sessions, defaultConcurrency, warn: (error) => void warnings.push(error), ...pause, route,
+      stateDir, sessions, defaultConcurrency, ...depth, warn: (error) => void warnings.push(error), ...pause, route,
     })
     cleanup.unshift(() => manager.dispose())
     return manager
@@ -196,6 +198,124 @@ test("a refusal whose record throws still stops the turn and keeps the event lis
   await confirmed
   expect(sessions.child("A").stops.aborted).toBe(1)
   expect(warnings).toEqual([failure])
+})
+
+const taskSpec = (prompt: string, extra: Partial<Parameters<OpencodeTaskManager["start"]>[0]> = {}) =>
+  ({ prompt, parent_session_id: "parent", root_session_id: "parent", depth: 1, subagent_type: "test-agent", ...extra })
+
+test("#given a task spawn #when started #then its session is a parentID child without the internal mark and the record has no owner", async () => {
+  const { manager, sessions } = fixture()
+
+  const result = await manager.start(taskSpec("T", { description: "label" }))
+
+  expect(result).toMatchObject({ kind: "started", status: "running", run_epoch: 0 })
+  if (result.kind !== "started") throw new Error(result.kind)
+  expect(result.name).toBe(result.task_id)
+  const session = sessions.child("T")
+  expect(session.creation).toEqual({
+    agent: "test-agent", title: "label", model: { providerID: "test", id: "first" }, parentID: "parent", metadata: { taskId: result.task_id },
+  })
+  session.settle(completed("T"))
+  const record = await manager.waitFor(result.task_id)
+  expect(record).toMatchObject({ status: "completed", final_response: "output:T", depth: 1, parent_session_id: "parent" })
+  expect(record.owner).toBeUndefined()
+})
+
+test("#given max_depth 1 #when a spawn would run at depth 2 #then it is refused with the omo text before any record or session", async () => {
+  const { manager, sessions } = fixture()
+
+  const result = await manager.start(taskSpec("deep", { depth: 2 }))
+
+  expect(result).toEqual({
+    kind: "depth_denied", child_depth: 2, max_depth: 1,
+    reason: "Subagent nesting limit reached: this spawn would run at depth 2, beyond max_depth 1. Do not delegate further - do this work yourself with the tools you already have.",
+  })
+  expect(manager.list({ scope: "all" })).toEqual([])
+  expect(sessions.sessions.size).toBe(0)
+})
+
+test("#given the target agent's allowed_subagents names it #when a spawn runs beyond max_depth #then it starts", async () => {
+  const { manager } = fixture(1, testRoute, { maxDepth: 1, agents: { "test-agent": { allowedSubagents: ["test-agent"] } } })
+
+  expect(await manager.start(taskSpec("deep", { depth: 3 }))).toMatchObject({ kind: "started", status: "running" })
+})
+
+test("#given one model slot held by a workflow node #when a task of the same model starts #then it waits in the shared queue and starts after the node", async () => {
+  const { manager, sessions, start } = fixture()
+  await start("A")
+
+  const queued = await manager.start(taskSpec("T"))
+
+  expect(queued).toMatchObject({ kind: "started", status: "pending", queue_position: 1 })
+  expect(sessions.startedSpecs.map((spec) => spec.prompt)).toEqual(["do A"])
+  sessions.settle("A", completed("A"))
+  await sessions.whenStarted(2)
+  expect(sessions.startedSpecs.map((spec) => spec.prompt)).toEqual(["do A", "do T"])
+})
+
+test("#given a requested name already used under the parent #when started #then omo's suffix and warning are returned", async () => {
+  const { manager } = fixture(0)
+  await manager.start(taskSpec("one", { name: "worker" }))
+
+  expect(await manager.start(taskSpec("two", { name: "worker" }))).toMatchObject({
+    kind: "started", name: "worker-2", name_warning: 'Task name "worker" already exists in this session; using "worker-2".',
+  })
+})
+
+test("#given a named child that completed #when the same name starts again under the parent #then omo's released name is reused without a warning", async () => {
+  const { manager, sessions } = fixture(0)
+  await manager.start(taskSpec("one", { name: "worker" }))
+  sessions.settle("one", completed("one"))
+  const first = sessions.child("one").creation.metadata.taskId ?? ""
+  await manager.waitFor(first)
+
+  const again = await manager.start(taskSpec("two", { name: "worker" }))
+
+  expect(again).toMatchObject({ kind: "started", name: "worker" })
+  expect(again).not.toHaveProperty("name_warning")
+})
+
+test("#given a named child whose session cannot be created #when the same name starts again #then the failed start released it", async () => {
+  const { manager, sessions } = fixture(0)
+  const create = sessions.create.bind(sessions)
+  sessions.create = async () => { throw new Error("session create failed") }
+  expect(await manager.start(taskSpec("one", { name: "worker" }))).toMatchObject({ kind: "start_failed", error_message: "session create failed" })
+  sessions.create = create
+
+  expect(await manager.start(taskSpec("two", { name: "worker" }))).toMatchObject({ kind: "started", name: "worker" })
+})
+
+test("#given sessions with and without task records #when ancestry is asked #then records give their depth and other sessions count the parentID chain", async () => {
+  const { manager, sessions } = fixture(0)
+  const started = await manager.start(taskSpec("T"))
+  if (started.kind !== "started") throw new Error(started.kind)
+  const child = sessions.child("T").id
+  await sessions.create({ agent: "x", title: "core child", parentID: child, metadata: { taskId: "grandchild" } })
+
+  expect(await manager.ancestry("parent")).toEqual({ depth: 0, rootSessionId: "parent" })
+  expect(await manager.ancestry(child)).toEqual({ depth: 1, rootSessionId: "parent" })
+  expect(await manager.ancestry("child-grandchild")).toEqual({ depth: 2, rootSessionId: "parent" })
+})
+
+test("#given a workflow run started from a depth-1 task child's session #when its node starts #then the node is counted one level below that child", async () => {
+  const { manager, sessions } = fixture(0, testRoute, { maxDepth: 2, agents: {} })
+  await manager.start(taskSpec("T"))
+  const caller = sessions.child("T").id
+
+  const node = await manager.startOwned({ prompt: "N", parent_session_id: caller, root_session_id: "parent", depth: 1 }, ownerOf("N"))
+
+  expect(node).toMatchObject({ kind: "started" })
+  expect(await manager.ancestry(sessions.child("N").id)).toEqual({ depth: 2, rootSessionId: "parent" })
+})
+
+test("#given a task_summary on a workflow node and on a task child #when their sessions are created #then only the task child is titled by the summary", async () => {
+  const { manager, sessions } = fixture(0)
+
+  await manager.startOwned({ prompt: "N", task_summary: "node summary", parent_session_id: "parent", depth: 1 }, ownerOf("N"))
+  await manager.start(taskSpec("T", { task_summary: "task summary" }))
+
+  expect(sessions.child("N").creation.title).toBe("N")
+  expect(sessions.child("T").creation.title).toBe("task summary")
 })
 
 test("restart re-prompts only dropped executions and reattaches the same child once", async () => {

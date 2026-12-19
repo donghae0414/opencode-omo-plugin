@@ -44,7 +44,7 @@ class ControlledSession {
   stop = Promise.withResolvers<"aborted">()
 
   constructor(readonly id: string, readonly creation: Creation, readonly emit: (event: WorkflowSessionEvent) => void) {
-    this.info = { id, metadata: creation.metadata, time: {} }
+    this.info = { id, metadata: creation.metadata, time: {}, ...(creation.parentID === undefined ? {} : { parentID: creation.parentID }) }
   }
 
   async selfResume() { this.begin() }

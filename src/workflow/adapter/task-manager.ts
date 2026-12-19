@@ -2,7 +2,7 @@
 import { isTerminalRecord } from "../engine/manager/manager-helpers"
 import type { OwnerResumeFence } from "../engine/manager/owner-resume"
 import type { CancelOutcome, SendOutcome } from "../engine/steering"
-import { ownedStarter } from "./admission"
+import { ownedStarter, taskStarter } from "./admission"
 import { Executions } from "./executions"
 import { recoverDropped } from "./recovery"
 import { createNodeRunPause } from "./run-pause"
@@ -16,6 +16,17 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
   const cancelling = new Map<string, Promise<CancelOutcome>>()
   let fence: OwnerResumeFence | undefined
   const selfResumeStopPending = (id: string) => refused.has(id)
+
+  const findTaskByChildSession = (sessionID: string) => store.list().records.findLast((record) => record.child_session_id === sessionID)
+
+  async function ancestry(sessionID: string): Promise<{ readonly depth: number; readonly rootSessionId: string }> {
+    const caller = findTaskByChildSession(sessionID)
+    if (caller) return { depth: caller.depth, rootSessionId: caller.root_session_id }
+    const parentID = (await port.get(sessionID))?.parentID
+    if (parentID === undefined) return { depth: 0, rootSessionId: sessionID }
+    const parent = await ancestry(parentID)
+    return { depth: parent.depth + 1, rootSessionId: parent.rootSessionId }
+  }
 
   async function interrupt(sessionID: string) {
     await port.interrupt(sessionID)
@@ -74,9 +85,14 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
     void runs.watch(reopened, sessionID)
   })
 
+  const { continueResumed, ...nodeRunPause } = createNodeRunPause(runs, { holds: deps.holds, barrier: deps.barrier, interrupt })
   const manager: OpencodeTaskManager = {
-    ...createNodeRunPause(runs, { holds: deps.holds, barrier: deps.barrier, interrupt }),
-    startOwned: ownedStarter(deps, { store, slots, launch: runs.launch, findOwnedTasks, selfResumeStopPending }),
+    ...nodeRunPause,
+    startOwned: ownedStarter(deps, { store, slots, launch: runs.launch, findOwnedTasks, selfResumeStopPending, ancestry }),
+    start: taskStarter(deps, { store, slots, names: runs.names, launch: runs.launch, findOwnedTasks, selfResumeStopPending, ancestry }),
+    ancestry,
+    findTaskByChildSession,
+    concurrency: { park: (taskId) => runs.park(taskId), unpark: (slot, signal) => slots.unpark(slot, signal) },
     findOwnedTask: (owner) => findOwnedTasks(owner).at(-1),
     findOwnedTasks, get, selfResumeStopPending,
     list: (scope) => store.list().records.filter((record) =>
@@ -172,7 +188,7 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
       cancelling.set(id, answer)
       return answer
     },
-    recoverDropped: () => recoverDropped(runs),
+    recoverDropped: () => recoverDropped(runs, continueResumed),
     dispose() {
       unsubscribe()
       records.dispose()
