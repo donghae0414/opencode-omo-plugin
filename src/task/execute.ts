@@ -9,7 +9,9 @@
 // - 부르는 세션이 이 어댑터의 자식(`task` 자식이나 workflow 노드)이면 omo처럼 foreground 기다림 동안 그 자식의 모델 slot을 내놓고(park) 끝나면
 //   다시 잡는다(unpark). 그래서 같은 모델의 손자가 slot을 기다리는 교착이 없다.
 // - 기다림(run_in_background false)에는 prompt-cache 예산이 없다. omo도 예산이 없으면 끝까지 기다린다. 진행 표시(partial)는 아직 없다.
+import { CATEGORIES, LEGACY_CATEGORY_ALIASES } from "../category/definitions"
 import { PLAN_REVIEWER } from "../plan-gate/review-contract"
+import type { PlanResolutionError } from "../workflow/engine/manager/types"
 import type { TaskRecord } from "../workflow/engine/state"
 import type { SkillResolution } from "../workflow/engine/tools/task/types"
 import type { OpencodeTaskManager, TaskStartResult } from "../workflow/adapter/types"
@@ -116,21 +118,57 @@ function startedDetail(item: ResolvedSpawnItem, start: Started, skills?: TaskSki
   }
 }
 
-/** omo `failedStartDetail`과 단일 경로의 실패 결과이다. 문장과 상태는 원문 그대로이다. */
+const CATEGORY_NAMES = new Set<string>(CATEGORIES.map((entry) => entry.name))
+const canonicalCategory = (name: string) => Object.hasOwn(LEGACY_CATEGORY_ALIASES, name) ? LEGACY_CATEGORY_ALIASES[name] ?? name : name
+const isCategoryName = (name: string) => CATEGORY_NAMES.has(canonicalCategory(name))
+
+// omo omo-senpi planner.ts `unresolvableAgentTarget`과 senpi-task category/resolver.ts의 문장이다. 라우터는 workflow와 같아서 그 message는
+// workflow 문장이다. 없는 대상은 `task` 경로에서 omo 문장으로 바꾼다. 꺼진 category는 라우터의 `availableCategories`에 없다.
+function planErrorMessage(item: ResolvedSpawnItem, error: PlanResolutionError): string {
+  if (error.code !== "unknown_target") return error.message
+  if (item.kind === "subagent_type") {
+    const agent = item.subagentType
+    const hint = isCategoryName(agent) ? ` "${agent}" is a category, not an agent: use category="${agent}" instead.` : ""
+    return `Subagent type "${agent}" is not an available agent.${hint}`
+  }
+  const category = canonicalCategory(item.category)
+  return CATEGORY_NAMES.has(category) && !error.availableCategories?.includes(category)
+    ? `Category "${category}" is disabled by omo.json`
+    : `Category "${category}" not found.`
+}
+
+/** omo batch-item-details.ts `categoryListSuffix`이다. */
+function categoryListSuffix(error: PlanResolutionError): string {
+  const available = error.availableCategories
+  if (available === undefined || available.length === 0) return ""
+  if (error.code === "model_unavailable") {
+    return ` Valid category names: ${available.join(", ")}. Retry one of these, or configure categories.<name>.models in omo.json: model overrides cannot be combined with category.`
+  }
+  return ` Available categories: ${available.join(", ")}.`
+}
+
+/** omo `failedStartDetail`과 단일 경로의 실패 결과이다. 문장과 상태는 원문 그대로이다. `text`는 단일 경로의 결과 문장이다. */
 function failedStart(spawned: Spawned & { readonly start: Exclude<TaskStartResult, Started> }): {
-  readonly status: string; readonly message: string; readonly detail: TaskToolItemDetail
+  readonly status: string; readonly message: string; readonly text: string; readonly detail: TaskToolItemDetail
 } {
   const { item, start, skills } = spawned
   const named = item.name === undefined ? {} : { name: item.name }
   const withSkills = skills === undefined ? {} : { skills }
   switch (start.kind) {
-    case "plan_unresolved":
-      return { status: "plan_error", message: start.error.message, detail: { task_id: "", ...named, status: "error", error_message: start.error.message, ...withSkills } }
+    case "plan_unresolved": {
+      const message = planErrorMessage(item, start.error)
+      const agents = start.error.availableAgents
+      const agentSuffix = agents && agents.length > 0 ? ` Available agents: ${agents.join(", ")}.` : ""
+      return {
+        status: "plan_error", message, text: message + agentSuffix + categoryListSuffix(start.error),
+        detail: { task_id: "", ...named, status: "error", error_message: message + categoryListSuffix(start.error), ...withSkills },
+      }
+    }
     case "depth_denied":
-      return { status: "denied", message: start.reason, detail: { task_id: "", ...named, status: "error", error_message: start.reason, ...withSkills } }
+      return { status: "denied", message: start.reason, text: start.reason, detail: { task_id: "", ...named, status: "error", error_message: start.reason, ...withSkills } }
     case "start_failed":
       return {
-        status: "error", message: start.error_message,
+        status: "error", message: start.error_message, text: start.error_message,
         detail: { task_id: start.task_id, name: start.name, status: "error", error_message: start.error_message, ...withSkills },
       }
   }
@@ -207,7 +245,7 @@ async function single(deps: TaskToolDeps, spawned: Spawned, runInBackground: boo
   const summaries = [skills]
   if (start.kind !== "started") {
     const failure = failedStart({ ...spawned, start })
-    const text = start.kind === "start_failed" ? appendMissingSkills(failure.message, summaries) : failure.message
+    const text = start.kind === "start_failed" ? appendMissingSkills(failure.text, summaries) : failure.text
     return result(text, { ...failure.detail, status: failure.status, mode: "spawn", reason: failure.message })
   }
   const details = { ...startedDetail(item, start, skills), mode: "spawn" as const, run_in_background: runInBackground }

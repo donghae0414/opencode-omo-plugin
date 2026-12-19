@@ -9,7 +9,10 @@ import { normalizeTaskToolArguments } from "../../src/task/arguments"
 import { runTaskTool, type TaskToolDeps } from "../../src/task/execute"
 import type { TaskToolInput } from "../../src/task/params"
 import { resolveSpawnItems } from "../../src/task/validation"
+import { CATEGORIES } from "../../src/category/definitions"
+import type { SkillInvocationState } from "../../src/plan-gate/guard"
 import { createOpencodeTaskManager } from "../../src/workflow/adapter/task-manager"
+import { createWorkflowRoute } from "../../src/workflow/runtime/opencode-route"
 import type { OpencodeTaskManagerDeps } from "../../src/workflow/adapter/types"
 import { createFsSkillLoader } from "../../src/workflow/engine/tools/task/skills"
 import { completed, ControlledRunner } from "../workflow/engine/dag/__fixtures__/controlled-runner"
@@ -20,6 +23,7 @@ afterEach(() => { for (const close of cleanup.splice(0)) close() })
 
 function fixture(options: {
   readonly concurrency?: number; readonly denied?: string; readonly agents?: OpencodeTaskManagerDeps["agents"]
+  readonly route?: OpencodeTaskManagerDeps["route"]
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "task-tool-"))
   cleanup.push(() => rmSync(root, { recursive: true, force: true }))
@@ -29,9 +33,9 @@ function fixture(options: {
   mkdirSync(join(root, ".git"))
   writeFileSync(join(skillDir, "SKILL.md"), "---\nname: probe-skill\n---\nPROBE SKILL BODY")
   const sessions = new ControlledRunner()
-  const route: OpencodeTaskManagerDeps["route"] = async (spec) => ({
+  const route: OpencodeTaskManagerDeps["route"] = options.route ?? (async (spec) => ({
     agent: spec.category ?? spec.subagent_type ?? "none", model: { providerID: "test", id: "model" }, prompt: spec.prompt,
-  })
+  }))
   const manager = createOpencodeTaskManager({
     stateDir: join(root, "state"), sessions, defaultConcurrency: options.concurrency ?? 0, maxDepth: 1, agents: options.agents ?? {},
     warn: (error) => { throw error }, ...pauseDeps(), route,
@@ -146,6 +150,54 @@ test.each<[string, TaskToolInput, string[]]>([
 
   expect(innerResult.details.status).toBe("completed")
   expect(outerResult.text).toStartWith("output:outer")
+})
+
+// 실제 workflow 라우터이다. 에이전트 목록은 라우터가 읽는 필드(id, mode, hidden)만 둔다. category 에이전트도 opencode 목록에 있다.
+function workflowRoute(disabled: readonly string[] = []) {
+  const data = [
+    { id: "build", mode: "primary" }, { id: "explore", mode: "subagent" }, { id: "general", mode: "subagent" },
+    { id: "memory-worker", mode: "subagent", hidden: true }, ...CATEGORIES.map((entry) => ({ id: entry.name, mode: "subagent" })),
+  ]
+  return createWorkflowRoute({
+    agent: { list: async () => ({ data }) } as unknown as Parameters<typeof createWorkflowRoute>[0]["agent"],
+    session: { get: async () => ({}) } as unknown as Parameters<typeof createWorkflowRoute>[0]["session"],
+    location: { directory: "/project" },
+  }, {
+    categories: Object.fromEntries(disabled.map((name) => [name, { disable: true }])),
+    planStateFor: async () => ({ kind: "none" }) as unknown as SkillInvocationState,
+  })
+}
+
+test("#given a category name passed as subagent_type #when spawned #then omo's agent text, category hint and both lists are returned", async () => {
+  const { deps, call, sessions } = fixture({ route: workflowRoute(["writing"]) })
+
+  const result = await runTaskTool(deps, { prompt: "p", subagent_type: "quick" }, call)
+
+  const categories = CATEGORIES.map((entry) => entry.name).filter((name) => name !== "writing").join(", ")
+  expect(result.text).toBe(`Subagent type "quick" is not an available agent. "quick" is a category, not an agent: use category="quick" instead. Available agents: explore, general. Available categories: ${categories}.`)
+  expect(result.details).toMatchObject({ status: "plan_error", reason: 'Subagent type "quick" is not an available agent. "quick" is a category, not an agent: use category="quick" instead.' })
+  expect(sessions.sessions.size).toBe(0)
+})
+
+test("#given a batch with a missing and a disabled category #when spawned #then each item line has omo's category text and the category list", async () => {
+  const { deps, call } = fixture({ route: workflowRoute(["writing"]) })
+
+  const result = await runTaskTool(deps, { tasks: [{ prompt: "a", category: "nope" }, { prompt: "b", category: "writing" }], run_in_background: true }, call)
+
+  const categories = CATEGORIES.map((entry) => entry.name).filter((name) => name !== "writing").join(", ")
+  expect(result.text).toBe([
+    "Batch error.",
+    `1. task (error): Category "nope" not found. Available categories: ${categories}.`,
+    `2. task (error): Category "writing" is disabled by omo.json Available categories: ${categories}.`,
+  ].join("\n"))
+})
+
+test("#given an unknown workflow node target #when the shared router resolves it #then the workflow text is unchanged", async () => {
+  const route = workflowRoute()
+
+  expect(await route({ prompt: "p", parent_session_id: "parent", depth: 1, subagent_type: "nope" })).toMatchObject({
+    code: "unknown_target", message: "Unknown workflow node target: nope",
+  })
 })
 
 test("#given a plan-reviewer spawn with load_skills #when run #then omo's contract path loads no skill", async () => {

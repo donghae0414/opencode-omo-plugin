@@ -18,6 +18,7 @@ type RoutingPolicy = {
   readonly planStateFor: (sessionID: string) => Promise<SkillInvocationState>
 }
 const aliases: Readonly<Record<string, string>> = LEGACY_CATEGORY_ALIASES
+const CATEGORY_NAMES = new Set(CATEGORIES.map((entry) => entry.name))
 
 export function createWorkflowRoute(ctx: Context, policy: RoutingPolicy): OpencodeTaskManagerDeps["route"] {
   return async (spec) => {
@@ -26,9 +27,18 @@ export function createWorkflowRoute(ctx: Context, policy: RoutingPolicy): Openco
     if (agent === undefined) return { code: "unknown_target", message: "No workflow node target was provided." }
     const definition = category === undefined ? undefined : CATEGORIES.find((entry) => entry.name === category)
     const configured = category === undefined ? undefined : policy.categories[category]
-    const resolved = (await ctx.agent.list({ location: ctx.location })).data.find((entry) => entry.id === agent && entry.mode !== "primary")
+    const agents = (await ctx.agent.list({ location: ctx.location })).data
+    // category는 opencode 에이전트로도 등록된다. omo planner처럼 `subagent_type`이 category 이름이면 없는 대상이다(category의 모델과 덫붙임을 건너뛰지 않게).
+    const resolved = agents.find((entry) => entry.id === agent && entry.mode !== "primary" && (category !== undefined || !CATEGORY_NAMES.has(entry.id)))
     if (resolved === undefined || (category !== undefined && (definition === undefined || configured?.disable))) {
-      return { code: "unknown_target", message: `Unknown workflow node target: ${agent}` }
+      // omo planner의 `availableAgents`·`availableCategories`이다. `task` 도구가 omo 오류 문장과 목록을 만든다(`src/task/execute.ts`).
+      // 에이전트 목록은 opencode 코어 `subagent` 도구의 목록처럼 primary와 hidden을 빼고 이름 순으로 둔다. category 에이전트도 뺀다.
+      return {
+        code: "unknown_target", message: `Unknown workflow node target: ${agent}`,
+        availableAgents: agents.filter((entry) => entry.mode !== "primary" && !entry.hidden && !CATEGORY_NAMES.has(entry.id))
+          .map((entry) => entry.id).toSorted((a, b) => a.localeCompare(b)),
+        availableCategories: CATEGORIES.map((entry) => entry.name).filter((name) => policy.categories[name]?.disable !== true),
+      }
     }
     const override = spec.model?.trim()
     if (override && isBuiltinWorkflowAgent(agent)) {
