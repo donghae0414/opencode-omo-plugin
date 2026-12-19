@@ -85,8 +85,9 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
     void runs.watch(reopened, sessionID)
   })
 
+  const { continueResumed, ...nodeRunPause } = createNodeRunPause(runs, { holds: deps.holds, barrier: deps.barrier, interrupt })
   const manager: OpencodeTaskManager = {
-    ...createNodeRunPause(runs, { holds: deps.holds, barrier: deps.barrier, interrupt }),
+    ...nodeRunPause,
     startOwned: ownedStarter(deps, { store, slots, launch: runs.launch, findOwnedTasks, selfResumeStopPending, ancestry }),
     start: taskStarter(deps, { store, slots, names: runs.names, launch: runs.launch, findOwnedTasks, selfResumeStopPending, ancestry }),
     ancestry,
@@ -187,7 +188,7 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
       cancelling.set(id, answer)
       return answer
     },
-    recoverDropped: () => recoverDropped(runs),
+    recoverDropped: () => recoverDropped(runs, continueResumed),
     dispose() {
       unsubscribe()
       records.dispose()

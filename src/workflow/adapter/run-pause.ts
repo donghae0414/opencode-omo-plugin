@@ -3,9 +3,11 @@
 // - 멈춤: 노드 세션에 부모 run의 hold(`inherited_hold`)를 걸고, 기록을 `paused`로 쓴 뒤 세션 실행을 interrupt한다.
 //   기록이 `paused`이므로 끊긴 실행의 결과(`interrupted`)는 노드를 끝내지 않는다(`Executions.fold`). 멈춘 노드가 다시 실행을 시작하면
 //   어댑터가 다시 interrupt한다(`task-manager.ts`).
-// - 재개: hold를 풀고 기록을 `running`으로 되돌린다. 이어 가라는 프롬프트는 omo `ResumeCapacity.acquire`처럼 모델 slot을 받은 뒤에
-//   보내고 다시 지켜본다. 노드가 foreground `task`로 slot을 내놓은 동안 멈췄으면 그 slot은 버려졌으므로 대기열 끝에서 차례를
-//   기다린다. 다시 멈추거나 취소하면 기다림을 그만둔다. 맡긴 guidance는 그 프롬프트 뒤에 붙인다.
+// - 재개: hold를 푼다. omo `resumePausedTask`처럼 기록은 모델 slot을 받을 때까지 `paused`로 두고(omo `ResumeCapacity.acquire` 뒤의
+//   `unpause`), slot을 받으면 `running`으로 바꾼 뒤에 이어 가라는 프롬프트를 보내고 다시 지켜본다. 노드가 foreground `task`로 slot을
+//   내놓은 동안 멈췄으면 그 slot은 버려졌으므로 대기열 끝에서 차례를 기다린다. 다시 멈추거나 취소하면 기다림을 그만둔다.
+//   맡긴 guidance는 그 프롬프트 뒤에 붙인다. slot을 받기 전에 프로세스가 끝나면 기록은 `paused`이고 노드 세션에는 hold가
+//   없다. 그 run은 이미 Resume했으므로 재시작 복구(`recovery.ts`)가 `continueResumed`로 같은 기다림을 다시 시작한다.
 //   omo는 Resume 트랜잭션 안에서 slot을 기다린다. omo는 멈춘 자식의 slot을 park하고(`settle-paused.ts`) participant를 lane
 //   순번으로 이어 가므로(`registry.orderedAdmissions`) 같은 Resume의 다른 노드를 기다리지 않는다. 이 어댑터에는 그 lane 기록이 없어
 //   멈춘 노드가 slot을 갖고 있다. 그래서 트랜잭션 안에서 기다리면, 아직 이어 가지 않은 다른 노드가 그 slot을 갖고 있을 때 교착한다
@@ -40,27 +42,50 @@ export function createNodeRunPause(runs: Executions, ports: {
   readonly holds: SessionHolds
   readonly barrier: AdmissionBarrier
   interrupt(sessionID: string): Promise<void>
-}): NodeRunPause {
+}): NodeRunPause & { continueResumed(record: TaskRecord): void } {
   const { records, port } = runs
   const { store, hostPid } = records
   const resumed = new Map<string, { readonly resumeId: string; readonly result: ResumeTaskResult }>()
   /** slot을 기다리는 Resume이다. 다시 멈추면 그 기다림을 중단한다(omo `attempts`). */
   const attempts = new Map<string, AbortController>()
 
-  // slot을 받은 뒤에 노드에 이어 가라는 프롬프트를 보낸다. 못 받았거나(다시 멈춤, 취소) 그동안 기록이 바뀌었으면 보내지 않는다.
-  async function promptWhenSlotted(record: TaskRecord, sessionID: string, text: string, attempt: AbortController) {
+  // slot을 받은 뒤에 기록을 `running`으로 바꾸고 노드에 이어 가라는 프롬프트를 보낸다. 못 받았거나(다시 멈춤, 취소) 그동안 기록이
+  // 바뀌었으면 보내지 않는다. slot을 받은 뒤에 다시 멈췄으면 노드는 slot을 가진 채 멈춘다(다음 Resume이 바로 이어 감).
+  async function promptWhenSlotted(record: TaskRecord, sessionID: string, attempt: AbortController) {
     try {
-      if (!await runs.slots.acquire(record, attempt.signal)) return
-      const current = records.get(record.task_id)
-      if (current?.status !== "running" || current.notification.run_epoch !== record.notification.run_epoch) return
-      await port.prompt({ sessionID, text })
-      void runs.watch(record, sessionID)
+      if (!await runs.slots.acquire(record, attempt.signal) || attempt.signal.aborted) return
+      const at = records.timestamp()
+      const running = store.mutate(record.task_id, (fresh) => {
+        if (fresh.status !== "paused" || fresh.notification.run_epoch !== record.notification.run_epoch) return fresh
+        const { run_pause: _resumed, ...unpaused } = fresh
+        return { ...unpaused, status: "running", updated_at: at }
+      })
+      if (running?.status !== "running") return
+      await port.prompt({ sessionID, text: [RESUME_NODE_PROMPT, ...ports.holds.takeInputs(sessionID)].join("\n\n") })
+      void runs.watch(running, sessionID)
     } catch (error) {
       if (!(error instanceof Error)) throw error
       runs.finish(record, { status: "error", error_message: error.message })
     } finally {
       if (attempts.get(record.task_id) === attempt) attempts.delete(record.task_id)
     }
+  }
+
+  function awaitSlot(record: TaskRecord, sessionID: string) {
+    const attempt = new AbortController()
+    attempts.get(record.task_id)?.abort()
+    attempts.set(record.task_id, attempt)
+    void promptWhenSlotted(record, sessionID, attempt)
+  }
+
+  // Resume이 hold를 푼 뒤 slot을 받기 전에 이전 프로세스가 끝난 노드이다. 사용자 Stop으로 멈춘 노드는 그대로 둔다. 그 노드는 세션에
+  // run의 hold가 있고, run의 부모 세션도 복원한 Stop으로 멈췄다. Resume은 둘 다 푼다(부모는 사람의 입력이, 노드는 run의 Resume이).
+  function continueResumed(record: TaskRecord): void {
+    const sessionID = record.child_session_id
+    const owner = savedRunOwner(record)
+    if (record.status !== "paused" || sessionID === undefined || owner === undefined) return
+    if (ports.holds.inheritedOwner(sessionID) !== undefined || ports.holds.isHeld(owner.parentSessionId)) return
+    awaitSlot(claim(record), sessionID)
   }
 
   function load(taskId: string): TaskRecord {
@@ -131,17 +156,7 @@ export function createNodeRunPause(runs: Executions, ports: {
       if (!released.released) throw new NativeResumeRefusedError(taskId, released.reason)
       if (released.otherHoldLive) return { otherHoldLive: true, childSeq: ports.holds.getPauseState(sessionID).pauseSeq }
       if (entered.ticket.check().kind === "held") throw new RunPauseAdmissionHeld()
-      const at = records.timestamp()
-      const running = store.mutate(taskId, (fresh) => {
-        if (fresh.status !== "paused" || fresh.notification.run_epoch !== record.notification.run_epoch) return fresh
-        const { run_pause: _resumed, ...unpaused } = fresh
-        return { ...unpaused, status: "running", updated_at: at }
-      })
-      if (running?.status !== "running") throw new Error("paused child changed while resuming")
-      const attempt = new AbortController()
-      attempts.get(taskId)?.abort()
-      attempts.set(taskId, attempt)
-      void promptWhenSlotted(running, sessionID, [RESUME_NODE_PROMPT, ...ports.holds.takeInputs(sessionID)].join("\n\n"), attempt)
+      awaitSlot(claimed, sessionID)
       const receipt = { turnId: `${taskId}:${request.resumeId}` }
       resumed.set(taskId, { resumeId: request.resumeId, result: receipt })
       return receipt
@@ -166,8 +181,10 @@ export function createNodeRunPause(runs: Executions, ports: {
       if (observed?.held !== true) return { notHeld: true }
       cutoff = observed.childSeq
     }
-    if (record.status === "paused") return resumePausedTask(taskId, { ...request, childSeqCutoff: cutoff })
     const sessionID = record.child_session_id
+    // Resume이 hold를 풀고 slot을 기다리는 노드는 기록이 `paused`이지만 이미 이어 가는 중이다. 아래에서 `notHeld`가 된다.
+    if (record.status === "paused" && sessionID !== undefined && ports.holds.inheritedOwner(sessionID) !== undefined)
+      return resumePausedTask(taskId, { ...request, childSeqCutoff: cutoff })
     if (sessionID === undefined) return { notHeld: true }
     const released = ports.holds.releaseInherited(sessionID, { ...request, childSeqCutoff: cutoff })
     if (!released.released) return { notHeld: true }
@@ -213,5 +230,5 @@ export function createNodeRunPause(runs: Executions, ports: {
     return { kind: "resumed" }
   }
 
-  return { pauseTask, resumePausedTask, holdTaskInput, observeTaskHold, resumeLostTask, endLostPausedTask, resumeHeldTask }
+  return { pauseTask, resumePausedTask, holdTaskInput, observeTaskHold, resumeLostTask, endLostPausedTask, resumeHeldTask, continueResumed }
 }

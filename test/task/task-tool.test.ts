@@ -11,6 +11,7 @@ import type { TaskToolInput } from "../../src/task/params"
 import { resolveSpawnItems } from "../../src/task/validation"
 import { CATEGORIES } from "../../src/category/definitions"
 import type { SkillInvocationState } from "../../src/plan-gate/guard"
+import { RESUME_NODE_PROMPT } from "../../src/workflow/adapter/run-pause"
 import { createOpencodeTaskManager } from "../../src/workflow/adapter/task-manager"
 import { createWorkflowRoute } from "../../src/workflow/runtime/opencode-route"
 import type { OpencodeTaskManagerDeps } from "../../src/workflow/adapter/types"
@@ -37,11 +38,17 @@ function fixture(options: {
   const route: OpencodeTaskManagerDeps["route"] = options.route ?? (async (spec) => ({
     agent: spec.category ?? spec.subagent_type ?? "none", model: { providerID: "test", id: "model" }, prompt: spec.prompt,
   }))
-  const manager = createOpencodeTaskManager({
-    stateDir: join(root, "state"), sessions, defaultConcurrency: options.concurrency ?? 0, maxDepth: 1, agents: options.agents ?? {},
-    warn: (error) => { throw error }, ...pauseDeps(), route,
-  })
-  cleanup.unshift(() => manager.dispose())
+  const pause = pauseDeps()
+  // 같은 상태 디렉터리와 hold 기록으로 다시 열면 재시작이다.
+  const reopen = () => {
+    const opened = createOpencodeTaskManager({
+      stateDir: join(root, "state"), sessions, defaultConcurrency: options.concurrency ?? 0, maxDepth: 1, agents: options.agents ?? {},
+      warn: (error) => { throw error }, ...pause, route,
+    })
+    cleanup.unshift(() => opened.dispose())
+    return opened
+  }
+  const manager = reopen()
   const asserted: string[] = []
   const loader = createFsSkillLoader({ homeDir: root, catalog: [{ id: "probe-skill", name: "probe-skill", path: join(skillDir, "SKILL.md") }] })
   const deps: TaskToolDeps = {
@@ -53,7 +60,7 @@ function fixture(options: {
     },
   }
   const call = { sessionID: "parent", signal: new AbortController().signal }
-  return { deps, call, sessions, asserted, manager }
+  return { deps, call, sessions, asserted, manager, reopen }
 }
 
 test("#given a GPT-padded batch and an over-long summary #when arguments are normalized #then padding drops and the summary is clamped to 80", () => {
@@ -159,7 +166,7 @@ const busy = (sessions: ControlledRunner) => [...sessions.sessions.values()].fil
 // 리뷰 재현: 노드가 foreground `task`로 slot을 내놓은 동안 사용자 Stop이 오면 도구 호출이 끊기고 내놓은 slot은 버려진다.
 // 그 사이 대기 작업 W가 slot을 받는다. Resume 뒤 노드는 omo `ResumeCapacity.acquire`처럼 slot을 대기열에서 다시 받은 뒤에 이어 간다.
 async function stoppedWhileParked() {
-  const { deps, call, sessions, manager } = fixture({ concurrency: 1, agents: { x: { allowedSubagents: ["x"] } } })
+  const { deps, call, sessions, manager, reopen } = fixture({ concurrency: 1, agents: { x: { allowedSubagents: ["x"] } } })
   const runRef = { kind: "dag", id: "run" } as const
   const started = await manager.startOwned({ prompt: "node", subagent_type: "x", parent_session_id: "parent", depth: 1 },
     { kind: "dag", runId: "run" as DagRunId, nodeId: "node" as DagNodeId, fingerprint: "node" })
@@ -184,7 +191,7 @@ async function stoppedWhileParked() {
     atResume.push(busy(sessions))
     prompted.resolve()
   }
-  return { deps, call, sessions, manager, owner, node: started.task_id, atResume, prompted: prompted.promise, childSeqCutoff: ack.childSeq }
+  return { deps, call, sessions, manager, reopen, owner, node: started.task_id, atResume, prompted: prompted.promise, childSeqCutoff: ack.childSeq }
 }
 
 test("#given a node parked on a foreground task and a queued same-model task #when Stop then Resume #then the node resumes only after the slot is free", async () => {
@@ -212,6 +219,25 @@ test("#given a resumed node waiting for the slot #when the user stops again #the
   expect(sessions.startedSpecs.at(-1)?.prompt).toBe("w2")
   expect(atResume).toEqual([])
   expect(manager.get(node)?.status).toBe("paused")
+})
+
+// 리뷰 재현: Resume 뒤 slot을 기다리는 동안 프로세스가 비정상으로 끝난다. omo처럼 기록은 slot을 받을 때까지 `paused`이므로 재시작 복구는
+// 끊긴 실행의 결과(Stop의 `interrupted`)로 노드를 끝내지 않는다. Resume이 hold를 풀었으므로 복구는 slot을 받은 노드를 이어 간다.
+test("#given a resumed node waiting for the slot #when the process dies and restarts #then the node is not ended interrupted and continues once it holds the slot", async () => {
+  const { sessions, manager, reopen, owner, node, prompted, childSeqCutoff } = await stoppedWhileParked()
+  await manager.resumePausedTask(node, { ...owner, resumeId: "resume-1", childSeqCutoff })
+  expect(manager.get(node)?.status).toBe("paused")
+  manager.dispose()
+  sessions.restart()
+
+  const replacement = reopen()
+  await replacement.recoverDropped()
+  expect(replacement.get(node)?.status).not.toBe("interrupted")
+  await prompted
+
+  expect(replacement.get(node)?.status).toBe("running")
+  expect(replacement.get(node)?.run_pause).toBeUndefined()
+  expect(sessions.child("node").prompts.at(-1)?.text).toBe(RESUME_NODE_PROMPT)
 })
 
 // 실제 workflow 라우터이다. 에이전트 목록은 라우터가 읽는 필드(id, mode, hidden)만 둔다. category 에이전트도 opencode 목록에 있다.

@@ -2,9 +2,10 @@
 import { defaultSignaller } from "../engine/lifecycle/context"
 import { observeRecordOwners, ownerProcessViewFor, recordOwnerAlive } from "../engine/lifecycle/owner-process"
 import { isTerminalRecord } from "../engine/manager/manager-helpers"
+import type { TaskRecord } from "../engine/state"
 import type { Executions } from "./executions"
 
-export async function recoverDropped(runs: Executions) {
+export async function recoverDropped(runs: Executions, continueResumed: (record: TaskRecord) => void) {
   const { records, port, slots } = runs
   const { store, hostPid } = records
   const view = ownerProcessViewFor(undefined, undefined)
@@ -14,6 +15,8 @@ export async function recoverDropped(runs: Executions) {
   // 멈춘 노드는 대기 작업보다 먼저 slot을 받는다. Resume(`run-pause.ts`)은 slot을 받은 뒤에 이어 간다. omo는 Resume이 원래
   // 순번(`ResumeAllocation.sequence`)으로 다시 줄을 선다. 이 어댑터의 대기열에는 순번이 없으므로 여기서 먼저 잡는다.
   for (const task of tasks) if (task.status === "paused" && !ownedElsewhere(task)) slots.reserve(task)
+  // Resume이 hold를 푼 뒤 slot을 받기 전에 끝난 노드는 기록이 `paused`이다. 그 run은 이미 Resume했으므로 slot을 받으면 이어 간다.
+  for (const task of tasks) if (task.status === "paused" && !ownedElsewhere(task)) continueResumed(task)
   for (const task of tasks) {
     const id = task.task_id
     if (records.disposed.signal.aborted) return
