@@ -200,6 +200,24 @@ test("#given an unknown workflow node target #when the shared router resolves it
   })
 })
 
+test("#given a batch whose second item's route throws #when spawned #then only that item is an (error) line and the first child's task id is kept", async () => {
+  const { deps, call } = fixture({
+    route: async (spec) => {
+      if (spec.prompt === "b") throw new Error("agent list failed")
+      return { agent: "quick", model: { providerID: "test", id: "model" }, prompt: spec.prompt }
+    },
+  })
+
+  const result = await runTaskTool(deps, { category: "quick", tasks: [{ prompt: "a" }, { prompt: "b" }], run_in_background: true }, call)
+
+  const [first] = result.details.items ?? []
+  expect(result.details.status).toBe("running")
+  expect(result.text.split("\n").slice(1)).toEqual([
+    `1. ${first?.name} ${first?.task_id} (running)\n\n[task_id: ${first?.task_id} - continue with task_send(to="${first?.task_id}", message="...")]`,
+    "2. task (error): agent list failed",
+  ].join("\n").split("\n"))
+})
+
 test("#given a plan-reviewer spawn with load_skills #when run #then omo's contract path loads no skill", async () => {
   const { deps, call, sessions } = fixture()
 

@@ -60,7 +60,9 @@ export type TaskToolDeps = {
 export type TaskCall = { readonly sessionID: string; readonly signal: AbortSignal }
 
 type Started = Extract<TaskStartResult, { kind: "started" }>
-type Spawned = { readonly item: ResolvedSpawnItem; readonly start: TaskStartResult; readonly skills?: TaskSkillSummary }
+/** omo execute-batch.ts `startAll`에서 항목의 시작이 던진 예외이다. 그 항목만 `(error)` 줄이 된다. */
+type Thrown = { readonly kind: "thrown"; readonly message: string }
+type Spawned = { readonly item: ResolvedSpawnItem; readonly start: TaskStartResult | Thrown; readonly skills?: TaskSkillSummary }
 
 function result(text: string, details: TaskToolDetails): TaskToolResult {
   return { text, details }
@@ -148,13 +150,15 @@ function categoryListSuffix(error: PlanResolutionError): string {
 }
 
 /** omo `failedStartDetail`과 단일 경로의 실패 결과이다. 문장과 상태는 원문 그대로이다. `text`는 단일 경로의 결과 문장이다. */
-function failedStart(spawned: Spawned & { readonly start: Exclude<TaskStartResult, Started> }): {
+function failedStart(spawned: Spawned & { readonly start: Exclude<TaskStartResult, Started> | Thrown }): {
   readonly status: string; readonly message: string; readonly text: string; readonly detail: TaskToolItemDetail
 } {
   const { item, start, skills } = spawned
   const named = item.name === undefined ? {} : { name: item.name }
   const withSkills = skills === undefined ? {} : { skills }
   switch (start.kind) {
+    case "thrown":
+      return { status: "error", message: start.message, text: start.message, detail: { task_id: "", ...named, status: "error", error_message: start.message } }
     case "plan_unresolved": {
       const message = planErrorMessage(item, start.error)
       const agents = start.error.availableAgents
@@ -236,7 +240,13 @@ export async function runTaskTool(deps: TaskToolDeps, params: TaskToolInput, cal
   const [first] = resolved.items
   if (resolved.items.length === 1 && first !== undefined) return single(deps, await spawn(first), runInBackground === true, call)
   const spawned: Spawned[] = []
-  for (const item of resolved.items) spawned.push(await spawn(item))
+  for (const item of resolved.items) {
+    try {
+      spawned.push(await spawn(item))
+    } catch (error) {
+      spawned.push({ item, start: { kind: "thrown", message: error instanceof Error ? error.message : String(error) } })
+    }
+  }
   return runInBackground === true ? backgroundBatch(spawned) : whileParked(deps, call, () => foregroundBatch(deps, spawned, call))
 }
 
