@@ -1,6 +1,5 @@
 // omo packages/senpi-task/src/manager/manager.ts (oh-my-openagent 26b30fd7af)의 TaskManager 계약을 opencode 세션에 맞췄다.
 import { isTerminalRecord } from "../engine/manager/manager-helpers"
-import { NameRegistry } from "../engine/manager/names"
 import type { OwnerResumeFence } from "../engine/manager/owner-resume"
 import type { CancelOutcome, SendOutcome } from "../engine/steering"
 import { ownedStarter, taskStarter } from "./admission"
@@ -17,7 +16,6 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
   const cancelling = new Map<string, Promise<CancelOutcome>>()
   let fence: OwnerResumeFence | undefined
   const selfResumeStopPending = (id: string) => refused.has(id)
-  const names = new NameRegistry()
 
   const findTaskByChildSession = (sessionID: string) => store.list().records.findLast((record) => record.child_session_id === sessionID)
 
@@ -90,7 +88,7 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
   const manager: OpencodeTaskManager = {
     ...createNodeRunPause(runs, { holds: deps.holds, barrier: deps.barrier, interrupt }),
     startOwned: ownedStarter(deps, { store, slots, launch: runs.launch, findOwnedTasks, selfResumeStopPending }),
-    start: taskStarter(deps, { store, slots, names, launch: runs.launch, findOwnedTasks, selfResumeStopPending }),
+    start: taskStarter(deps, { store, slots, names: runs.names, launch: runs.launch, findOwnedTasks, selfResumeStopPending }),
     ancestry,
     findTaskByChildSession,
     concurrency: { park: (taskId) => runs.park(taskId), unpark: (slot, signal) => slots.unpark(slot, signal) },

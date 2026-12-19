@@ -226,6 +226,8 @@ export function taskStarter(deps: OpencodeTaskManagerDeps, tasks: Admission & { 
     const requested = spec.name?.trim() ? tasks.names.register(spec.parent_session_id, spec.name) : undefined
     const record = saveTaskRecord(deps, tasks.store, spec, route,
       (taskId) => requested?.name ?? tasks.names.register(spec.parent_session_id, undefined, taskId).name)
+    // omo manager.ts:660. P2 `task_send(to=<이름>)`가 이 연결로 자식을 찾고, 끝난 자식의 이름은 `releaseTask`가 푼다.
+    tasks.names.bind(spec.parent_session_id, record.name ?? record.task_id, record.task_id)
     const started = await admit(tasks, spec, record)
     return started.kind === "started" && requested?.warning !== undefined ? { ...started, name_warning: requested.warning } : started
   }

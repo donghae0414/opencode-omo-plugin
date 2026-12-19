@@ -262,6 +262,29 @@ test("#given a requested name already used under the parent #when started #then 
   })
 })
 
+test("#given a named child that completed #when the same name starts again under the parent #then omo's released name is reused without a warning", async () => {
+  const { manager, sessions } = fixture(0)
+  await manager.start(taskSpec("one", { name: "worker" }))
+  sessions.settle("one", completed("one"))
+  const first = sessions.child("one").creation.metadata.taskId ?? ""
+  await manager.waitFor(first)
+
+  const again = await manager.start(taskSpec("two", { name: "worker" }))
+
+  expect(again).toMatchObject({ kind: "started", name: "worker" })
+  expect(again).not.toHaveProperty("name_warning")
+})
+
+test("#given a named child whose session cannot be created #when the same name starts again #then the failed start released it", async () => {
+  const { manager, sessions } = fixture(0)
+  const create = sessions.create.bind(sessions)
+  sessions.create = async () => { throw new Error("session create failed") }
+  expect(await manager.start(taskSpec("one", { name: "worker" }))).toMatchObject({ kind: "start_failed", error_message: "session create failed" })
+  sessions.create = create
+
+  expect(await manager.start(taskSpec("two", { name: "worker" }))).toMatchObject({ kind: "started", name: "worker" })
+})
+
 test("#given sessions with and without task records #when ancestry is asked #then records give their depth and other sessions count the parentID chain", async () => {
   const { manager, sessions } = fixture(0)
   const started = await manager.start(taskSpec("T"))

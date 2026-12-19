@@ -1,6 +1,7 @@
 // omo packages/senpi-task/src/manager/manager-outcome.ts (oh-my-openagent 26b30fd7af)의 시작과 결과 처리을 opencode 세션에 맞췄다.
 import { internalSessionMetadata } from "../../internal-session"
 import { isTerminalRecord } from "../engine/manager/manager-helpers"
+import { NameRegistry } from "../engine/manager/names"
 import type { AdmissionTicket } from "../engine/pause/admission-barrier"
 import type { TaskRecord } from "../engine/state"
 import { ModelSlots, type ParkedSlot } from "./admission"
@@ -21,6 +22,8 @@ export class Executions {
   readonly records
   readonly port: WorkflowSessionPort
   readonly stopping = new Set<string>()
+  /** `task` 자식의 부모별 이름이다(omo manager `#names`). */
+  readonly names = new NameRegistry()
   readonly starting = new Map<string, Promise<string | undefined>>()
   /** 사용자 Stop 동안 첫 프롬프트를 미룬 노드이다. 모델 슬롯은 그대로 갖고, run의 Resume이 다시 시작한다(`run-pause.ts`). */
   readonly held = new Set<string>()
@@ -60,6 +63,8 @@ export class Executions {
       return { ...task, ...outcome, spawn_spec: undefined, updated_at: timestamp, terminal_at: timestamp }
     })
     if (!applied || !result) return
+    // omo manager.ts `settleWaiters`: 끝난 자식의 이름을 푼다. 시작 실패도 여기로 온다. 이름을 등록하지 않는 workflow 노드는 `releaseTask`가 건너뛴다.
+    this.names.releaseTask(result)
     this.records.settled.emit(id, result)
     this.records.residency.emit(result.parent_session_id)
     this.release(id)
