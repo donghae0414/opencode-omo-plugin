@@ -17,20 +17,28 @@ export const WORKFLOW_PROMPT_METADATA = "opencode-omo-plugin.workflow"
 export function createWorkflowSessionPort(ctx: Context, warn: Warn): WorkflowSessionPort {
   // opencode는 interrupt API의 중단을 모두 `reason: "user"`로 알린다(opencode core `session/execution.ts`). 플러그인이 보낸 중단은
   // 사용자 Stop이 아니므로, 그 사건이 올 때까지 세션을 기억한다.
-  const own = new Set<string>()
+  // 같은 세션에 여러 번 보낼 수 있으므로 호출마다 센다. 아무것도 멈추지 못한 호출은 자기 몸만 뺀다(실측 E122: 멈춘 노드의
+  // 두 번째 interrupt가 처음 interrupt의 표시를 지워서 그 사건이 사용자 Stop이 되었다).
+  const own = new Map<string, number>()
+  const forget = (sessionID: string) => {
+    const count = own.get(sessionID) ?? 0
+    if (count <= 1) own.delete(sessionID)
+    else own.set(sessionID, count - 1)
+    return count > 0
+  }
   return {
     create: (input) => ctx.session.create(input),
     async prompt(input) { await ctx.session.prompt({ ...input, metadata: { [WORKFLOW_PROMPT_METADATA]: true } }) },
     async interrupt(sessionID) {
-      own.add(sessionID)
+      own.set(sessionID, (own.get(sessionID) ?? 0) + 1)
       const { interrupted } = await ctx.session.interrupt({ sessionID }).catch((error: unknown) => {
-        own.delete(sessionID)
+        forget(sessionID)
         throw error
       })
-      if (!interrupted) own.delete(sessionID)
+      if (!interrupted) forget(sessionID)
       return interrupted
     },
-    ownInterrupt: (sessionID) => own.delete(sessionID),
+    ownInterrupt: forget,
     wait: (sessionID) => ctx.session.wait({ sessionID }),
     async get(sessionID) {
       try {
