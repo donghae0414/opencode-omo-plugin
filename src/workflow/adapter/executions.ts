@@ -3,7 +3,7 @@ import { internalSessionMetadata } from "../../internal-session"
 import { isTerminalRecord } from "../engine/manager/manager-helpers"
 import type { AdmissionTicket } from "../engine/pause/admission-barrier"
 import type { TaskRecord } from "../engine/state"
-import { ModelSlots } from "./admission"
+import { ModelSlots, type ParkedSlot } from "./admission"
 import { TaskRecords } from "./task-records"
 import type { OpencodeTaskManagerDeps, WorkflowSessionInfo, WorkflowSessionPort } from "./types"
 
@@ -34,7 +34,17 @@ export class Executions {
   }
 
   release(id: string) {
-    const next = this.slots.release(id)
+    this.#launchNext(this.slots.release(id))
+  }
+
+  /** foreground로 자식을 기다리는 작업의 slot을 내놓는다. 그 slot을 받은 대기 작업을 시작한다. */
+  park(id: string): ParkedSlot | undefined {
+    const parked = this.slots.park(id)
+    this.#launchNext(parked?.next)
+    return parked?.slot
+  }
+
+  #launchNext(next: TaskRecord | undefined) {
     if (next) void this.launch(this.records.get(next.task_id) ?? next)
   }
 

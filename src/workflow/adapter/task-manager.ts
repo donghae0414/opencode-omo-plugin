@@ -19,8 +19,10 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
   const selfResumeStopPending = (id: string) => refused.has(id)
   const names = new NameRegistry()
 
+  const findTaskByChildSession = (sessionID: string) => store.list().records.findLast((record) => record.child_session_id === sessionID)
+
   async function ancestry(sessionID: string): Promise<{ readonly depth: number; readonly rootSessionId: string }> {
-    const caller = store.list().records.findLast((record) => record.child_session_id === sessionID)
+    const caller = findTaskByChildSession(sessionID)
     if (caller) return { depth: caller.depth, rootSessionId: caller.root_session_id }
     const parentID = (await port.get(sessionID))?.parentID
     if (parentID === undefined) return { depth: 0, rootSessionId: sessionID }
@@ -90,6 +92,8 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
     startOwned: ownedStarter(deps, { store, slots, launch: runs.launch, findOwnedTasks, selfResumeStopPending }),
     start: taskStarter(deps, { store, slots, names, launch: runs.launch, findOwnedTasks, selfResumeStopPending }),
     ancestry,
+    findTaskByChildSession,
+    concurrency: { park: (taskId) => runs.park(taskId), unpark: (slot, signal) => slots.unpark(slot, signal) },
     findOwnedTask: (owner) => findOwnedTasks(owner).at(-1),
     findOwnedTasks, get, selfResumeStopPending,
     list: (scope) => store.list().records.filter((record) =>

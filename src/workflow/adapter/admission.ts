@@ -25,18 +25,33 @@ function ownerLockPath(stateDir: string, owner: DagTaskOwnerKey): string {
   return join(ownerDir, digest)
 }
 
+/** foreground 대기 동안 내놓은 slot이다(omo `ParkedLease`). `unpark`가 이 값으로 slot을 다시 잡는다. */
+export type ParkedSlot = {
+  readonly id: string
+  readonly model: string
+  readonly resumed: PromiseWithResolvers<void>
+  resumable: boolean
+}
+
 // 모델별로 실행 중인 작업과 시작을 기다리는 작업을 나눈다. 대기 순서는 삽입 순서이다.
+// omo packages/senpi-task/src/manager/concurrency.ts의 park/unpark처럼 foreground로 자식을 기다리는 작업은 slot을 내놓는다(`park`).
+// 기다림이 끝나 다시 잡으려는 작업(`unpark`)은 대기열 머리보다 먼저 slot을 받는다.
 export class ModelSlots {
   readonly #active = new Map<string, string>()
   readonly #waiting = new Map<string, TaskRecord>()
+  readonly #parked = new Map<string, ParkedSlot>()
   readonly limit: number
   // omo packages/senpi-task/src/manager/concurrency-routing.ts `getTaskLimit`처럼 0은 제한 없음이다.
   constructor(limit: number) {
     this.limit = limit === 0 ? Number.POSITIVE_INFINITY : limit
   }
 
+  #full(model: string): boolean {
+    return [...this.#active.values()].filter((active) => active === model).length >= this.limit
+  }
+
   reserve(record: TaskRecord): boolean {
-    if ([...this.#active.values()].filter((model) => model === record.model).length >= this.limit) return false
+    if (this.#full(record.model)) return false
     this.#active.set(record.task_id, record.model)
     return true
   }
@@ -52,16 +67,65 @@ export class ModelSlots {
       .findIndex((task) => task.task_id === record.task_id) + 1
   }
 
+  /** 작업이 끝났다. 내놓은 slot이 있으면 버린다(omo `releaseTask`). 빈 slot을 받은 대기 작업을 돌려준다. */
   release(id: string): TaskRecord | undefined {
     this.#waiting.delete(id)
+    const parked = this.#parked.get(id)
+    if (parked !== undefined) {
+      this.#parked.delete(id)
+      parked.resumed.resolve()
+    }
     const model = this.#active.get(id)
     this.#active.delete(id)
-    const next = [...this.#waiting.values()].find((task) => task.model === model)
-    if (next !== undefined) {
-      this.#waiting.delete(next.task_id)
-      this.#active.set(next.task_id, next.model)
+    return model === undefined ? undefined : this.#drain(model)
+  }
+
+  /** 실행 중인 작업의 slot을 내놓는다. slot이 없으면 undefined이다. `next`는 그 slot을 받은 대기 작업이다. */
+  park(id: string): { readonly slot: ParkedSlot; readonly next?: TaskRecord } | undefined {
+    const model = this.#active.get(id)
+    if (model === undefined) return undefined
+    this.#active.delete(id)
+    const slot: ParkedSlot = { id, model, resumed: Promise.withResolvers<void>(), resumable: false }
+    this.#parked.set(id, slot)
+    const next = this.#drain(model)
+    return next === undefined ? { slot } : { slot, next }
+  }
+
+  /**
+   * 내놓은 slot을 다시 잡는다. 빈 slot이 생길 때까지 기다린다. 신호가 중단되면 slot을 버린다(omo `unpark`). 지난 값이나 이미
+   * 버린 slot이면 바로 끝난다.
+   */
+  unpark(slot: ParkedSlot | undefined, signal: AbortSignal): Promise<void> {
+    if (slot === undefined || this.#parked.get(slot.id) !== slot) return Promise.resolve()
+    const abort = () => this.release(slot.id)
+    if (signal.aborted) {
+      abort()
+      return Promise.resolve()
     }
-    return next
+    signal.addEventListener("abort", abort, { once: true })
+    slot.resumable = true
+    this.#drain(slot.model)
+    return slot.resumed.promise.finally(() => signal.removeEventListener("abort", abort))
+  }
+
+  // 빈 slot을 먼저 다시 잡으려는 작업에 주고, 그 다음에 대기열 머리에 준다(omo `#drainEligible`).
+  #drain(model: string): TaskRecord | undefined {
+    for (;;) {
+      if (this.#full(model)) return undefined
+      const resumable = [...this.#parked.values()].find((slot) => slot.model === model && slot.resumable)
+      if (resumable !== undefined) {
+        this.#parked.delete(resumable.id)
+        this.#active.set(resumable.id, model)
+        resumable.resumed.resolve()
+        continue
+      }
+      const next = [...this.#waiting.values()].find((task) => task.model === model)
+      if (next !== undefined) {
+        this.#waiting.delete(next.task_id)
+        this.#active.set(next.task_id, next.model)
+      }
+      return next
+    }
   }
 }
 

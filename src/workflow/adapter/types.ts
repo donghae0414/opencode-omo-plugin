@@ -14,6 +14,8 @@ import type { OwnerResumeFence } from "../engine/manager/owner-resume"
 import type { AdmissionBarrier } from "../engine/pause/admission-barrier"
 import type { SessionHolds } from "../runtime/session-holds"
 import type { NodeRunPause } from "./run-pause"
+import type { TaskRecord } from "../engine/state"
+import type { ParkedSlot } from "./admission"
 
 export type WorkflowSessionOutcome = "succeeded" | "failed" | "interrupted"
 
@@ -94,6 +96,13 @@ export type OpencodeTaskManager = TaskManager & NodeRunPause & {
    * parentID 사슬을 따라 올라가며 센다. 사용자의 최상위 세션은 깊이 0이다.
    */
   ancestry(sessionID: string): Promise<{ readonly depth: number; readonly rootSessionId: string }>
+  /** 세션이 이 어댑터가 만든 자식(`task` 자식이나 workflow 노드)이면 그 기록이다(omo `findTaskByChildSession`). */
+  findTaskByChildSession(sessionID: string): TaskRecord | undefined
+  /** omo `manager.concurrency`의 park/unpark이다. foreground로 자식을 기다리는 작업이 그동안 모델 slot을 내놓는다. */
+  readonly concurrency: {
+    park(taskId: string): ParkedSlot | undefined
+    unpark(slot: ParkedSlot | undefined, signal: AbortSignal): Promise<void>
+  }
   registerOwnerResumeFence(fence: OwnerResumeFence): () => void
   /** 서버가 다시 시작한 뒤 이 프로세스가 끊긴 노드 세션을 다시 프롬프트한다(결정 Q6). */
   recoverDropped(): Promise<void>

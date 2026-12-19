@@ -6,6 +6,8 @@
 //   어떤 자식도 만들지 않는다. opencode 코어 `subagent` 도구와 같은 확인이다. plan 게이트도 이 확인에서 거부한다(`src/plan-gate/register.ts`).
 // - plan 게이트와 plan-reviewer 프롬프트 계약은 workflow와 같은 라우터(`src/workflow/runtime/opencode-route.ts`)가 본다. omo처럼
 //   plan-reviewer 자식에는 `load_skills`를 싣지 않는다.
+// - 부르는 세션이 이 어댑터의 자식(`task` 자식이나 workflow 노드)이면 omo처럼 foreground 기다림 동안 그 자식의 모델 slot을 내놓고(park) 끝나면
+//   다시 잡는다(unpark). 그래서 같은 모델의 손자가 slot을 기다리는 교착이 없다.
 // - 기다림(run_in_background false)에는 prompt-cache 예산이 없다. omo도 예산이 없으면 끝까지 기다린다. 진행 표시(partial)는 아직 없다.
 import { PLAN_REVIEWER } from "../plan-gate/review-contract"
 import type { TaskRecord } from "../workflow/engine/state"
@@ -46,7 +48,7 @@ export type TaskToolDetails = TaskToolItemDetail & {
 export type TaskToolResult = { readonly text: string; readonly details: TaskToolDetails }
 
 export type TaskToolDeps = {
-  readonly manager: Pick<OpencodeTaskManager, "start" | "ancestry" | "waitFor" | "cancelTask">
+  readonly manager: Pick<OpencodeTaskManager, "start" | "ancestry" | "waitFor" | "cancelTask" | "findTaskByChildSession" | "concurrency">
   /** 호출 세션의 작업 디렉터리 기준으로 스킬을 해석한다. */
   readonly loadSkills: (names: readonly string[]) => Promise<SkillResolution>
   /** 호출한 에이전트로 권한 동작 `subagent`를 확인한다. 거부되면 던진다. */
@@ -134,6 +136,17 @@ function failedStart(spawned: Spawned & { readonly start: Exclude<TaskStartResul
   }
 }
 
+/** omo execute-single.ts·execute-batch.ts의 park/unpark이다. 부르는 세션이 자식이 아니면 내놓을 slot이 없다. */
+async function whileParked<T>(deps: TaskToolDeps, call: TaskCall, wait: () => Promise<T>): Promise<T> {
+  const parent = deps.manager.findTaskByChildSession(call.sessionID)
+  const parked = parent === undefined ? undefined : deps.manager.concurrency.park(parent.task_id)
+  try {
+    return await wait()
+  } finally {
+    await deps.manager.concurrency.unpark(parked, call.signal)
+  }
+}
+
 function recordBody(record: TaskRecord): string {
   return record.final_response ?? record.error_message ?? `Task ${record.status}`
 }
@@ -186,7 +199,7 @@ export async function runTaskTool(deps: TaskToolDeps, params: TaskToolInput, cal
   if (resolved.items.length === 1 && first !== undefined) return single(deps, await spawn(first), runInBackground === true, call)
   const spawned: Spawned[] = []
   for (const item of resolved.items) spawned.push(await spawn(item))
-  return runInBackground === true ? backgroundBatch(spawned) : foregroundBatch(deps, spawned, call)
+  return runInBackground === true ? backgroundBatch(spawned) : whileParked(deps, call, () => foregroundBatch(deps, spawned, call))
 }
 
 async function single(deps: TaskToolDeps, spawned: Spawned, runInBackground: boolean, call: TaskCall): Promise<TaskToolResult> {
@@ -199,6 +212,11 @@ async function single(deps: TaskToolDeps, spawned: Spawned, runInBackground: boo
   }
   const details = { ...startedDetail(item, start, skills), mode: "spawn" as const, run_in_background: runInBackground }
   if (runInBackground) return result(appendMissingSkills(backgroundStartText(start, item), summaries), details)
+  return whileParked(deps, call, () => foregroundSingle(deps, start, details, summaries, call))
+}
+
+async function foregroundSingle(deps: TaskToolDeps, start: Started, details: TaskToolDetails, summaries: readonly (TaskSkillSummary | undefined)[],
+  call: TaskCall): Promise<TaskToolResult> {
   try {
     const record = await deps.manager.waitFor(start.task_id, { signal: call.signal })
     return result(appendMissingSkills(recordBody(record) + continuationFooter(record.task_id), summaries), {

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { normalizeTaskToolArguments } from "../../src/task/arguments"
 import { runTaskTool, type TaskToolDeps } from "../../src/task/execute"
+import type { TaskToolInput } from "../../src/task/params"
 import { resolveSpawnItems } from "../../src/task/validation"
 import { createOpencodeTaskManager } from "../../src/workflow/adapter/task-manager"
 import type { OpencodeTaskManagerDeps } from "../../src/workflow/adapter/types"
@@ -17,7 +18,9 @@ import { pauseDeps } from "../workflow/runtime/run-pause.test-support"
 const cleanup: (() => void)[] = []
 afterEach(() => { for (const close of cleanup.splice(0)) close() })
 
-function fixture(options: { readonly concurrency?: number; readonly denied?: string } = {}) {
+function fixture(options: {
+  readonly concurrency?: number; readonly denied?: string; readonly agents?: OpencodeTaskManagerDeps["agents"]
+} = {}) {
   const root = mkdtempSync(join(tmpdir(), "task-tool-"))
   cleanup.push(() => rmSync(root, { recursive: true, force: true }))
   const skillDir = join(root, "skills", "probe-skill")
@@ -30,7 +33,7 @@ function fixture(options: { readonly concurrency?: number; readonly denied?: str
     agent: spec.category ?? spec.subagent_type ?? "none", model: { providerID: "test", id: "model" }, prompt: spec.prompt,
   })
   const manager = createOpencodeTaskManager({
-    stateDir: join(root, "state"), sessions, defaultConcurrency: options.concurrency ?? 0, maxDepth: 1, agents: {},
+    stateDir: join(root, "state"), sessions, defaultConcurrency: options.concurrency ?? 0, maxDepth: 1, agents: options.agents ?? {},
     warn: (error) => { throw error }, ...pauseDeps(), route,
   })
   cleanup.unshift(() => manager.dispose())
@@ -120,6 +123,29 @@ test("#given a parent turn abort during a foreground wait #when the signal abort
   const id = result.details.task_id
   expect(result.text).toBe(`Task ${id} cancelled: parent turn aborted.\n\n[task_id: ${id} - continue with task_send(to="${id}", message="...")]`)
   expect(manager.get(id)?.status).toBe("cancelled")
+})
+
+// 리뷰 재현: slot 1, allowed_subagents로 깊이 2를 허용, 같은 모델. 깊이 1 자식이 foreground로 손자를 부르면 부모 slot을 놓아야 손자가 시작한다.
+test.each<[string, TaskToolInput, string[]]>([
+  ["single", { prompt: "inner" }, ["inner"]],
+  ["batch", { tasks: [{ prompt: "inner-a" }, { prompt: "inner-b" }] }, ["inner-a", "inner-b"]],
+])("#given a depth-1 child holding the only slot #when it waits on a same-model %s spawn #then its slot is parked until the wait ends", async (_kind, inner, names) => {
+  const { deps, call, sessions } = fixture({ concurrency: 1, agents: { x: { allowedSubagents: ["x"] } } })
+
+  const outer = runTaskTool(deps, { prompt: "outer", subagent_type: "x" }, call)
+  await sessions.whenStarted(1)
+  const child = { sessionID: sessions.child("outer").id, signal: new AbortController().signal }
+  const waiting = runTaskTool(deps, { subagent_type: "x", ...inner }, child)
+  for (const [index, name] of names.entries()) {
+    await sessions.whenStarted(index + 2)
+    sessions.settle(name, completed(name))
+  }
+  const innerResult = await waiting
+  sessions.settle("outer", completed("outer"))
+  const outerResult = await outer
+
+  expect(innerResult.details.status).toBe("completed")
+  expect(outerResult.text).toStartWith("output:outer")
 })
 
 test("#given a plan-reviewer spawn with load_skills #when run #then omo's contract path loads no skill", async () => {
