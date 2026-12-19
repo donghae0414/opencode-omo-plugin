@@ -6,7 +6,8 @@ import { categoryPromptAppend } from "../../src/category/register.ts"
 import { sessionEvent } from "../lib/e2e-events.ts"
 import { check, tools } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
-import { nodePrompt, startText } from "./workflow-support.ts"
+import { until } from "./e36.ts"
+import { node, nodePrompt, runs, startText, waitForRun } from "./workflow-support.ts"
 
 // E113~E120은 `task` 도구(P1)를 실제 opencode serve에서 본다. 자식은 플러그인이 parentID로 만든 opencode 세션이다.
 // 모델이 도구를 정확히 한 번 부르도록 인자를 JSON으로 준다. 판정은 모델의 답이 아니라 세션 목록, 기록, 도구 결과로 한다.
@@ -271,6 +272,82 @@ export async function e119(host: QaHost) {
   check(result?.status === "completed" && result.text.startsWith("Batch completed.\n1. "), "the batch result is not a completed batch")
   check(result.text.includes("(completed): E119-ONE") && result.text.includes("(completed): E119-TWO"), "a child's final answer is missing")
   check((await children(host, session.sessionID)).length === 2, "expected two child sessions")
+}
+
+export const E122_OPTIONS = { task: { default_concurrency: 1, max_depth: 2 } }
+
+const E122_INNER = once({ category: "quick", run_in_background: false,
+  prompt: "Run the shell command `sleep 20` with your shell tool, then reply with the single word E122-INNER." },
+"Then reply with the exact text of the tool result.")
+const E122_DEFINITION = { key: "e122-park-stop", name: "E122 park stop", nodes: [
+  { id: "outer", category: "quick", prompt: nodePrompt(E122_INNER) },
+  { id: "long", category: "quick", prompt: nodePrompt("Run the shell command `sleep 60` with your shell tool, then reply with the single word E122-LONG.") },
+] }
+
+// E122: 모델별 slot 1에서 노드 outer가 foreground `task`를 기다리는 동안 slot을 내놓고, 그 slot을 대기열 머리인 노드 long이 받는다.
+// 이때 사용자 Stop을 하면 outer의 도구 호출이 끊기고 내놓은 slot은 버려진다. Resume에서 outer는 omo `ResumeCapacity.acquire`처럼 slot을 다시 받은
+// 뒤에 이어 간다. 그래서 Resume 뒤 outer의 첫 실행은 long의 실행이 끝난 뒤에 시작한다.
+export async function e122(host: QaHost) {
+  const session = await host.createSession()
+  await host.plugin()
+  const feed = await host.events()
+  await host.client.session.prompt({ sessionID: session.sessionID,
+    text: startText(E122_DEFINITION, "Then call the workflow tool once more with action \"wait\", that run_id and detach false. Then end your turn.") }, host.options)
+  const running = await waitForRun(host, "running", (run) => run.runKey === E122_DEFINITION.key)
+  const sessions = await until(async () => {
+    const found = await workflowNodes(host)
+    const outer = found.find((item) => item.metadata?.["nodeId"] === "outer")
+    const long = found.find((item) => item.metadata?.["nodeId"] === "long")
+    return outer && long && { outer, long }
+  }, 180_000, host.options.signal)
+  check(sessions !== undefined, "the outer and long node sessions were not both created")
+  const { outer, long } = sessions
+  const calling = await until(async () => tools(await host.transcript({ sessionID: outer.id }, "outer"), "task")
+    .find((part) => part.state.status === "running"), 180_000, host.options.signal)
+  check(calling !== undefined, "outer never waited on a task call")
+  // 멈추기 전의 모양: outer는 task를 기다리고, long이 slot을 갖고 돈다. 손자는 대기열에 있어 세션이 없다.
+  const busy = (id: string) => {
+    const last = feed.events.findLast((event) => sessionEvent(id)(event) && event.type.startsWith("session.execution."))
+    return last?.type === "session.execution.started"
+  }
+  host.observations.beforeStop = { longBusy: busy(long.id), grandchildren: (await children(host, outer.id)).length }
+  check(busy(long.id), "inconclusive: long was not running while outer waited (outer did not park its slot to long)")
+  check((await children(host, outer.id)).length === 0, "inconclusive: the grandchild started, so long does not hold the only slot")
+
+  const stopAt = feed.events.length
+  const answer = await host.env.request(`/api/session/${session.sessionID}/interrupt`, { method: "POST" }) as { readonly interrupted?: boolean }
+  check(answer.interrupted === true, "the parent was not running when the user stopped it")
+  await waitForRun(host, "paused", (run) => run.runId === running.runId && run.status === "paused")
+  await feed.wait("session.execution.interrupted", { after: stopAt, match: sessionEvent(long.id) })
+  await host.idle(session)
+  await host.idle({ sessionID: outer.id })
+  await host.idle({ sessionID: long.id })
+  host.observations.outerTaskAtStop = (await taskResults(host, { sessionID: outer.id }, "outer-stop")).at(-1)
+
+  const resumeAt = feed.events.length
+  const timeline = () => feed.events.slice(resumeAt).flatMap((event) => {
+    const label = sessionEvent(outer.id)(event) ? "outer" : sessionEvent(long.id)(event) ? "long" : undefined
+    return label !== undefined && event.type.startsWith("session.execution.") ? [`${event.type}:${label}`] : []
+  })
+  // Resume 뒤에 먼저 오는 쪽이 판정한다. long의 실행 끝이 먼저이면 outer는 slot이 빈 뒤에 이어 간다. outer의 실행 시작이 먼저이면
+  // slot 1에서 두 노드가 같이 돈다(고치기 전 dc1e993 플러그인의 실측: Resume 직후 outer가 다시 시작했다).
+  const first = feed.wait(["session.execution.started", "session.execution.succeeded", "session.execution.failed"], { after: resumeAt,
+    match: (event) => (sessionEvent(outer.id)(event) && event.type === "session.execution.started") ||
+      (sessionEvent(long.id)(event) && event.type !== "session.execution.started") })
+  await host.prompt(session, "The workflow run resumes on its own now. Reply with the single word OK and call no tools.")
+  const decided = await first
+  host.observations.firstAfterResume = `${decided.type}:${sessionEvent(outer.id)(decided) ? "outer" : "long"}`
+  host.observations.timeline = timeline()
+  check(sessionEvent(long.id)(decided), "outer resumed while long still held the only slot")
+  const done = await waitForRun(host, "done", (run) => run.runId === running.runId && run.status === "completed", 480_000).catch(async (error: unknown) => {
+    const last = (await runs(host)).find((run) => run.runId === running.runId)
+    host.observations.runAtTimeout = last && { status: last.status, nodes: last.nodes.map((item) => ({ id: item.id, state: item.state, output: item.output })) }
+    host.observations.timeline = timeline()
+    throw error
+  })
+  host.observations.timeline = timeline()
+  check(node(done, "long").output?.includes("E122-LONG"), "long did not finish after Resume")
+  check(node(done, "outer").output?.includes("E122-INNER"), "outer did not finish its task after Resume")
 }
 
 const E120_AGENT = [
