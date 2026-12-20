@@ -21,7 +21,7 @@
 | 상태 | 개수 |
 |---|---|
 | 완료 | 149 |
-| 진행 중 | 4 |
+| 진행 중 | 9 |
 | 예정 | 1 |
 | 미정 | 46 |
 | 제외 | 24 |
@@ -230,7 +230,7 @@ omo 원본(senpi `c9c559e711`의 `builtin/compaction/`와 `packages/coding-agent
 | 서브에이전트 | `plan-consultant` | `omoa:packages/senpi-task/src/agents/builtin/plan-consultant.ts` | 완료 | #32 | `src/plan-agents/plan-consultant.ts`, `src/plan-agents/register.ts`, `src/agents/curated.ts`, `src/agents/remote-research.ts`, `src/server.ts` | omo 프롬프트(도구 이름만 `glob`, `remote_research`)와 설명. 도구 `grep`, `glob`, `read`, `lsp_*`, `remote_research`(큐레이션 읽기 전용). 모델 없음(opencode `agents.plan-consultant.model`, 없으면 호출자 모델), 호출의 `model` 허용. 숨김이고 `subagent` 설명 목록 뒤에 omo의 plan-gated 줄과 one-shot 줄을 붙임. 두 줄은 호출자가 부를 수 있는 숨긴 plan 에이전트만 따름(꺼짐, `hidden: false`, 호출자 거부는 빼고, 없으면 두 줄 없음). E2E E83, E84 |
 | 서브에이전트 | `plan-reviewer` | `omoa:packages/senpi-task/src/agents/builtin/plan-reviewer.ts` | 완료 | #32 | `src/plan-agents/plan-reviewer.ts`, `src/plan-agents/register.ts` | omo 프롬프트와 설명 원문 그대로. 도구, 모델, 숨김, 목록 줄은 plan-consultant와 같음. plan-reviewer가 목록에서 빠지면 one-shot 줄도 뺀다. 프롬프트 계약과 one-shot 강제는 아래 두 행. E2E E83, E84 |
 | 훅 | plan-reviewer 프롬프트 계약 | `omoa:packages/senpi-task/src/tools/task/plan-review-contract.ts`, `omoa:packages/senpi-task/src/tools/task/spawn-policy.ts` | 완료 | #33 | `src/plan-gate/review-contract.ts`, `src/plan-gate/register.ts` | `subagent`의 `execute.before`에서 게이트를 먼저 판정하고 다음에 계약을 본다. 호출자 프롬프트를 `Review the work plan at <path> for contradictions and blocking issues.` 하나로 바꾸고, 경로 둘 이상과 프로젝트 `.omo/plans` 밖의 경로는 거부하고, 경로가 없으면 세션에서 가장 많이 건드린 계획을 쓴다. 자식의 첫 프롬프트는 opencode의 첫 줄을 빼고 표준 문장만 남긴다. Code Mode 자식의 frame 프롬프트(첫 프롬프트, 재시도, frame으로 오는 `ask()`)는 모델 요청에서 frame 줄을 두고 `Task:` 뒤 본문만 같은 계약으로 바꾼다. 계약은 첫 frame에서 한 번 정해 `ctx.storage`의 `plan-review:<sessionID>`에 두고(삭제 이벤트와 시작할 때의 정리에서 지움), 부모가 나중에 다른 계획을 건드려도 바꾸지 않는다. 저장 기록은 두어서 opencode의 시도 횟수(`retries + 1`)가 그대로이다. E2E E85, E86, E87, E88 |
-| 훅 | plan-reviewer one-shot | `omoa:packages/senpi-task/src/agents/interaction-policy.ts`, `omoa:packages/senpi-task/src/steering/engine-policy.ts` | 완료 | #33 | `src/plan-gate/review-contract.ts`, `src/plan-gate/register.ts` | `execute.before`에서 `sessionID`를 준 `subagent` 호출의 자식이 plan-reviewer이면(또는 자식을 plan-reviewer로 바꾸면) omo 리마인더로 거부한다. 호출자의 자식이 아닌 세션은 넘겨서 opencode가 `is not a child`로 거부한다. 다른 자식의 후속 호출은 그대로 된다. Code Mode `agent.start()` + `ask()`는 막지 않는다. E2E E85, E86 |
+| 훅 | plan-reviewer one-shot | `omoa:packages/senpi-task/src/agents/interaction-policy.ts`, `omoa:packages/senpi-task/src/steering/engine-policy.ts` | 완료 | #33, #42 | `src/plan-gate/review-contract.ts`, `src/plan-gate/register.ts`, `src/workflow/engine/agents/interaction-policy.ts`, `src/workflow/engine/steering/engine-policy.ts`, `src/workflow/adapter/task-manager.ts` | `execute.before`에서 `sessionID`를 준 `subagent` 호출의 자식이 plan-reviewer이면(또는 자식을 plan-reviewer로 바꾸면) omo 리마인더로 거부한다. 호출자의 자식이 아닌 세션은 넘겨서 opencode가 `is not a child`로 거부한다. 다른 자식의 후속 호출은 그대로 된다. Code Mode `agent.start()` + `ask()`는 막지 않는다. E2E E85, E86. #42: `task_send`는 omo처럼 소유 확인 뒤 모든 상태에서 omo 원문 리마인더(`task`·`task_cancel`·`task_output` 동사)로 거부하고 자식에 아무것도 보내지 않는다. E2E E128 |
 
 ## workflow
 
@@ -247,7 +247,7 @@ omo 원본 `26b30fd7af`의 workflow 도구이다. 이 표의 `omoa:`는 그 커�
 
 ## task 도구
 
-omo 원본 `26b30fd7af`의 `task` 도구이다. 이 표의 `omoa:`는 그 커밋이다. 자식 실행은 workflow와 같은 어댑터(`src/workflow/adapter/`)가 한다. 바꾼 내용은 [senpi-parity.md](senpi-parity.md#task-도구)에 있다.
+omo 원본 `26b30fd7af`의 `task`, `task_send`, `task_output`, `task_cancel` 도구이다. 이 표의 `omoa:`는 그 커밋이다. 자식 실행은 workflow와 같은 어댑터(`src/workflow/adapter/`)가 한다. 바꾼 내용은 [senpi-parity.md](senpi-parity.md#task-도구)에 있다.
 
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
@@ -255,8 +255,13 @@ omo 원본 `26b30fd7af`의 `task` 도구이다. 이 표의 `omoa:`는 그 커밋
 | 옵션 | `task.max_depth`, `agents.<이름>.allowed_subagents`, `agents.<이름>.max_depth` | `omoa:packages/omo-config-core/src/schema/task.ts`, `omoa:packages/omo-config-core/src/schema/agent.ts`, `omoa:packages/senpi-task/src/manager/depth-policy.ts` | 진행 중 | #41 | `src/options.ts`, `src/workflow/engine/manager/depth-policy.ts`, `src/workflow/adapter/admission.ts` | 기본 1. 깊이는 parentID 사슬로 셈(오너 결정 Q4). workflow 노드도 run을 시작한 세션 깊이 + 1로 판정함(omo DAG `ancestry`). omo처럼 시작할 자식 에이전트의 `max_depth`와 `allowed_subagents`를 봄. 거부 문장은 omo 원문. `agents.<이름>`의 다른 키는 보고하고 무시함 |
 | 도구 | `task`의 격리 실행 인자(`isolated`, `apply`, `merge`) | `omoa:packages/senpi-task/src/tools/task/params.ts`, `omoa:packages/senpi-task/src/isolation/` | 제외 | — | — | 오너 결정 Q6. 자식은 실제 체크아웃에서 일함(senpi-parity task 도구 절) |
 | 도구 | `task`의 `tools` 인자(eval 커널 도구 넘기기) | `omoa:packages/senpi-task/src/tools/task/kernel-tools.ts` | 제외 | — | — | 오너 결정. opencode에는 `tool(fn)`을 정의할 eval JS 커널이 없음(senpi-parity task 도구 절) |
-| 도구 | `task_send`, `task_output`, `task_cancel`, plan-reviewer one-shot, `task` 자식 재시작 복구 | `omoa:packages/senpi-task/src/tools/control/`, `omoa:packages/senpi-task/src/tools/output/`, `omoa:packages/senpi-task/src/lifecycle/reconcile-revival.ts` | 예정 | — | — | 다음 PR. 복구는 omo `resume_children` 기본 true처럼 끊긴 자식을 같은 세션에 다시 프롬프트함(오너 결정 Q3). 그 뒤 PR에서 코어 `subagent`·`cancel`을 끄고 지시문·스킬 문장을 omo 원문으로 되돌림 |
-| 명령 | `/tasks`, `/task-kill`, task 기록 TUI | `omoa:packages/omo-senpi/src/components/task/commands.ts`, `omoa:packages/omo-senpi/src/components/side-panel/data/task-records.ts` | 미정 | — | — | 다음 PR(오너 결정 Q5). 이 세션의 자식 목록, 고른 자식 멈추기, task 기록 화면 |
+| 도구 | `task_send` | `omoa:packages/senpi-task/src/tools/control/send.ts`, `send-results.ts`, `omoa:packages/senpi-task/src/steering/engine.ts`, `scope-resolver.ts` | 진행 중 | #42 | `src/task/send.ts`, `src/task/register.ts`, `src/workflow/adapter/task-manager.ts`, `src/workflow/adapter/task-records.ts`, `src/workflow/engine/steering/` | 인자 `to`, `message`, `all_scope`. 실행 중인 자식은 같은 실행에 steer, 끝난 자식은 같은 세션을 다시 살림(run epoch + 1), 아직 대기 중인 자식은 첫 프롬프트 뒤에 붙임. 취소한 자식과 잃은 자식은 살리지 않음. omo처럼 부르는 세션(부모 또는 루트)의 자식만 찾고, 다른 세션의 자식은 `all_scope`로만. 서버를 다시 시작한 뒤에도 같은 세션이 맥락을 갖는다. team 주소와 `redispatch`는 없음(senpi-parity). E2E E124 |
+| 도구 | `task_output` | `omoa:packages/senpi-task/src/tools/output/` | 진행 중 | #42 | `src/task/output.ts`, `src/task/register.ts`, `src/workflow/adapter/opencode-sessions.ts` | `status`(omo 형식, 같은 상태를 다시 읽으면 `no_progress`), `tail`(기본 60줄), `full`. 30,000자 상한과 가운데 생략 표시는 omo 원문. 기록은 자식 opencode 세션의 메시지(assistant text, 끝난 tool 호출). 상태 읽기 기록은 omo처럼 메모리(1024개). E2E E125 |
+| 도구 | `task_cancel` | `omoa:packages/senpi-task/src/tools/control/cancel.ts`, `omoa:packages/senpi-task/src/steering/controls.ts` | 진행 중 | #42 | `src/task/cancel.ts`, `src/task/register.ts`, `src/workflow/adapter/task-manager.ts` | 자식 세션을 interrupt하고 기록을 `cancelled`로 끝냄. 부모는 opencode 코어의 `state="cancelled"` 보고를 한 번 받음. 모델이 바로 부름(Code Mode 밖, omo 결과 문장을 모델이 받도록). 부르는 세션의 자식만. E2E E126 |
+| 훅 | `task` 자식 재시작 복구 | `omoa:packages/senpi-task/src/lifecycle/reconcile-revival.ts`, `omoa:packages/senpi-task/src/lifecycle/shutdown.ts` | 진행 중 | #42 | `src/workflow/adapter/recovery.ts`, `src/workflow/register.ts` | 오너 결정 Q3. workflow 노드와 같은 복구가 플러그인 시작 때 실행 중에 끊긴 `task` 자식을 같은 세션에 다시 프롬프트하고, 아직 시작하지 않은 자식은 다시 줄 세움. 자식이 끝나면 opencode 코어가 부모를 깨움. E2E E127(SIGKILL) |
+| 옵션 | `task.resume_children` | `omoa:packages/omo-config-core/src/schema/task.ts` | 진행 중 | #42 | `src/options.ts`, `src/workflow/adapter/recovery.ts` | omo처럼 기본 true. false이면 실행 중에 끊긴 `task` 자식을 다시 돌리지 않고 `interrupted`로 끝냄. 대기 중인 자식과 workflow 노드는 그대로 이어 감 |
+| 도구 | 코어 `subagent`·`cancel` 끄기, `task` 설명의 category 목록과 plan 두 줄, 지시문·스킬 문장 되돌리기 | `omoa:packages/senpi-task/src/tools/task/description.ts`, `omoa:packages/omo-senpi/skills/` | 예정 | — | — | 다음 PR(P3, 오너 결정 Q1). 그때까지 코어 `subagent`와 `cancel`도 남아 있음 |
+| 명령 | `/tasks`, `/task-kill`, task 기록 TUI | `omoa:packages/omo-senpi/src/components/task/commands.ts`, `omoa:packages/omo-senpi/src/components/side-panel/data/task-records.ts` | 미정 | — | — | P3 다음 PR(P4, 오너 결정 Q5). 이 세션의 자식 목록, 고른 자식 멈추기, task 기록 화면 |
 | 옵션 | 위임 모델 체인과 fallback(`categories.<이름>.models`, `fallback_models`, `exclude_models`) | `omoa:packages/senpi-task/src/model-chains/`, `omoa:packages/senpi-task/src/category/` | 미정 | — | — | 나중에 category·workflow·`task`에 한 번에 넣음(오너 결정 Q7). 지금 위임 경로는 설정 model, 없으면 메인(부모) 세션 모델. memory 자식(reflection, facts, kibitzer, people)은 지금처럼 omo 모델 사다리(체인 + `fallback_models` + `exclude_models`)를 쓴다(오너 결정 Q8) |
 
 ## 미정
