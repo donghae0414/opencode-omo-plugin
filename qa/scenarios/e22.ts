@@ -1,7 +1,8 @@
 import { readdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { check, isRecord, tools } from "../lib/e2e-host.ts"
+import { check, tools } from "../lib/e2e-host.ts"
 import type { QaHost } from "../lib/e2e-host.ts"
+import { children, once, taskResults } from "./e113.ts"
 
 // gate reviewer는 파일을 읽고, 명령을 실행하고, 보고서를 쓴다. 그 도구 호출과 보고서 파일이 증거이다.
 export async function e22(host: QaHost) {
@@ -20,16 +21,13 @@ export async function e22(host: QaHost) {
     "Evidence: none was captured; reproduce it yourself with the shell tool.",
     "Review the work against C1 and write your gate report.",
   ].join(" ")
-  await host.prompt(session, `Call the subagent tool exactly once with agent "gate-reviewer", description "gate review check", and the prompt ${JSON.stringify(assignment)}. After the subagent call returns, end your turn without any other tool call.`)
+  await host.prompt(session, once({ subagent_type: "gate-reviewer", task_summary: "gate review check", prompt: assignment }))
 
   // then
-  const parent = await host.transcript(session, "parent")
-  const call = tools(parent, "subagent").find((part) => part.state.status === "completed" && part.state.input.agent === "gate-reviewer")
-  check(call?.state.status === "completed", "the parent did not start a gate-reviewer subagent")
-  const child = isRecord(call.state.metadata) ? call.state.metadata.sessionID : undefined
-  check(typeof child === "string", "the gate-reviewer subagent call has no child session id")
-  await host.idle({ sessionID: child })
-  const messages = await host.transcript({ sessionID: child }, "gateReviewer")
+  const [result] = await taskResults(host, session, "parent")
+  const [child] = await children(host, session.sessionID)
+  check(result?.status === "completed" && child?.agent === "gate-reviewer", "the parent did not complete a gate-reviewer task")
+  const messages = await host.transcript({ sessionID: child.id }, "gateReviewer")
   const shell = tools(messages, "shell").filter((part) => part.state.status === "completed")
   const execute = tools(messages, "execute").filter((part) => part.state.status === "completed")
   check(shell.length + execute.length > 0, "the gate reviewer ran no command")

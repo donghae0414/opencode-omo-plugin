@@ -4,7 +4,9 @@ import type { Plugin } from "@opencode/plugin"
 import { safeHook, type Warn } from "../hooks"
 import type { SkillResolution } from "../workflow/engine/tools/task/types"
 import { normalizeTaskToolArguments } from "./arguments"
-import { TASK_TOOL_DESCRIPTION } from "./description"
+import { buildTaskToolDescription, TASK_TOOL_DESCRIPTION, taskAgentNames } from "./description"
+import type { SessionContext } from "@opencode/plugin/promise/session"
+import type { CategorySettings } from "../options"
 import { runTaskTool, type TaskToolDeps } from "./execute"
 import { TaskToolParams, type TaskToolInput } from "./params"
 import type { OpencodeTaskManager } from "../workflow/adapter/types"
@@ -16,11 +18,19 @@ import { runTaskCancel, TASK_CANCEL_DESCRIPTION, TASK_CANCEL_TOOL_NAME, TaskCanc
 
 export const TASK_TOOL_NAME = "task"
 
-type Context = Pick<Plugin.Context, "tool" | "permission">
+type Context = {
+  readonly tool: Pick<Plugin.Context["tool"], "transform" | "hook">
+  readonly permission: Pick<Plugin.Context["permission"], "assert">
+  readonly agent: Pick<Plugin.Context["agent"], "list">
+  readonly session: Pick<Plugin.Context["session"], "hook">
+  readonly location: { readonly directory: string }
+}
 
 export async function registerTaskTool(ctx: Context, deps: {
   readonly manager: TaskToolDeps["manager"]
   readonly loadSkills: (names: readonly string[]) => Promise<SkillResolution>
+  readonly categories: Readonly<Record<string, CategorySettings>>
+  readonly warn: Warn
 }) {
   await ctx.tool.transform((editor) => {
     editor.add({
@@ -28,7 +38,7 @@ export async function registerTaskTool(ctx: Context, deps: {
       description: TASK_TOOL_DESCRIPTION,
       input: TaskToolParams,
       output: { type: "object", additionalProperties: true },
-      // omo `task`처럼 모델이 바로 부르는 도구이다. opencode 코어 `subagent`도 Code Mode 밖에 둔다.
+      // omo `task`처럼 모델이 바로 부르는 도구이다. 그래서 Code Mode 밖에 둔다.
       options: { codemode: false },
       async execute(input, context) {
         // opencode는 실행 전에 도구의 JSON Schema로 입력을 검사한다. 정규화는 아래 `execute.before` 훅이 그 전에 했다.
@@ -48,6 +58,17 @@ export async function registerTaskTool(ctx: Context, deps: {
   await ctx.tool.hook("execute.before", (event) => {
     if (event.tool === TASK_TOOL_NAME) event.input = normalizeTaskToolArguments(event.input)
   })
+  // omo는 도구 설명 끝에 로드된 에이전트와 category 목록을 둔다. opencode의 에이전트 목록은 설정을 다시 읽으면 바뀌고, 목록은 호출한
+  // 에이전트의 규칙에 따라 다르다. 그래서 모델 요청마다 그때의 목록으로 설명을 만든다(E2E E130).
+  const describe = safeHook(deps.warn, async (event: Pick<SessionContext, "agent" | "tools">) => {
+    const tool = event.tools[TASK_TOOL_NAME]
+    if (tool === undefined) return
+    const { data } = await ctx.agent.list({ location: { directory: ctx.location.directory } })
+    tool.description = buildTaskToolDescription(taskAgentNames(data, event.agent), deps.categories)
+  })
+  await ctx.session.hook("context", describe)
+  await ctx.session.hook("compaction", describe)
+  await ctx.session.hook("generate", describe)
 }
 
 /**

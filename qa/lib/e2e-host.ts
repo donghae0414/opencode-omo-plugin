@@ -245,6 +245,7 @@ export type ProbedMessage = {
   readonly head: string
   readonly tail: string
   readonly length: number
+  readonly sha256: string
   readonly results: readonly { readonly name: string; readonly type: string; readonly blocks: readonly string[] }[]
 }
 export type ProbedToolEvent = {
@@ -255,5 +256,5 @@ export type ProbedToolEvent = {
 export type ProbedSystemPart = { readonly type: string; readonly head: string; readonly tail: string; readonly length: number; readonly sha256: string }
 export type ProbedRequest = {
   readonly at: number
-  readonly model: string; readonly subagent?: string; readonly tools: readonly string[]; readonly system: readonly ProbedSystemPart[]; readonly messages: readonly ProbedMessage[]
+  readonly model: string; readonly task?: string; readonly tools: readonly string[]; readonly system: readonly ProbedSystemPart[]; readonly messages: readonly ProbedMessage[]
 }

@@ -13,7 +13,10 @@ import { node, nodePrompt, runs, startText, waitForRun } from "./workflow-suppor
 // 모델이 도구를 정확히 한 번 부르도록 인자를 JSON으로 준다. 판정은 모델의 답이 아니라 세션 목록, 기록, 도구 결과로 한다.
 
 export const once = (args: Readonly<Record<string, unknown>>, then = "Then end your turn without any other tool call.") =>
-  `Call the task tool exactly once with these exact arguments: ${JSON.stringify(args)}. ${then}`
+  onceTool("task", args, then)
+
+export const onceTool = (tool: string, args: Readonly<Record<string, unknown>>, then = "Then end your turn without any other tool call.") =>
+  `Call the ${tool} tool exactly once with these exact arguments: ${JSON.stringify(args)}. ${then}`
 
 /** 부모의 `parentID` 자식 세션이다. */
 export async function children(host: QaHost, parentID: string) {

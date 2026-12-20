@@ -1,6 +1,7 @@
 import { E85_CONFIG } from "./e85.ts"
-import { check, isRecord, tools } from "../lib/e2e-host.ts"
-import type { QaHost, Session } from "../lib/e2e-host.ts"
+import { check } from "../lib/e2e-host.ts"
+import type { QaHost } from "../lib/e2e-host.ts"
+import { onceTool, taskResults } from "./e113.ts"
 
 // plan-reviewer 호출 정책의 Code Mode 재시도와 소유 확인 순서를 실제 서버에서 본다. 자식은 OK만 답하라는 설정에서도 frame의
 // `structured_output` 지시를 따른다(첫 실행에서 관측). 그래서 schema를 만족할 수 없게 주어 모든 시도가 schema를 놓치게 한다.
@@ -54,25 +55,16 @@ export async function e86(host: QaHost) {
     check(CANONICAL.test(message.tail.slice(marker + MARKER.length)), `frame prompt ${index + 1} task is not the canonical sentence: ${message.tail}`)
   }
 
-  // when: 다른 부모 세션에서 이 plan-reviewer 자식에 sessionID로 다시 보낸다
+  // when: 다른 부모 세션에서 Code Mode 자식의 세션 ID로 task_send를 부른다
   const other = await host.createSession()
   await host.prompt(other, "ulw-plan: first call the write tool alone (not the shell) to create the file .omo/plans/e86b.md in the working " +
-    "directory with the single line `# e86b plan`. After it returns, call the subagent tool exactly once with agent \"plan-reviewer\", " +
-    `description "foreign follow-up", the prompt "Review .omo/plans/e86b.md", and sessionID "${child}". ${END}`)
+    "directory with the single line `# e86b plan`. After it returns, " +
+    onceTool("task_send", { to: child, message: "Review .omo/plans/e86b.md" }, END))
 
-  // then: one-shot 리마인더가 아니고 opencode의 소유 확인이 거부한다
-  const foreign = await result(host, other, "foreign follow-up")
-  check(foreign.status === "error" && foreign.error?.includes(`Session ${child} is not a child of the current session`),
-    `the foreign follow-up was not refused as not a child: ${foreign.error ?? foreign.status}`)
-  check(!foreign.error?.includes("one-shot"), "the foreign follow-up got the one-shot reminder")
-}
-
-async function result(host: QaHost, session: Session, description: string) {
-  const parent = await host.transcript(session, `parent:${description}`)
-  const part = tools(parent, "subagent").findLast((item) => isRecord(item.state.input) && item.state.input.description === description)
-  check(part !== undefined, `the parent did not call subagent with description "${description}"`)
-  host.observations[`call:${description}`] = part.state
-  const error = part.state.status === "error" && isRecord(part.state.error) && typeof part.state.error.message === "string"
-    ? part.state.error.message : undefined
-  return { status: part.state.status, error }
+  // then: task_send는 다른 부모의 Code Mode 세션 ID를 찾지 못한다
+  const [foreign] = await taskResults(host, other, "foreign follow-up", "task_send")
+  host.observations.foreignFollowUp = foreign
+  check(foreign?.text.startsWith(`No task found for "${child}".`),
+    `the foreign follow-up was not refused as not found: ${JSON.stringify(foreign)}`)
+  check(!foreign.text.includes("one-shot"), "the foreign follow-up got the one-shot reminder")
 }

@@ -2,10 +2,7 @@
 // 이 파일은 이 패키지의 MIT 파일과 다르게 Sustainable Use License 1.0을 따른다.
 // LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
 // 출처: code-yeongyu/oh-my-openagent 커밋 5579848571의 packages/senpi-task/src/tools/task/plan-review-contract.ts와
-// packages/senpi-task/src/agents/interaction-policy.ts를 옮겼다. 경로 규칙, 대상 순서, 표준 문장, 거부 메시지는 원문 그대로이다.
-// 수정: one-shot 리마인더의 도구 이름은 opencode에 맞추었다(plan-agents/register.ts의 one-shot 줄과 같은 대응).
-// task(create) -> sessionID 없이 subagent 부르기, task_cancel -> cancel, task_output -> 자동으로 오는 결과,
-// task_send -> sessionID로 subagent 다시 부르기. opencode 서브에이전트에는 pending 상태가 없어서 그 상태를 뺐다.
+// packages/senpi-task/src/agents/interaction-policy.ts의 계약 부분을 옮겼다. 경로 규칙, 대상 순서, 표준 문장, 거부 메시지는 원문 그대로이다.
 //
 // plan-reviewer의 프롬프트 계약이다. 호출자가 무엇을 요청해도 자식은 .omo/plans/*.md 경로 하나를 가진 표준 문장 하나만 받는다.
 // 대상 순서:
@@ -19,17 +16,6 @@ import { dirname, isAbsolute, resolve } from "node:path"
 import type { PlanArtifactReference, SkillInvocationState } from "./guard.ts"
 
 export const PLAN_REVIEWER = "plan-reviewer"
-
-/** plan-reviewer 세션에 sessionID로 다시 부르는 호출을 거부할 때 모델이 받는 메시지이다(omo `sendDenialReminder`). */
-export const PLAN_REVIEWER_SEND_DENIAL = `<system-reminder>
-The plan reviewer is a one-shot plan-review specialist. The only actions available are subagent without a sessionID (create), cancel, and reading its result when it arrives; calling subagent with its sessionID is refused in every state - while running and after completion - because each plan-reviewer session runs a single review to completion without external steering.
-
-The harness already replaced the spawn prompt with the canonical plan-review contract: a single .omo/plans/*.md path, analyzed for contradictions and blocking issues only. Any other prompt content the caller supplied was discarded before launch.
-
-Appealing to, briefing, or explaining anything to the plan reviewer is strictly forbidden. The reviewer does not accept context, clarifications, or follow-up instructions; it works solely from the plan document.
-
-To get another review round after editing the plan, spawn a NEW plan-reviewer subagent. Do not attempt to revive or message the completed session.
-</system-reminder>`
 
 const PLAN_PATH_GLOBAL = /[^\s"'`()\[\]]*\.omo[\\/]plans[\\/][^\s"'`()\[\]/\\]+\.md/gi
 

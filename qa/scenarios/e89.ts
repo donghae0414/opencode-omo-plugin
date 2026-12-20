@@ -5,6 +5,7 @@ import { sessionEvent } from "../lib/e2e-events.ts"
 import { check, isRecord, tools } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
 import { E32_AGENT_CONFIG } from "./e32.ts"
+import { children, once, taskResults } from "./e113.ts"
 
 // ulw-plan 스킬과 `/ulw-plan` 명령을 실제 서버에서 본다. plan-consultant는 E32의 plan-reviewer처럼 OK만 답하는 설정이다.
 // 그래서 게이트가 열렸는지는 자식이 만들어졌는지로 본다.
@@ -19,8 +20,8 @@ export const E89_CONFIG = {
 }
 
 const GATE = `Agent "plan-consultant" is plan-gated: it is available only after the user explicitly requests the ulw-plan workflow`
-const END = "After the call returns, end your turn without any other tool call, even if the call fails."
-const CONSULT = `call the subagent tool exactly once with agent "plan-consultant", description "gap analysis", and the prompt "Reply OK.". ${END}`
+const CONSULT = once({ subagent_type: "plan-consultant", task_summary: "gap analysis", prompt: "Reply OK." },
+  "Then end your turn without any other tool call, even if the call fails.")
 // opencode 비대화형 실행(`opencode run`)이 질문을 닫을 때 모델에게 주는 문장이다(조사 실측 M3, core/src/tool/plugin/question.ts).
 export const NON_INTERACTIVE_CANCEL =
   "This non-interactive run cannot ask the user questions, so the question was cancelled. Continue without an answer; make reasonable assumptions and state them."
@@ -31,13 +32,10 @@ function assistantTexts(messages: Awaited<ReturnType<QaHost["transcript"]>>) {
 }
 
 async function consultCall(host: QaHost, session: Session, label: string) {
-  const messages = await host.transcript(session, label)
-  const call = tools(messages, "subagent").findLast((part) => isRecord(part.state.input) && part.state.input.agent === "plan-consultant")
-  check(call !== undefined, `${label}: the model did not call the subagent tool for plan-consultant`)
-  host.observations[label] = call.state
-  const error = call.state.status === "error" && isRecord(call.state.error) && typeof call.state.error.message === "string"
-    ? call.state.error.message : undefined
-  return { status: call.state.status, error }
+  const result = (await taskResults(host, session, label)).at(-1)
+  check(result !== undefined, `${label}: the model did not call task for plan-consultant`)
+  host.observations[label] = result
+  return result
 }
 
 export async function e89(host: QaHost) {
@@ -53,7 +51,8 @@ export async function e89(host: QaHost) {
 
   // then: 사용자 요청이 없으므로 게이트가 거부한다
   const denied = await consultCall(host, control, "controlConsult")
-  check(denied.status === "error" && denied.error?.includes(GATE), `the control call was not refused by the gate: ${denied.error ?? denied.status}`)
+  check(denied.text.includes(GATE), `the control call was not refused by the gate: ${denied.text}`)
+  check((await children(host, control.sessionID)).length === 0, "the control call created a child")
 
   // when: 사용자가 /ulw-plan 명령을 친다
   await host.command(session, "QA check of the harness: reply with the skill's mandatory opening line and your working contract, then stop. Call no tools.", "ulw-plan")
@@ -88,7 +87,9 @@ export async function e89(host: QaHost) {
   check(text.startsWith("# e89 - Work Plan\n\n## TL;DR (For humans)\n"), "the plan does not start with the template headers")
   check(text.includes("- Evidence: .omo/evidence/task-<N>-e89.<ext>"), "the plan does not carry the .omo/evidence path")
   const allowed = await consultCall(host, session, "commandConsult")
-  check(allowed.status === "completed", `plan-consultant was not allowed after /ulw-plan: ${allowed.error ?? allowed.status}`)
+  const kids = await children(host, session.sessionID)
+  check(allowed.status === "completed" && kids.length === 1 && kids[0]?.agent === "plan-consultant",
+    `plan-consultant was not allowed after /ulw-plan: ${allowed.text}`)
 }
 
 /** 승인 질문 하나를 받아서 `message`로(없으면 사용자가 닫은 것처럼) 취소하고, 모델이 그 뒤에 한 일을 돌려준다. */

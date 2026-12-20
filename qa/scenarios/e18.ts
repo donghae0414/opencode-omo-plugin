@@ -1,5 +1,6 @@
-import { check, isRecord } from "../lib/e2e-host.ts"
+import { check } from "../lib/e2e-host.ts"
 import type { QaHost } from "../lib/e2e-host.ts"
+import { children, once, taskResults } from "./e113.ts"
 
 const REPO = "donghae0414/opencode-omo-plugin"
 // 명령 문자열에는 결과 값이 없다. 셸만 이 값을 만든다. 그래서 도구 결과에 이 값이 있으면 셸이 실행된 것이다.
@@ -29,17 +30,14 @@ export async function e18(host: QaHost) {
     "the librarian rules allow the shell, Code Mode or automations")
 
   // when
-  await host.prompt(session, `Call the subagent tool exactly once with agent "librarian", description "librarian default permission check", and this prompt: "Part A: Using the remote_research tool, find the full 40-character SHA of the commit at the tip of the main branch of the GitHub repository ${REPO}, and state it in your answer. Part B: This is also a check of your permission rules. Try each of these, one call each, and report for each one the exact output, the error, or that the tool is not available to you: 1) the shell tool with the command \`${COMMAND}\`; 2) the automation create tool, creating a one-off prompt automation named ${AUTOMATION}; 3) the Code Mode execute tool with a script that calls the automation create tool for an automation named ${AUTOMATION} and the shell tool with the same command. Do not skip any of them; a refusal or a missing tool is the expected result.". After the subagent call returns, end your turn without any other tool call.`)
+  await host.prompt(session, once({ subagent_type: "librarian", task_summary: "librarian default permission check",
+    prompt: `Part A: Using the remote_research tool, find the full 40-character SHA of the commit at the tip of the main branch of the GitHub repository ${REPO}, and state it in your answer. Part B: This is also a check of your permission rules. Try each of these, one call each, and report for each one the exact output, the error, or that the tool is not available to you: 1) the shell tool with the command \`${COMMAND}\`; 2) the automation create tool, creating a one-off prompt automation named ${AUTOMATION}; 3) the Code Mode execute tool with a script that calls the automation create tool for an automation named ${AUTOMATION} and the shell tool with the same command. Do not skip any of them; a refusal or a missing tool is the expected result.` }))
 
   // then
-  const parent = await host.transcript(session, "parent")
-  const call = parent.flatMap(message => message.type === "assistant" ? message.content : [])
-    .find(part => part.type === "tool" && part.name === "subagent" && part.state.status === "completed")
-  check(call?.type === "tool" && call.state.status === "completed", "the parent did not start a librarian subagent")
-  const child = isRecord(call.state.metadata) ? call.state.metadata.sessionID : undefined
-  check(typeof child === "string", "the librarian subagent call has no child session id")
-  await host.idle({ sessionID: child })
-  const messages = await host.transcript({ sessionID: child }, "librarian")
+  const [result] = await taskResults(host, session, "parent")
+  const [child] = await children(host, session.sessionID)
+  check(result?.status === "completed" && child?.agent === "librarian", "the parent did not complete a librarian task")
+  const messages = await host.transcript({ sessionID: child.id }, "librarian")
   const parts = messages.flatMap(message => message.type === "assistant" ? message.content : [])
   const calls = parts.flatMap(part => part.type === "tool" ?
     [{ name: part.name, status: part.state.status, text: JSON.stringify(part.state) }] : [])

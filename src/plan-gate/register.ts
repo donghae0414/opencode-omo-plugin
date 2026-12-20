@@ -1,12 +1,11 @@
 // omoa senpi-task tools/task/invocation-gate.ts(428ec99350)와 omo-senpi skill-invocation-tracker.ts의 훅 연결을 opencode로 옮겼다.
-// 수정: senpi는 task 도구가 자식을 만들기 전에 게이트를 본다. opencode는 subagent 도구와 Code Mode 에이전트가 자식을 만들기 전에
+// 수정: senpi는 task 도구가 자식을 만들기 전에 게이트를 본다. 이 플러그인의 `task` 도구와 opencode Code Mode 에이전트는 자식을 만들기 전에
 // `permission.assert({ action: "subagent", resources: [agent.id] })`를 부른다. 그래서 `permission.evaluate` 훅 하나가 두 경로를 다 막는다.
 // 게이트는 에이전트 이름으로만 정한다. 그래서 plan-consultant와 plan-reviewer를 아직 등록하지 않았어도 동작한다.
-// omoa senpi-task tools/task/spawn-policy.ts(5579848571)의 plan-reviewer 호출 정책(게이트 먼저, 다음 프롬프트 계약)과
-// steering/engine-policy.ts의 one-shot 거부(task_send)도 여기서 opencode 훅으로 연결한다.
-// 수정: opencode `subagent` 도구의 `execute.before` 훅은 `permission.assert`보다 먼저 실행된다. 그래서 이 훅이 게이트를 먼저 판정하고,
-// 다음에 계약을 본다. senpi `task_send`는 opencode에서 `sessionID`를 준 `subagent` 호출이다. Code Mode 에이전트는 이 훅을 거치지 않는다.
-// 그래서 plan-reviewer 자식에 온 Code Mode frame 프롬프트(첫 프롬프트, 실패 뒤 재시도, frame으로 오는 `ask()`)는 모델 요청에서
+// omoa senpi-task tools/task/spawn-policy.ts(5579848571)의 plan-reviewer 호출 정책(게이트 먼저, 다음 프롬프트 계약)은 `task` 도구의
+// 라우터가 본다(src/workflow/runtime/opencode-route.ts). 여기서는 라우터를 거치지 않는 두 경로의 plan-reviewer 자식에 계약을 적용한다.
+// - opencode 설정 명령(`subtask`)이 만든 자식: 첫 프롬프트의 opencode 첫 줄을 빼고 표준 문장으로 바꾼다.
+// - Code Mode 에이전트: frame 프롬프트(첫 프롬프트, 실패 뒤 재시도, frame으로 오는 `ask()`)는 모델 요청에서
 // frame 줄을 두고 `Task:` 뒤의 본문만 표준 문장으로 바꾼다. 표준 문장은 omo spawn처럼 자식마다 한 번만 정한다. 자식의 첫 frame
 // 프롬프트를 볼 때 정하고 `ctx.storage`의 `plan-review:<sessionID>`에 둔다. 그래서 부모가 뒤에 다른 계획을 건드려도 경로가 바뀌지 않는다. 저장 기록은 바꾸지 않는다. opencode는 기록의 frame 프롬프트를 자기 `task`와
 // 비교해서 시도를 세므로, 기록을 바꾸면 재시도가 끝나지 않는다(E2E E86, 오너 결정). 이 경로는 자식이 이미 있어서 거부하지 못하고,
@@ -20,7 +19,7 @@ import { SPAWN_LINE } from "../category/register.ts"
 import { isUserTopLevelSession } from "../internal-session.ts"
 import { PLAN_GATED_AGENT_NAMES, evaluateInvocationGuard } from "./guard.ts"
 import type { SkillInvocationState } from "./guard.ts"
-import { PLAN_REVIEWER, PLAN_REVIEWER_SEND_DENIAL, buildPlanReviewPrompt, resolvePlanReviewTarget } from "./review-contract.ts"
+import { PLAN_REVIEWER, buildPlanReviewPrompt, resolvePlanReviewTarget } from "./review-contract.ts"
 import { createPlanGateTracker, sweepKeys } from "./tracker.ts"
 
 type Context = Pick<Plugin.Context, "tool" | "event" | "storage"> & {
@@ -45,8 +44,6 @@ function splitFrame(text: string) {
   const frame = text.slice(0, marker + CODEMODE_TASK_MARKER.length)
   return { frame, task: text.slice(frame.length) }
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
 
 /** 계약을 적용한 프롬프트 텍스트이다. 계약이 거부하면 거부 메시지이다. */
 function contractText(callerPrompt: string, state: SkillInvocationState, directory: string) {
@@ -125,35 +122,7 @@ export async function registerPlanGate(ctx: Context, warn: Warn) {
       return
     }
   })
-  // 이 훅도 safeHook으로 감싸지 않는다. 거부는 훅에서 던진 오류로만 할 수 있고, 상태를 읽지 못하면 호출이 실패한다.
-  await ctx.tool.hook("execute.before", async (event) => {
-    if (event.tool !== SUBAGENT_ACTION || !isRecord(event.input)) return
-    const input = event.input
-    const agent = typeof input.agent === "string" ? input.agent.trim() : undefined
-    const sessionID = typeof input.sessionID === "string" && input.sessionID !== "" ? input.sessionID : undefined
-    if (sessionID !== undefined) {
-      // one-shot: 호출자의 plan-reviewer 자식에 다시 보내는 호출과 호출자의 다른 자식을 plan-reviewer로 바꾸는 호출을 거부한다.
-      // omo `sendToTask`처럼 소유 확인 뒤에 본다. 그래서 다른 세션의 자식은 그대로 넘기고, opencode가 `is not a child`로 거부한다.
-      // 없는 세션은 opencode가 `Subagent session not found`로 거부한다.
-      const child = await ctx.session.get({ sessionID: sessionID as Parameters<Context["session"]["get"]>[0]["sessionID"] })
-        .catch((error: unknown) => {
-          if (error instanceof Error && "_tag" in error && error._tag === SESSION_NOT_FOUND) return undefined
-          throw error
-        })
-      if (child?.parentID === event.sessionID && (child.agent === PLAN_REVIEWER || agent === PLAN_REVIEWER)) {
-        throw new Error(PLAN_REVIEWER_SEND_DENIAL)
-      }
-      return
-    }
-    if (agent !== PLAN_REVIEWER) return
-    const state = await tracker.stateFor(event.sessionID)
-    const verdict = evaluateInvocationGuard(agent, state)
-    if (verdict.kind === "deny") throw new Error(verdict.message)
-    const contract = contractText(typeof input.prompt === "string" ? input.prompt : "", state, ctx.location.directory)
-    if (contract.denied) throw new Error(contract.text)
-    event.input = { ...input, prompt: contract.text }
-  })
-  // `subagent`로 만든 plan-reviewer 자식의 첫 프롬프트를 표준 문장 하나로 바꾼다. opencode가 붙인 첫 줄을 뺀다.
+  // opencode 설정 명령(`subtask`)이 만든 plan-reviewer 자식의 첫 프롬프트를 표준 문장 하나로 바꾼다. opencode가 붙인 첫 줄을 뺀다.
   // 이 훅은 safeHook으로 감싸지 않는다(fail-closed). `session.get`이 실패하면 어떤 자식인지 알 수 없어서, 첫 줄이 맞는 모든 자식의
   // 시작이 실패한다. plan-reviewer에 계약 없는 프롬프트가 가는 것보다 낫기 때문에 의도한 동작이다.
   // Code Mode frame 프롬프트는 바꾸지 않는다(opencode가 기록의 frame으로 시도를 센다). 대신 첫 frame에서 계약을 정하고 저장한다.

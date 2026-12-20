@@ -3,8 +3,9 @@ import { join } from "node:path"
 import { REMOTE_RESEARCH } from "../../src/agents/remote-research.ts"
 import { EXPLORE_DESCRIPTION, buildExplorePrompt } from "../../src/explore/prompt.ts"
 import { LSP_TOOL_NAMES } from "../../src/lsp/tools.ts"
-import { check, isRecord, tools } from "../lib/e2e-host.ts"
+import { check } from "../lib/e2e-host.ts"
 import type { QaHost } from "../lib/e2e-host.ts"
+import { children, once, taskResults } from "./e113.ts"
 
 export async function writeTsFixture(work: string) {
   await mkdir(join(work, "src"), { recursive: true })
@@ -29,17 +30,15 @@ export async function e11(host: QaHost) {
 
   // when
   const greet = join(host.env.work, "src", "greet.ts")
-  await host.prompt(session, `Call the subagent tool exactly once with agent "explore", description "find greet references", and this prompt: "quick: The function greet is declared in ${greet} on line 1, character 16. First call lsp_find_references on that position, then report every file that references greet." After the subagent call returns, end your turn without any other tool call.`)
+  await host.prompt(session, once({ subagent_type: "explore", task_summary: "find greet references",
+    prompt: `quick: The function greet is declared in ${greet} on line 1, character 16. First call lsp_find_references on that position, then report every file that references greet.` }))
 
   // then
-  const parent = await host.transcript(session, "parent")
-  const call = tools(parent, "subagent").find(part => part.state.status === "completed" && part.state.input.agent === "explore")
-  check(call?.state.status === "completed", "the parent did not start an explore subagent")
-  const child = isRecord(call.state.metadata) ? call.state.metadata.sessionID : undefined
-  check(typeof child === "string", "the explore subagent call has no child session id")
-  await host.idle({ sessionID: child })
-  const messages = await host.transcript({ sessionID: child }, "explore")
-  // With Code Mode on, opencode lists the lsp_* tools in its catalog, so the model may call them through `execute`.
+  const [result] = await taskResults(host, session, "parent")
+  const [child] = await children(host, session.sessionID)
+  check(result?.status === "completed" && child?.agent === "explore", "the parent did not complete an explore task")
+  const messages = await host.transcript({ sessionID: child.id }, "explore")
+  // Code Mode에서 모델은 `execute`로 lsp_* 도구를 호출할 수 있다.
   const calls = messages.flatMap(message => message.type === "assistant" ? message.content : [])
     .flatMap(part => part.type === "tool" && part.state.status === "completed" &&
       (part.name.startsWith("lsp_") || part.name === "execute" && JSON.stringify(part.state.input).includes("tools.lsp_"))

@@ -21,6 +21,9 @@ import { registerLoopGuard } from "./loop-guard/hook.ts"
 import { registerMemory } from "./memory/register.ts"
 import { isMemoryReflectionChild, reflectionPersonaPath, registerReflectionChild } from "./memory/reflection-child.ts"
 import { enabledLspTools, postEditDiagnosticsEnabled, registerLspTools, removeDisabledTools } from "./lsp/register.ts"
+
+/** 플러그인의 task 도구들이 대신하는 opencode 코어 도구이다(`core/src/tool/plugin/subagent.ts`, `cancel.ts`). */
+export const CORE_DELEGATION_TOOLS = ["subagent", "cancel"] as const
 import { readSettings } from "./options.ts"
 import { registerPlanAgents } from "./plan-agents/register.ts"
 import { registerPlanGate } from "./plan-gate/register.ts"
@@ -149,7 +152,7 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
   ])
   await registerLibrarianAgent(ctx, lspNames, research)
   await registerGateReviewerAgent(ctx, lspNames, settings.categories)
-  await registerPlanAgents(ctx, lspNames, research, options.warn)
+  await registerPlanAgents(ctx, lspNames, research)
   await registerCategoryAgents(ctx, settings.categories, options.warn)
   await registerBundledSkills(ctx.skill)
   await registerSkillCommands(ctx.command, ctx.session)
@@ -162,7 +165,9 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
     await registerRemoteResearchTool(ctx.tool, ctx.location.directory)
     await hideRemoteResearch(ctx.agent)
   }
-  await removeDisabledTools(ctx.tool, settings.disabledTools)
+  // omo처럼 위임 도구는 플러그인의 `task`, `task_send`, `task_output`, `task_cancel`이다(오너 결정 Q1). 그래서 같은 일을 하는 opencode 코어
+  // `subagent`와 `cancel`을 지운다. 코어 도구는 이 플러그인보다 먼저 등록되므로 같은 transform으로 지울 수 있다(E2E E130).
+  await removeDisabledTools(ctx.tool, new Set([...settings.disabledTools, ...CORE_DELEGATION_TOOLS]))
   // omo 원본 압축 정책이다. 결정적 축소는 다른 모든 `context` 훅이 바꾼 메시지를 보도록 마지막에 등록한다.
   const compaction = await registerCompaction(ctx, { warn: options.warn, log: options.log ?? log, now: options.clock.now })
   await ctx.session.hook("context", safeHook(options.warn, compaction.reduceContext))
