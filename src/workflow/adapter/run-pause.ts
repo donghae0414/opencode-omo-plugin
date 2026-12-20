@@ -14,6 +14,7 @@
 //   (실측 E122 첫 구현). 그래서 프롬프트만 기다리고 트랜잭션은 기다리지 않는다.
 // 노드 세션은 서버에 남으므로 omo의 재생성(`restorePausedChild`)은 필요 없다. 다른 프로세스의 기록은 그 프로세스가 끝났을 때만 가져온다.
 import { defaultSignaller } from "../engine/lifecycle/context"
+import { observeRecordOwners, ownerProcessViewFor, recordOwnerAlive } from "../engine/lifecycle/owner-process"
 import { savedRunOwner } from "../engine/manager/paused-restore"
 import {
   RunPauseAdmissionHeld,
@@ -42,7 +43,7 @@ export function createNodeRunPause(runs: Executions, ports: {
   readonly holds: SessionHolds
   readonly barrier: AdmissionBarrier
   interrupt(sessionID: string): Promise<void>
-}): NodeRunPause & { continueResumed(record: TaskRecord): void } {
+}): NodeRunPause & { continueResumed(record: TaskRecord): Promise<void> } {
   const { records, port } = runs
   const { store, hostPid } = records
   const resumed = new Map<string, { readonly resumeId: string; readonly result: ResumeTaskResult }>()
@@ -80,12 +81,12 @@ export function createNodeRunPause(runs: Executions, ports: {
 
   // Resume이 hold를 푼 뒤 slot을 받기 전에 이전 프로세스가 끝난 노드이다. 사용자 Stop으로 멈춘 노드는 그대로 둔다. 그 노드는 세션에
   // run의 hold가 있고, run의 부모 세션도 복원한 Stop으로 멈췄다. Resume은 둘 다 푼다(부모는 사람의 입력이, 노드는 run의 Resume이).
-  function continueResumed(record: TaskRecord): void {
+  async function continueResumed(record: TaskRecord): Promise<void> {
     const sessionID = record.child_session_id
     const owner = savedRunOwner(record)
     if (record.status !== "paused" || sessionID === undefined || owner === undefined) return
     if (ports.holds.inheritedOwner(sessionID) !== undefined || ports.holds.isHeld(owner.parentSessionId)) return
-    awaitSlot(claim(record), sessionID)
+    awaitSlot(await claim(record), sessionID)
   }
 
   function load(taskId: string): TaskRecord {
@@ -102,13 +103,17 @@ export function createNodeRunPause(runs: Executions, ports: {
     }))
   }
 
-  // 다른 프로세스가 아직 살아서 이 노드를 돌리면 여기서 멈추지 않는다(#12349).
+  // 다른 프로세스가 아직 살아서 이 노드를 돌리면 여기서 멈추지 않는다(#12349). omo `pauseTask`의 `ownedByLiveHost`처럼 pid만 본다.
   const ownedByLiveHost = (record: TaskRecord) =>
     record.host_pid !== undefined && record.host_pid !== hostPid && defaultSignaller.isAlive(record.host_pid)
 
   // 이 프로세스가 노드 세션의 사건을 받도록 기록을 가져온다. 이전 호스트가 살아 있으면 가져오지 않는다.
-  function claim(record: TaskRecord): TaskRecord {
-    if (ownedByLiveHost(record)) throw new Error(`paused child ${record.task_id} is held by live host ${record.host_pid}`)
+  // omo `restorePausedChild`처럼 재시작 복구(`recovery.ts`)와 같은 판정(pid + 시작 도장, `recordOwnerAlive`)을 쓴다. 그래서
+  // 이전 호스트의 pid를 다른 프로세스가 다시 받았으면(예: 기계 재부팅 뒤) 이전 호스트는 끝난 것으로 본다.
+  async function claim(record: TaskRecord): Promise<TaskRecord> {
+    const view = ownerProcessViewFor(undefined, undefined)
+    await observeRecordOwners(view, [record], hostPid)
+    if (record.host_pid !== hostPid && recordOwnerAlive(defaultSignaller.isAlive, view, record)) throw new Error(`paused child ${record.task_id} is held by live host ${record.host_pid}`)
     const claimed = record.host_pid === hostPid ? record : store.mutate(record.task_id, (fresh) =>
       fresh.host_pid !== record.host_pid ? fresh : { ...fresh, host_pid: hostPid, host_claim: undefined })
     if (claimed?.host_pid !== hostPid) throw new Error(`paused child ${record.task_id} changed before its claim`)
@@ -149,7 +154,7 @@ export function createNodeRunPause(runs: Executions, ports: {
     )
     if (entered.kind === "held") throw new RunPauseAdmissionHeld()
     try {
-      const claimed = claim(record)
+      const claimed = await claim(record)
       const sessionID = claimed.child_session_id
       if (sessionID === undefined) throw new Error(`paused child ${taskId} has no session`)
       const released = ports.holds.releaseInherited(sessionID, { ...request })
