@@ -12,6 +12,7 @@ import { resolveSpawnItems } from "../../src/task/validation"
 import { CATEGORIES } from "../../src/category/definitions"
 import { getProcessStartIdentity } from "../../src/memory/core/locks/process-identity"
 import type { SkillInvocationState } from "../../src/plan-gate/guard"
+import { createOwnerProcessView, readProcessStartIdentity, type OwnerProcessView } from "../../src/workflow/engine/lifecycle/owner-process"
 import { RESUME_NODE_PROMPT } from "../../src/workflow/adapter/run-pause"
 import { createOpencodeTaskManager } from "../../src/workflow/adapter/task-manager"
 import { createWorkflowRoute } from "../../src/workflow/runtime/opencode-route"
@@ -26,7 +27,7 @@ afterEach(() => { for (const close of cleanup.splice(0)) close() })
 
 function fixture(options: {
   readonly concurrency?: number; readonly denied?: string; readonly agents?: OpencodeTaskManagerDeps["agents"]
-  readonly route?: OpencodeTaskManagerDeps["route"]
+  readonly route?: OpencodeTaskManagerDeps["route"]; readonly ownerProcesses?: OwnerProcessView
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "task-tool-"))
   cleanup.push(() => rmSync(root, { recursive: true, force: true }))
@@ -44,7 +45,7 @@ function fixture(options: {
   const reopen = () => {
     const opened = createOpencodeTaskManager({
       stateDir: join(root, "state"), sessions, defaultConcurrency: options.concurrency ?? 0, maxDepth: 1, agents: options.agents ?? {},
-      warn: (error) => { throw error }, ...pause, route,
+      warn: (error) => { throw error }, ...pause, route, ownerProcesses: options.ownerProcesses,
     })
     cleanup.unshift(() => opened.dispose())
     return opened
@@ -285,6 +286,37 @@ test("#given a user-stopped node whose recorded host pid is alive with a differe
 
   expect(replacement.get(node)?.status).toBe("running")
   expect(replacement.get(node)?.host_pid).toBe(process.pid)
+})
+
+// 리뷰 재현: 관찰은 5초 동안만 증거이다(`owner-process.ts`). 재시작 복구는 노드마다 판정 바로 앞에서 이전 호스트를 다시 관찰한다
+// (omo `restorePausedChild`, `reconcile-owner.ts`). 그래서 앞 노드의 세션 조회가 그보다 오래 걸려도 다음 노드를 pid만으로 판정하지 않는다.
+// 시간은 주입한 view의 시계이다. 세션 조회마다 6초를 옮겨 느린 조회를 만든다. 시작 도장은 실제 `/proc` 값이다.
+test("#given two running nodes whose recorded host pid was given to another process #when recovering the first outlasts the observation window #then both nodes are claimed", async () => {
+  let clock = 0
+  const { sessions, manager, reopen, stateDir } = fixture({
+    agents: { x: { allowedSubagents: ["x"] } }, ownerProcesses: createOwnerProcessView(readProcessStartIdentity, () => clock),
+  })
+  const nodes: string[] = []
+  for (const name of ["a", "b"]) {
+    const started = await manager.startOwned({ prompt: name, subagent_type: "x", parent_session_id: "parent", depth: 1 },
+      { kind: "dag", runId: "run" as DagRunId, nodeId: name as DagNodeId, fingerprint: name })
+    if (started.kind !== "started") throw new Error(`node did not start: ${started.kind}`)
+    nodes.push(started.task_id)
+  }
+  await sessions.whenStarted(2)
+  manager.dispose()
+  sessions.restart()
+  for (const node of nodes) await reuseHostPid(stateDir, node)
+  const get = sessions.get.bind(sessions)
+  sessions.get = async (id) => {
+    clock += 6_000
+    return await get(id)
+  }
+
+  const replacement = reopen()
+  await replacement.recoverDropped()
+
+  expect(nodes.map((node) => replacement.get(node)?.host_pid)).toEqual([process.pid, process.pid])
 })
 
 // 실제 workflow 라우터이다. 에이전트 목록은 라우터가 읽는 필드(id, mode, hidden)만 둔다. category 에이전트도 opencode 목록에 있다.

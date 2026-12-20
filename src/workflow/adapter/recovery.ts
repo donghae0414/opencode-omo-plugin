@@ -1,6 +1,6 @@
 // omo packages/senpi-task/src/dag/recovery.ts (oh-my-openagent 26b30fd7af)의 재연결 전에 끊긴 opencode 실행을 복구한다.
 import { defaultSignaller } from "../engine/lifecycle/context"
-import { observeRecordOwners, ownerProcessViewFor, recordOwnerAlive } from "../engine/lifecycle/owner-process"
+import { observeRecordOwners, recordOwnerAlive } from "../engine/lifecycle/owner-process"
 import { isTerminalRecord } from "../engine/manager/manager-helpers"
 import type { TaskRecord } from "../engine/state"
 import type { Executions } from "./executions"
@@ -8,7 +8,7 @@ import type { Executions } from "./executions"
 export async function recoverDropped(runs: Executions, continueResumed: (record: TaskRecord) => Promise<void>) {
   const { records, port, slots } = runs
   const { store, hostPid } = records
-  const view = ownerProcessViewFor(undefined, undefined)
+  const view = runs.ownerProcesses
   const tasks = records.findOwnedTasks({ kind: "dag" }).filter((task) => task.execution_mode === "opencode")
   await observeRecordOwners(view, tasks, hostPid)
   const ownedElsewhere = (task: (typeof tasks)[number]) => task.host_pid !== hostPid && recordOwnerAlive(defaultSignaller.isAlive, view, task)
@@ -21,6 +21,9 @@ export async function recoverDropped(runs: Executions, continueResumed: (record:
     const id = task.task_id
     if (records.disposed.signal.aborted) return
     if (records.resident.has(id) || slots.position(task) !== undefined || runs.starting.has(id)) continue
+    // 관찰은 그 판정에만 증거이다(`owner-process.ts`). 앞 노드의 세션 조회와 fold를 기다린 뒤이므로 omo `restorePausedChild`처럼
+    // 판정 바로 앞에서 이 기록만 다시 관찰한다.
+    await observeRecordOwners(view, [task], hostPid)
     if (ownedElsewhere(task)) continue
     if (task.residency_state === "disposed" || task.status === "paused") continue
     const claimed = store.mutate(id, (fresh) => {

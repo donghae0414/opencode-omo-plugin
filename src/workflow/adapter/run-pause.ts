@@ -14,7 +14,7 @@
 //   (실측 E122 첫 구현). 그래서 프롬프트만 기다리고 트랜잭션은 기다리지 않는다.
 // 노드 세션은 서버에 남으므로 omo의 재생성(`restorePausedChild`)은 필요 없다. 다른 프로세스의 기록은 그 프로세스가 끝났을 때만 가져온다.
 import { defaultSignaller } from "../engine/lifecycle/context"
-import { observeRecordOwners, ownerProcessViewFor, recordOwnerAlive } from "../engine/lifecycle/owner-process"
+import { observeRecordOwners, recordOwnerAlive } from "../engine/lifecycle/owner-process"
 import { savedRunOwner } from "../engine/manager/paused-restore"
 import {
   RunPauseAdmissionHeld,
@@ -111,7 +111,7 @@ export function createNodeRunPause(runs: Executions, ports: {
   // omo `restorePausedChild`처럼 재시작 복구(`recovery.ts`)와 같은 판정(pid + 시작 도장, `recordOwnerAlive`)을 쓴다. 그래서
   // 이전 호스트의 pid를 다른 프로세스가 다시 받았으면(예: 기계 재부팅 뒤) 이전 호스트는 끝난 것으로 본다.
   async function claim(record: TaskRecord): Promise<TaskRecord> {
-    const view = ownerProcessViewFor(undefined, undefined)
+    const view = runs.ownerProcesses
     await observeRecordOwners(view, [record], hostPid)
     if (record.host_pid !== hostPid && recordOwnerAlive(defaultSignaller.isAlive, view, record)) throw new Error(`paused child ${record.task_id} is held by live host ${record.host_pid}`)
     const claimed = record.host_pid === hostPid ? record : store.mutate(record.task_id, (fresh) =>

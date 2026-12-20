@@ -1,5 +1,6 @@
 // omo packages/senpi-task/src/manager/manager-outcome.ts (oh-my-openagent 26b30fd7af)의 시작과 결과 처리을 opencode 세션에 맞췄다.
 import { internalSessionMetadata } from "../../internal-session"
+import { ownerProcessViewFor, type OwnerProcessView } from "../engine/lifecycle/owner-process"
 import { isTerminalRecord } from "../engine/manager/manager-helpers"
 import { NameRegistry } from "../engine/manager/names"
 import type { AdmissionTicket } from "../engine/pause/admission-barrier"
@@ -27,12 +28,15 @@ export class Executions {
   readonly starting = new Map<string, Promise<string | undefined>>()
   /** 사용자 Stop 동안 첫 프롬프트를 미룬 노드이다. 모델 슬롯은 그대로 갖고, run의 Resume이 다시 시작한다(`run-pause.ts`). */
   readonly held = new Set<string>()
+  /** 재시작 복구와 Resume의 claim이 같이 쓰는 이전 호스트의 시작 도장 view이다(omo manager `ownerProcessViewFor`). */
+  readonly ownerProcesses: OwnerProcessView
   readonly #admissionHeld: (record: TaskRecord) => boolean
 
   constructor(deps: OpencodeTaskManagerDeps) {
     this.records = new TaskRecords(deps)
     this.port = deps.sessions
     this.slots = new ModelSlots(deps.defaultConcurrency)
+    this.ownerProcesses = ownerProcessViewFor(undefined, deps.ownerProcesses)
     this.#admissionHeld = (record) => deps.barrier.state(record.root_session_id).kind !== "open"
   }
 

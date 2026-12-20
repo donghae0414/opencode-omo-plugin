@@ -15,6 +15,7 @@ import type { AdmissionBarrier } from "../engine/pause/admission-barrier"
 import type { SessionHolds } from "../runtime/session-holds"
 import type { NodeRunPause } from "./run-pause"
 import type { TaskRecord } from "../engine/state"
+import type { OwnerProcessView } from "../engine/lifecycle/owner-process"
 import type { ParkedSlot } from "./admission"
 
 export type WorkflowSessionOutcome = "succeeded" | "failed" | "interrupted"
@@ -83,6 +84,8 @@ export type OpencodeTaskManagerDeps = {
   readonly holds: SessionHolds
   readonly hostPid?: number
   readonly now?: () => number
+  /** omo manager 옵션 `ownerProcesses`이다. 이전 호스트의 시작 도장을 읽는 view이다. 없으면 OS(`/proc`)에서 읽는다. */
+  readonly ownerProcesses?: OwnerProcessView
 }
 
 /** omo `StartResult` 중 이 어댑터가 돌려주는 것이다. admission barrier(`held`)와 residency 판정은 `task` 시작에 없다. */
