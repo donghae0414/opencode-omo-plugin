@@ -10,7 +10,7 @@ import { TaskRecords } from "./task-records"
 import type { OpencodeTaskManagerDeps, WorkflowSessionInfo, WorkflowSessionPort } from "./types"
 
 /** 결과 문장의 주어이다. workflow 노드는 노드 세션, `task` 자식은 task 세션이다. */
-const sessionKind = (record: TaskRecord) => record.owner ? "Node session" : "Task session"
+export const sessionKind = (record: TaskRecord) => record.owner ? "Node session" : "Task session"
 
 type Terminal = {
   readonly status: "completed" | "error" | "cancelled" | "interrupted" | "lost"

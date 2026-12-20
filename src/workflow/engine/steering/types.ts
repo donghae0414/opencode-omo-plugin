@@ -56,6 +56,10 @@ export type SendOutcome =
   | { readonly kind: "one_shot_agent"; readonly task_id: string; readonly agent: string; readonly message: string }
   | { readonly kind: "not_found"; readonly reason: string; readonly suggestion: string }
 
+// The session a tool call acts for. When present, only that session's tasks resolve and an undefined
+// session id resolves nothing; the engine's own callers omit it.
+export type CallerScope = { readonly sessionId: string | undefined }
+
 export type CancelOptions = {
   // "skip" is a run controller stopping a child it attached: steering sends no abort of its own (the
   // teardown in the same call stops the child), a finished resident is neither released nor counted for
@@ -64,6 +68,7 @@ export type CancelOptions = {
   // Cancel only the run a handle minted at this epoch names: any other run answers `stale` and
   // nothing is cancelled. task_cancel never sets it.
   readonly expectedRunEpoch?: number
+  readonly caller?: CallerScope
 }
 
 export type CancelOutcome =

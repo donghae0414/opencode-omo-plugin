@@ -53,7 +53,7 @@ async function open(host: ReturnType<typeof createFakeServerContext>, stateDir: 
     notify: (_sessionID, text) => { toasts.push(text) },
   })
   const taskManager = createOpencodeTaskManager({
-    stateDir, sessions: runner, defaultConcurrency: concurrency, maxDepth: 1, agents: {}, barrier, holds, warn: (error) => { throw error },
+    stateDir, sessions: runner, defaultConcurrency: concurrency, maxDepth: 1, resumeChildren: true, agents: {}, barrier, holds, warn: (error) => { throw error },
     route: async (spec) => ({ agent: "test", prompt: "do " + spec.prompt }),
   })
   const runPause = createEngineRunPause({

@@ -17,6 +17,7 @@ import type { NodeRunPause } from "./run-pause"
 import type { TaskRecord } from "../engine/state"
 import type { OwnerProcessView } from "../engine/lifecycle/owner-process"
 import type { ParkedSlot } from "./admission"
+import type { TaskLookup } from "../engine/steering/scope-resolver"
 
 export type WorkflowSessionOutcome = "succeeded" | "failed" | "interrupted"
 
@@ -74,6 +75,8 @@ export type OpencodeTaskManagerDeps = {
   readonly defaultConcurrency: number
   /** omo `task.max_depth`이다. `task` 자식과 workflow 노드의 깊이 판정에 쓴다. */
   readonly maxDepth: number
+  /** omo `task.resume_children`이다(기본 true, 오너 결정 Q3). 서버가 다시 시작한 뒤 끊긴 `task` 자식을 같은 세션에서 이어 간다. */
+  readonly resumeChildren: boolean
   /** omo `agents.<이름>`의 `allowed_subagents`와 `max_depth`이다. */
   readonly agents: Readonly<Record<string, AgentTaskSettings>>
   /** 사건 처리에서 실패한 것을 보고한다. 처리는 멈추지 않는다. */
@@ -99,6 +102,8 @@ export type OpencodeTaskManager = TaskManager & NodeRunPause & {
    * parentID 사슬을 따라 올라가며 센다. 사용자의 최상위 세션은 깊이 0이다.
    */
   ancestry(sessionID: string): Promise<{ readonly depth: number; readonly rootSessionId: string }>
+  /** task_send·task_cancel·task_output이 부르는 세션의 범위에서 대상을 찾는 기록 조회이다(omo steering/scope-resolver.ts). */
+  readonly lookup: TaskLookup
   /** 세션이 이 어댑터가 만든 자식(`task` 자식이나 workflow 노드)이면 그 기록이다(omo `findTaskByChildSession`). */
   findTaskByChildSession(sessionID: string): TaskRecord | undefined
   /** omo `manager.concurrency`의 park/unpark이다. foreground로 자식을 기다리는 작업이 그동안 모델 slot을 내놓는다. */
@@ -107,7 +112,7 @@ export type OpencodeTaskManager = TaskManager & NodeRunPause & {
     unpark(slot: ParkedSlot | undefined, signal: AbortSignal): Promise<void>
   }
   registerOwnerResumeFence(fence: OwnerResumeFence): () => void
-  /** 서버가 다시 시작한 뒤 이 프로세스가 끊긴 노드 세션을 다시 프롬프트한다(결정 Q6). */
+  /** 서버가 다시 시작한 뒤 이 프로세스가 끊긴 노드 세션과 `task` 자식 세션을 다시 프롬프트한다(결정 Q6, Q3). */
   recoverDropped(): Promise<void>
   dispose(): void
 }

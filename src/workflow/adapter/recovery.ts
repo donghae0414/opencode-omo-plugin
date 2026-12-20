@@ -3,13 +3,17 @@ import { defaultSignaller } from "../engine/lifecycle/context"
 import { observeRecordOwners, recordOwnerAlive } from "../engine/lifecycle/owner-process"
 import { isTerminalRecord } from "../engine/manager/manager-helpers"
 import type { TaskRecord } from "../engine/state"
-import type { Executions } from "./executions"
+import { sessionKind, type Executions } from "./executions"
 
-export async function recoverDropped(runs: Executions, continueResumed: (record: TaskRecord) => Promise<void>) {
+/**
+ * workflow 노드와 `task` 자식을 같이 복구한다. `resumeChildren`은 omo `task.resume_children`이다. 꺼져 있으면 omo처럼 끊긴 `task` 자식을
+ * 다시 돌리지 않고 끝낸다. 아직 시작하지 않은(대기 중인) 자식과 workflow 노드는 그대로 이어 간다.
+ */
+export async function recoverDropped(runs: Executions, continueResumed: (record: TaskRecord) => Promise<void>, resumeChildren: boolean) {
   const { records, port, slots } = runs
   const { store, hostPid } = records
   const view = runs.ownerProcesses
-  const tasks = records.findOwnedTasks({ kind: "dag" }).filter((task) => task.execution_mode === "opencode")
+  const tasks = store.list().records.filter((task) => task.execution_mode === "opencode" && (task.owner === undefined || task.owner.kind === "dag"))
   await observeRecordOwners(view, tasks, hostPid)
   const ownedElsewhere = (task: (typeof tasks)[number]) => task.host_pid !== hostPid && recordOwnerAlive(defaultSignaller.isAlive, view, task)
   // 멈춘 노드는 대기 작업보다 먼저 slot을 받는다. Resume(`run-pause.ts`)은 slot을 받은 뒤에 이어 간다. omo는 Resume이 원래
@@ -39,7 +43,7 @@ export async function recoverDropped(runs: Executions, continueResumed: (record:
     if (sessionID) {
       const info = await port.get(sessionID)
       if (!info) {
-        runs.finish(claimed, { status: "lost", error_message: "Node session no longer exists" })
+        runs.finish(claimed, { status: "lost", error_message: `${sessionKind(claimed)} no longer exists` })
         continue
       }
       const { busy, idle } = info.time
@@ -48,6 +52,10 @@ export async function recoverDropped(runs: Executions, continueResumed: (record:
         await runs.fold(claimed, info)
         continue
       }
+    }
+    if (!resumeChildren && claimed.owner === undefined && sessionID) {
+      runs.finish(claimed, { status: "interrupted", error_message: `${sessionKind(claimed)} interrupted` })
+      continue
     }
     // 엔진은 대기열에 있거나 이 프로세스가 관찰하는 작업만 다시 연결한다.
     const pending = store.mutate(id, (record) => ({
