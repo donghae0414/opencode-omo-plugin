@@ -5,6 +5,7 @@ import { ownedClaims } from "../engine/manager/owned-claims"
 import type { TaskManager } from "../engine/manager/manager-contract"
 import { parseTaskId, syncTaskIdFloor, type TaskRecord } from "../engine/state"
 import { createTaskRecordStore } from "../engine/store/record-store"
+import type { TaskRecordStore } from "../engine/store/types"
 import type { TaskLookup } from "../engine/steering/scope-resolver"
 import type { OpencodeTaskManagerDeps } from "./types"
 
@@ -26,8 +27,33 @@ function subscriptions<T>() {
   return { subscribe, emit, clear: () => groups.clear() }
 }
 
+/** 기록을 쓰거나 지울 때마다 그 기록의 부모 세션으로 `changed`를 부르는 store이다. 읽기는 그대로이다. */
+function observedStore(store: TaskRecordStore, changed: (parentSessionId: string) => void): TaskRecordStore {
+  return {
+    ...store,
+    save(record) {
+      store.save(record)
+      changed(record.parent_session_id)
+    },
+    replace(record) {
+      store.replace(record)
+      changed(record.parent_session_id)
+    },
+    mutate(taskId, mutation) {
+      const next = store.mutate(taskId, mutation)
+      if (next !== null) changed(next.parent_session_id)
+      return next
+    },
+    remove(taskId) {
+      const parent = store.load(taskId)?.parent_session_id
+      store.remove(taskId)
+      if (parent !== undefined) changed(parent)
+    },
+  }
+}
+
 export class TaskRecords {
-  readonly store
+  readonly store: TaskRecordStore
   readonly hostPid
   readonly children = subscriptions<Parameters<ManagedChildListener>[0]>()
   readonly resumed = subscriptions<void>()
@@ -39,7 +65,8 @@ export class TaskRecords {
   readonly now: () => number
 
   constructor(deps: OpencodeTaskManagerDeps) {
-    this.store = createTaskRecordStore({ project_dir: deps.stateDir, task: { state_dir: deps.stateDir } })
+    const store = createTaskRecordStore({ project_dir: deps.stateDir, task: { state_dir: deps.stateDir } })
+    this.store = deps.recordChanged === undefined ? store : observedStore(store, deps.recordChanged)
     this.hostPid = deps.hostPid ?? process.pid
     this.now = deps.now ?? Date.now
     const last = this.store.list().records.at(-1)

@@ -18,7 +18,7 @@ export function closeFixtures() { for (const close of cleanup.splice(0)) close()
 export function fixture(options: {
   readonly concurrency?: number; readonly denied?: string; readonly agents?: OpencodeTaskManagerDeps["agents"]
   readonly route?: OpencodeTaskManagerDeps["route"]; readonly ownerProcesses?: OwnerProcessView; readonly resumeChildren?: boolean
-  readonly maxDepth?: number
+  readonly maxDepth?: number; readonly recordChanged?: OpencodeTaskManagerDeps["recordChanged"]
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "task-tool-"))
   cleanup.push(() => rmSync(root, { recursive: true, force: true }))
@@ -37,6 +37,7 @@ export function fixture(options: {
     const opened = createOpencodeTaskManager({
       stateDir: join(root, "state"), sessions, defaultConcurrency: options.concurrency ?? 0, maxDepth: options.maxDepth ?? 1, resumeChildren: options.resumeChildren ?? true, agents: options.agents ?? {},
       warn: (error) => { throw error }, ...pause, route, ownerProcesses: options.ownerProcesses,
+      recordChanged: options.recordChanged,
     })
     cleanup.unshift(() => opened.dispose())
     return opened

@@ -14,8 +14,9 @@ export type Notice = {
    * 메시지의 종류이다. 클라이언트는 이 값으로 표시 방법을 고를 수 있다. 값이 없거나 모르는 값이면 토스트로 보인다.
    * - `search`: `/search` 결과 목록이다. TUI는 스크롤 패널로 보인다(`src/tui/search-dialog.tsx`).
    * - `dag`: `/dag` run 목록이나 run 하나의 wave 트리이다. TUI는 같은 스크롤 패널로 보인다.
+   * - `tasks`: `/tasks`의 task 줄 목록이다. TUI는 같은 스크롤 패널로 보인다.
    */
-  readonly kind?: "search" | "dag"
+  readonly kind?: "search" | "dag" | "tasks"
 }
 
 /** The goal as our RPC shows it to connected clients. */
