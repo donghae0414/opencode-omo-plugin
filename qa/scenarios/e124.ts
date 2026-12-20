@@ -86,26 +86,21 @@ export async function e124(host: QaHost) {
   check(kids.length === 1, "task_send made a new child session instead of reusing the first one")
 }
 
-const E125_LONG = 7000
-
 // E125: task_output status, tail, full. status는 omo 형식(`<id> [<status>] model ...` 다음 최종 답)이고 같은 상태를 다시 읽으면 no_progress이다.
-// tail은 마지막 tail_lines 줄(기본 60), full은 전체이며 둘 다 30,000자 상한과 omo 생략 표시를 쓴다.
-// 긴 답을 기다리는 foreground `task`는 HTTP 요청 하나를 오래 열어 둔다. 첫 실행에서 그 요청이 시간을 넘겼다(`Transport: The operation timed out.`).
-// 그래서 자식을 백그라운드로 시작하고 부모 기록의 보고를 사건으로 기다린다.
+// tail은 마지막 tail_lines 줄(기본 60), full은 전체이며 둘 다 30,000자 안이다.
+// 30,000자를 넘는 답(35,000자)은 이 모델에서 20분 안에 끝나지 않았다(실측 E125 두 실행). 그래서 상한과 생략 표시는 단위 테스트
+// (test/task/task-control.test.ts)가 보고, 여기서는 짧은 답과 쉘 호출 세 번으로 기록의 모양을 본다.
 export async function e125(host: QaHost) {
   const session = await host.createSession()
   await host.plugin()
   const feed = await host.events()
   const cursor = feed.events.length
   await host.prompt(session, once({ category: "quick", run_in_background: true, prompt:
-    `Run the shell command \`echo one\` with your shell tool. Then reply with the token E125 repeated ${E125_LONG} times, separated by single spaces, and nothing else.` }))
+    "Run the shell commands `echo one`, `echo two` and `echo three` with your shell tool, as three separate calls one after another. Then reply with the single word E125-DONE." }))
   const id = await spawnedTaskId(host, session)
   const [child] = await children(host, session.sessionID)
   check(child !== undefined, "the task call made no child session")
   await parentReported(host, session, cursor, (messages) => reports(messages, child.id).length > 0)
-  const raw = (await host.transcript({ sessionID: child.id }, "child")).flatMap((message) =>
-    message.type === "assistant" ? message.content.flatMap((part) => part.type === "text" ? [part.text] : []) : []).join("")
-  host.observations.childTextLength = raw.length
 
   const reads = [
     { task_id: id, mode: "status" }, { task_id: id, mode: "status" }, { task_id: id, mode: "tail" },
@@ -128,9 +123,9 @@ export async function e125(host: QaHost) {
   const body = (text: string | undefined) => (text ?? "").slice(header.length)
   check(body(tail).split("\n").filter((line) => /^(assistant|tool|tool\[error\]|error): /.test(line)).length <= 60, "the default tail kept more than 60 lines")
   check(body(tail).includes("tool: "), "the default tail lost the shell tool line")
-  check(!body(tailOne).includes("tool: ") && body(tailOne).startsWith("assistant: "), "tail_lines 1 did not keep only the last line")
-  check(raw.length > 30_000, `inconclusive: the child replied ${raw.length} chars, not over the cap`)
-  check(/\n\.\.\.\[elided \d+ chars\]\.\.\.\n/.test(body(full)), "the full transcript over the cap has no omo elision marker")
+  check(body(tailOne) === "assistant: E125-DONE", "tail_lines 1 did not keep only the last line")
+  check(body(full).split("\n").filter((line) => line.startsWith("tool: ")).length >= 3, "the full transcript lost a shell call")
+  check(body(full).endsWith("assistant: E125-DONE"), "the full transcript does not end with the final answer")
 }
 
 // E126: task_cancel은 실행 중인 자식 세션을 멈추고 기록을 cancelled로 끝낸다. 부모는 state="cancelled" 보고를 정확히 한 번 받는다.
