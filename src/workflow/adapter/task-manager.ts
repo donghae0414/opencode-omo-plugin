@@ -2,6 +2,8 @@
 import { isTerminalRecord } from "../engine/manager/manager-helpers"
 import type { OwnerResumeFence } from "../engine/manager/owner-resume"
 import type { CancelOutcome, SendOutcome } from "../engine/steering"
+import { notContinuableReason, oneShotPolicyDenial, sendNotFound, TASK_OUTPUT_SUGGESTION } from "../engine/steering/engine-policy"
+import { resolveSendTarget, resolveTask } from "../engine/steering/scope-resolver"
 import { ownedStarter, taskStarter } from "./admission"
 import { Executions } from "./executions"
 import { recoverDropped } from "./recovery"
@@ -91,12 +93,14 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
     startOwned: ownedStarter(deps, { store, slots, launch: runs.launch, findOwnedTasks, selfResumeStopPending, ancestry }),
     start: taskStarter(deps, { store, slots, names: runs.names, launch: runs.launch, findOwnedTasks, selfResumeStopPending, ancestry }),
     ancestry,
+    lookup: records.lookup,
     findTaskByChildSession,
     concurrency: { park: (taskId) => runs.park(taskId), unpark: (slot, signal) => slots.unpark(slot, signal) },
     findOwnedTask: (owner) => findOwnedTasks(owner).at(-1),
     findOwnedTasks, get, selfResumeStopPending,
+    // omo manager-helpers.ts `inSession`: 부모 또는 루트 세션의 자식이다.
     list: (scope) => store.list().records.filter((record) =>
-      scope.scope === "all" || scope.session_id === record.parent_session_id,
+      scope.scope === "all" || scope.session_id === record.parent_session_id || scope.session_id === record.root_session_id,
     ).map((record) => ({
       record,
       // 슬롯을 받은 작업도 세션을 만드는 동안에는 복구 엔진이 대기 중인 작업으로 본다.
@@ -119,29 +123,38 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
       return () => { if (fence === check) fence = undefined }
     },
     async sendToTask(input): Promise<SendOutcome> {
-      const found = records.resolve(input.idOrName, input.allScope ? undefined : input.callerSessionId)
-      if (!found) return { kind: "not_found", reason: "Task not found", suggestion: "Check the task id." }
+      const found = resolveSendTarget(records.lookup, input.idOrName, input)
+      if (!found) return sendNotFound(input.idOrName)
       const id = found.task_id
-      const denied = (reason: string, suggestion = "Retry the DAG node.") =>
+      // omo steering/engine.ts: one-shot 에이전트는 소유를 확인한 뒤, 다른 판정보다 먼저 모든 상태에서 거부한다.
+      const oneShot = oneShotPolicyDenial(found)
+      if (oneShot) return oneShot
+      const denied = (reason: string, suggestion = TASK_OUTPUT_SUGGESTION) =>
         ({ kind: "not_continuable", task_id: id, reason, suggestion } as const)
+      const noSession = () => denied(`Task ${id} has no resident session in this process.`)
       const stop = refused.get(id)
       if (stop) await stop
-      if (runs.stopping.has(id)) return denied("Task is stopping")
+      if (runs.stopping.has(id)) return denied(`Task ${id} has a pending cancel and will not run again.`)
       const task = get(id)
-      if (!task) return denied("Task is gone")
+      if (!task) return sendNotFound(input.idOrName)
       const verdict = fence?.(task)
       if (verdict?.kind === "refuse" && verdict.disposition === "retire") return denied(verdict.reason, verdict.remedy)
       const sessionID = task.child_session_id
       if (task.status === "pending" && task.spawn_spec) {
-        const position = slots.position(task)
+        // 슬롯을 기다리는 자식과, 슬롯을 받고 세션을 만드는 자식(`runs.starting`)은 아직 첫 프롬프트를 보내지 않았다. omo 설명처럼
+        // 메시지를 대기열에 넣는다: 첫 프롬프트에 붙이고, `start`는 보낼 때 저장한 프롬프트를 읽는다. 만드는 중인 자식의 위치는 `list`처럼 0이다.
+        const position = runs.starting.has(id) ? 0 : slots.position(task)
         if (position !== undefined) {
           store.mutate(id, (t) => !t.spawn_spec ? t : ({ ...t, spawn_spec: { ...t.spawn_spec, prompt: t.spawn_spec.prompt + "\n\n" + input.message } }))
           return { kind: "queued", task_id: id, queue_position: position }
         }
       }
-      if (!sessionID || task.residency_state === "disposed") return denied("Node session is unavailable")
+      // omo `messageability`: 취소한 자식과 잃은 자식, 버린 자식은 다시 살리지 않는다.
+      if (task.status === "cancelled" || task.status === "lost" || task.residency_state === "disposed" || task.residency_state === "evicted")
+        return denied(notContinuableReason(task))
+      if (!sessionID) return noSession()
       const revive = isTerminalRecord(task)
-      if (revive && !slots.reserve(task)) return { kind: "capacity_deferred", task_id: id, reason: "Model concurrency limit" }
+      if (revive && !slots.reserve(task)) return { kind: "capacity_deferred", task_id: id, reason: "Task capacity is full; retry explicitly." }
       const current = revive ? runs.reopen(task, false) : task
       if (!current) return denied("Task is gone")
       records.attach(id, sessionID)
@@ -149,13 +162,14 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
         await port.prompt({ sessionID, text: input.message, delivery: "steer" })
       } catch (error) {
         if (!(error instanceof Error)) throw error
-        if (revive) {
-          store.replace(task)
+        // 프롬프트를 기다리는 동안 `task_cancel`이 기록을 끝냈을 수 있다. 지금 기록이 아직 이 revive의 epoch이고 running일 때만 되돌린다.
+        // 끝난 기록(cancelled)은 그대로 둔다. 그 기록을 끝낸 쪽이 slot도 돌려주었다.
+        if (revive && store.mutate(id, (t) => t.status === "running" && t.notification.run_epoch === current.notification.run_epoch ? task : t) === task) {
           runs.release(id)
         }
         if (!await port.get(sessionID)) {
           records.forget(id)
-          return denied("Node session no longer exists")
+          return noSession()
         }
         return { kind: "unresponsive", task_id: id, retryable: true, reason: error.message }
       }
@@ -164,8 +178,8 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
       return { kind: "revived", task_id: id, run_epoch: current.notification.run_epoch }
     },
     async cancelTask(idOrName, reason, options) {
-      const task = records.resolve(idOrName)
-      if (!task) return { kind: "not_found", reason: "Task not found" }
+      const task = resolveTask(records.lookup, idOrName, options?.caller)
+      if (!task) return { kind: "not_found", reason: `No task found for "${idOrName}".` }
       const { task_id: id, status, notification: { run_epoch } } = task
       if (options?.expectedRunEpoch !== undefined && options.expectedRunEpoch !== run_epoch)
         return { kind: "stale", task_id: id, status, run_epoch, reason: "Task has moved on" }
@@ -173,7 +187,11 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
       if (pending) return pending
       const stop = refused.get(id)
       if (stop) await stop
-      if (isTerminalRecord(task)) return { kind: "noop", task_id: id, status, reason: "Task already settled" }
+      // omo steering/controls.ts의 끝난 자식 문장이다. opencode 자식 세션은 끝나면 놓아 줄 것이 없어서 `released`가 없다.
+      if (isTerminalRecord(task)) {
+        const reason = status === "cancelled" ? `Task ${id} is already cancelled.` : `Task ${id} is ${status}, not running.`
+        return { kind: "noop", task_id: id, status, reason }
+      }
       runs.stopping.add(id)
       const cancel = async (): Promise<CancelOutcome> => {
         const starting = runs.starting.get(id)
@@ -188,7 +206,7 @@ export function createOpencodeTaskManager(deps: OpencodeTaskManagerDeps): Openco
       cancelling.set(id, answer)
       return answer
     },
-    recoverDropped: () => recoverDropped(runs, continueResumed),
+    recoverDropped: () => recoverDropped(runs, continueResumed, deps.resumeChildren),
     dispose() {
       unsubscribe()
       records.dispose()

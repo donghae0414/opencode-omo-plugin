@@ -54,6 +54,8 @@ export type WorkflowTaskSettings = {
   readonly default_concurrency: number
   /** `task` 자식의 최대 깊이이다. omo처럼 기본 1이고, 사용자의 최상위 세션이 시작한 자식이 깊이 1이다. */
   readonly max_depth: number
+  /** omo처럼 기본 true이다. 서버가 다시 시작한 뒤 끊긴 `task` 자식을 같은 세션에서 이어 간다. */
+  readonly resume_children: boolean
   readonly state_dir?: string
   readonly dag: Pick<DagSettings, WorkflowDagKey>
 }
@@ -63,7 +65,7 @@ const TASK_DAG_KEYS = new Set([
 ])
 
 function readTask(value: unknown, report: (problem: string) => void): WorkflowTaskSettings {
-  const task = readSection("task", value, new Set(["default_concurrency", "max_depth", "state_dir", "dag"]), report)
+  const task = readSection("task", value, new Set(["default_concurrency", "max_depth", "resume_children", "state_dir", "dag"]), report)
   const dag = readSection("task.dag", isRecord(value) ? value.dag : undefined, TASK_DAG_KEYS, report)
   const limit = (key: WorkflowDagKey) => dag.pick(key, (item): item is number => isCount(item, 1), DAG_SETTINGS_DEFAULTS[key], "a positive integer")
   const stateDir = task.pick("state_dir", (item): item is string => typeof item === "string", undefined, "a string")
@@ -71,6 +73,7 @@ function readTask(value: unknown, report: (problem: string) => void): WorkflowTa
     // omo처럼 0은 제한 없음이다(src/workflow/adapter/admission.ts `ModelSlots`).
     default_concurrency: task.pick("default_concurrency", (item): item is number => isCount(item, 0), 5, "an integer of 0 or more"),
     max_depth: task.pick("max_depth", (item): item is number => isCount(item, 0), 1, "an integer of 0 or more"),
+    resume_children: task.pick("resume_children", (item): item is boolean => typeof item === "boolean", true, "a boolean"),
     ...(stateDir === undefined ? {} : { state_dir: stateDir }),
     dag: {
       max_nodes_per_run: limit("max_nodes_per_run"), max_runs_per_session: limit("max_runs_per_session"),

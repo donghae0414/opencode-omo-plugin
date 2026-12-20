@@ -1,5 +1,6 @@
 import type { Plugin } from "@opencode/plugin"
 import type { Warn } from "../../hooks"
+import type { TranscriptEntry, TranscriptReader } from "../../task/output"
 import type { WorkflowSessionPort } from "./types"
 
 type Context = Pick<Plugin.Context, "event"> & {
@@ -59,6 +60,27 @@ export function createWorkflowSessionPort(ctx: Context, warn: Warn): WorkflowSes
       ({ type, data }) => listener({ type, sessionID: data.sessionID }),
       warn,
     ),
+  }
+}
+
+/**
+ * `task_output`의 tail·full이 읽는 자식 세션 기록이다(omo `TranscriptEntry`). assistant 메시지의 text part를 한 줄로, 끝난 tool part를
+ * 도구 이름 줄로 둔다. 지운 세션은 빈 기록이다.
+ */
+export function createTranscriptReader(session: Pick<Plugin.Context["session"], "context">): TranscriptReader {
+  return async (sessionID) => {
+    const messages = await session.context({ sessionID }).catch((error: unknown) => {
+      if (error instanceof Error && "_tag" in error && error._tag === "Session.NotFoundError") return []
+      throw error
+    })
+    return messages.flatMap((message): TranscriptEntry[] => {
+      if (message.type !== "assistant") return []
+      const text = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("")
+      const tools = message.content.flatMap((part): TranscriptEntry[] =>
+        part.type === "tool" && (part.state.status === "completed" || part.state.status === "error")
+          ? [{ kind: "tool", tool: part.name, is_error: part.state.status === "error" }] : [])
+      return [...(text.length > 0 ? [{ kind: "assistant" as const, text }] : []), ...tools]
+    })
   }
 }
 

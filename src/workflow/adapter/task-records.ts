@@ -5,6 +5,7 @@ import { ownedClaims } from "../engine/manager/owned-claims"
 import type { TaskManager } from "../engine/manager/manager-contract"
 import { parseTaskId, syncTaskIdFloor, type TaskRecord } from "../engine/state"
 import { createTaskRecordStore } from "../engine/store/record-store"
+import type { TaskLookup } from "../engine/steering/scope-resolver"
 import type { OpencodeTaskManagerDeps } from "./types"
 
 function subscriptions<T>() {
@@ -48,11 +49,8 @@ export class TaskRecords {
   timestamp() { return new Date(this.now()).toISOString() }
   get = (id: string) => /^st_[0-9a-f]{8}$/.test(id) ? this.store.load(id) ?? undefined : undefined
   findOwnedTasks: TaskManager["findOwnedTasks"] = (scope) => ownedClaims(this.store.list().records, scope)
-  resolve(idOrName: string, caller?: string) {
-    const record = this.get(idOrName) ?? this.store.list().records.findLast((task) =>
-      task.name === idOrName && (caller === undefined || task.parent_session_id === caller))
-    return record && (caller === undefined || record.parent_session_id === caller) ? record : undefined
-  }
+  /** omo steering/scope-resolver.ts의 `TaskLookup`이다. 보내기와 취소의 대상은 이것으로 부르는 세션의 범위 안에서 찾는다. */
+  readonly lookup: TaskLookup = { load: (id) => this.get(id), list: () => this.store.list().records }
 
   attach(id: string, sessionID: string) {
     this.resident.set(id, sessionID)

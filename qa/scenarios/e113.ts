@@ -12,16 +12,16 @@ import { node, nodePrompt, runs, startText, waitForRun } from "./workflow-suppor
 // E113~E120은 `task` 도구(P1)를 실제 opencode serve에서 본다. 자식은 플러그인이 parentID로 만든 opencode 세션이다.
 // 모델이 도구를 정확히 한 번 부르도록 인자를 JSON으로 준다. 판정은 모델의 답이 아니라 세션 목록, 기록, 도구 결과로 한다.
 
-const once = (args: Readonly<Record<string, unknown>>, then = "Then end your turn without any other tool call.") =>
+export const once = (args: Readonly<Record<string, unknown>>, then = "Then end your turn without any other tool call.") =>
   `Call the task tool exactly once with these exact arguments: ${JSON.stringify(args)}. ${then}`
 
 /** 부모의 `parentID` 자식 세션이다. */
-async function children(host: QaHost, parentID: string) {
+export async function children(host: QaHost, parentID: string) {
   const { data } = await host.client.session.list({ directory: host.env.work }, host.options)
   return data.filter((session) => session.parentID === parentID)
 }
 
-function firstUserText(messages: readonly SessionMessageInfo[]) {
+export function firstUserText(messages: readonly SessionMessageInfo[]) {
   const first = messages.find((message) => message.type === "user")
   return first?.type === "user" ? first.text : undefined
 }
@@ -34,9 +34,9 @@ function contentText(content: unknown): string {
     typeof part === "object" && part !== null && "text" in part && typeof part.text === "string" ? [part.text] : []).join("\n")
 }
 
-/** 부모 기록의 `task` 도구 결과이다. 끝났으면 본문, 실패했으면 오류 문장이다. */
-async function taskResults(host: QaHost, session: Pick<Session, "sessionID">, label: string) {
-  return tools(await host.transcript(session, label), "task").map((part) => part.state.status === "completed"
+/** 부모 기록의 `task`(또는 `tool`) 도구 결과이다. 끝났으면 본문, 실패했으면 오류 문장이다. */
+export async function taskResults(host: QaHost, session: Pick<Session, "sessionID">, label: string, tool = "task") {
+  return tools(await host.transcript(session, label), tool).map((part) => part.state.status === "completed"
     ? { status: "completed", text: contentText(part.state.content) }
     : part.state.status === "error" ? { status: "error", text: part.state.error.message } : { status: part.state.status, text: "" })
 }
@@ -46,7 +46,7 @@ async function taskResults(host: QaHost, session: Pick<Session, "sessionID">, la
  * 첫 실행에 steer로 들어갈 수도 있고 새 실행을 열 수도 있다(실측: 리뷰 실행에서는 같은 실행에 들어갔다). 그래서 실행 횟수를 세지 않는다.
  * 부모의 inbox 전달과 실행 끝마다 기록을 다시 읽는다. 보고는 이 둘 중 하나보다 늦게 기록에 들어갈 수 없다.
  */
-async function parentReported(host: QaHost, session: Session, cursor: number, reported: (messages: readonly SessionMessageInfo[]) => boolean) {
+export async function parentReported(host: QaHost, session: Session, cursor: number, reported: (messages: readonly SessionMessageInfo[]) => boolean) {
   const feed = await host.events()
   let after = cursor
   for (;;) {
@@ -57,7 +57,7 @@ async function parentReported(host: QaHost, session: Session, cursor: number, re
   await host.idle(session)
 }
 
-const reportOf = (childID: string, text: string) => (message: SessionMessageInfo) => message.type === "synthetic" &&
+export const reportOf = (childID: string, text: string) => (message: SessionMessageInfo) => message.type === "synthetic" &&
   message.text.includes(`<background-result kind="subagent" sessionID="${childID}"`) && message.text.includes(text)
 
 const QUICK = CATEGORIES.find((category) => category.name === "quick")

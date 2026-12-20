@@ -9,10 +9,11 @@ type ObjectValue<P extends Record<string, Field>> =
   { [K in keyof P as P[K]["optional"] extends true ? K : never]?: Value<P[K]> }
 const field = <T>() => <const S extends Schema>(schema: S): Field<S, T, false> => ({ schema, optional: false })
 export type ParamsValue<F extends Field> = Value<F>
-/** omo의 TypeBox 선언을 같은 모양으로 JSON Schema에 옮기는 도우미이다. `task` 도구 인자(`src/task/params.ts`)도 쓴다. */
+/** omo의 TypeBox 선언을 같은 모양으로 JSON Schema에 옮기는 도우미이다. `task` 도구들의 인자(`src/task/`)도 쓴다. */
 export const Type = {
   String: (options?: Schema) => field<string>()({ type: "string", ...options }),
   Boolean: (options?: Schema) => field<boolean>()({ type: "boolean", ...options }),
+  Integer: (options?: Schema) => field<number>()({ type: "integer", ...options }),
   Literal: <const T extends string>(value: T) => field<T>()({ type: "string", const: value }),
   Union: <const F extends readonly Field[]>(fields: F, options?: Schema) =>
     field<Value<F[number]>>()({ anyOf: fields.map((item) => item.schema), ...options }),

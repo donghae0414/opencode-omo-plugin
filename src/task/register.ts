@@ -1,11 +1,18 @@
 // omo packages/senpi-task/src/tools/task/tool.ts (oh-my-openagent 26b30fd7af)의 `task` 도구를 opencode 도구로 등록한다.
 // 자식 실행은 workflow와 같은 어댑터(TaskManager)가 한다. 그래서 모델별 slot과 라우터를 workflow 노드와 같이 쓴다.
 import type { Plugin } from "@opencode/plugin"
+import { safeHook, type Warn } from "../hooks"
 import type { SkillResolution } from "../workflow/engine/tools/task/types"
 import { normalizeTaskToolArguments } from "./arguments"
 import { TASK_TOOL_DESCRIPTION } from "./description"
 import { runTaskTool, type TaskToolDeps } from "./execute"
 import { TaskToolParams, type TaskToolInput } from "./params"
+import type { OpencodeTaskManager } from "../workflow/adapter/types"
+import type { TaskLookup } from "../workflow/engine/steering/scope-resolver"
+import { runTaskSend, TASK_SEND_DESCRIPTION, TASK_SEND_TOOL_NAME, TaskSendParams, type TaskSendInput } from "./send"
+import { forgetStatusReads, runTaskOutput, TASK_OUTPUT_DESCRIPTION, TASK_OUTPUT_TOOL_NAME, TaskOutputParams, type TaskOutputInput,
+  type TranscriptReader } from "./output"
+import { runTaskCancel, TASK_CANCEL_DESCRIPTION, TASK_CANCEL_TOOL_NAME, TaskCancelParams, type TaskCancelInput } from "./cancel"
 
 export const TASK_TOOL_NAME = "task"
 
@@ -40,5 +47,53 @@ export async function registerTaskTool(ctx: Context, deps: {
   })
   await ctx.tool.hook("execute.before", (event) => {
     if (event.tool === TASK_TOOL_NAME) event.input = normalizeTaskToolArguments(event.input)
+  })
+}
+
+/**
+ * omo `task_send`, `task_output`, `task_cancel`을 등록한다. 세 도구 모두 부르는 세션(`sessionID`)의 자식만 다룬다(omo의 caller scope).
+ * 세 도구 모두 `task`처럼 모델이 바로 부른다. omo에서 `task_cancel`은 검색으로 찾는 드문 도구이지만, opencode Code Mode 안의 도구는
+ * 스크립트에 `output`만 돌려주어 omo 결과 문장이 모델에 가지 않는다(실측 E126 첫 실행).
+ */
+export async function registerTaskControlTools(ctx: Pick<Plugin.Context, "tool" | "event">, deps: {
+  readonly manager: Pick<OpencodeTaskManager, "sendToTask" | "cancelTask" | "list" | "get">
+  readonly lookup: TaskLookup
+  readonly readTranscript: TranscriptReader
+  readonly disabled: ReadonlySet<string>
+  readonly warn: Warn
+}) {
+  // omo `createTaskOutputTool`의 상태 읽기 기록이다. omo처럼 메모리에만 두고 1024개까지 오래된 것부터 지운다.
+  // omo는 받아들인 압축 뒤에 그 세션의 기록을 지운다(omo-senpi event-bridge.ts `session_compact`). 압축 뒤의 모델은 앞서 읽은 상태 보기를
+  // 모르기 때문이다. 그래서 성공한 압축(`session.compaction.ended`)과 세션 삭제 때 그 세션의 기록을 지운다. 실패한 압축은 지우지 않는다.
+  const statusReads = new Map<string, string>()
+  const events = ctx.event.subscribe({ types: ["session.compaction.ended", "session.deleted"] })
+  void safeHook(deps.warn, async () => {
+    for await (const event of events) forgetStatusReads(statusReads, event.data.sessionID)
+  })()
+  await ctx.tool.transform((editor) => {
+    if (!deps.disabled.has(TASK_SEND_TOOL_NAME)) editor.add({
+      name: TASK_SEND_TOOL_NAME, description: TASK_SEND_DESCRIPTION, input: TaskSendParams,
+      output: { type: "object", additionalProperties: true }, options: { codemode: false },
+      async execute(input, context) {
+        const { text, details } = await runTaskSend(deps.manager, input as TaskSendInput, context.sessionID, context.signal)
+        return { content: text, output: details, metadata: details }
+      },
+    })
+    if (!deps.disabled.has(TASK_OUTPUT_TOOL_NAME)) editor.add({
+      name: TASK_OUTPUT_TOOL_NAME, description: TASK_OUTPUT_DESCRIPTION, input: TaskOutputParams,
+      output: { type: "object", additionalProperties: true }, options: { codemode: false },
+      async execute(input, context) {
+        const { text, details } = await runTaskOutput(deps, input as TaskOutputInput, context.sessionID, statusReads)
+        return { content: text, output: details, metadata: details }
+      },
+    })
+    if (!deps.disabled.has(TASK_CANCEL_TOOL_NAME)) editor.add({
+      name: TASK_CANCEL_TOOL_NAME, description: TASK_CANCEL_DESCRIPTION, input: TaskCancelParams,
+      output: { type: "object", additionalProperties: true }, options: { codemode: false },
+      async execute(input, context) {
+        const { text, details } = await runTaskCancel(deps.manager, input as TaskCancelInput, context.sessionID)
+        return { content: text, output: details, metadata: details }
+      },
+    })
   })
 }

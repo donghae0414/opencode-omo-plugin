@@ -89,7 +89,7 @@ export function createE2eFixture(options: E2eFixtureOptions & { readonly project
   // opencode는 실패의 세부 종류를 주지 않는다. 이 시험은 스케줄러가 읽는 디스크 기록에 원본의 오류 종류를 넣는다.
   runner.onInfrastructureFailure = (id) => taskStore.mutate(id, (task) => ({ ...task, failure_kind: "child-unresponsive" }))
   const adapter = createOpencodeTaskManager({
-    sessions: runner, stateDir: taskStore.stateDir, defaultConcurrency: options.defaultConcurrency ?? 16, maxDepth: 1, agents: {}, ...pauseDeps(),
+    sessions: runner, stateDir: taskStore.stateDir, defaultConcurrency: options.defaultConcurrency ?? 16, maxDepth: 1, resumeChildren: true, agents: {}, ...pauseDeps(),
     warn(error) { throw error },
     route: async (spec) => {
       if (spec.prompt === options.refusePrompt) return { code: "unknown_target", message: "no route for the replacement" }

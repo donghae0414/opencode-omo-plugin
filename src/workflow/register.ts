@@ -6,7 +6,6 @@ import { workflowRpc } from "../rpc"
 import type { SkillInvocationState } from "../plan-gate/guard"
 import { BUNDLED_SKILLS, readBundledSkill } from "../skills/register"
 import { createWorkflowRoute } from "./runtime/opencode-route"
-import { createWorkflowSessionPort } from "./adapter/opencode-sessions"
 import { createOpencodeTaskManager } from "./adapter/task-manager"
 import { resolveStateDir } from "./engine/store/state-dir"
 import { createFsSkillLoader } from "./engine/tools/task/skills"
@@ -20,7 +19,8 @@ import { registerDagTool } from "./tool/register-workflow-tool"
 import { WORKFLOW_TOOL_NAME } from "./tool/dag-tool"
 import { registerDagCommand } from "./dag-commands"
 import { createWorkflowStatusFeed } from "./status-feed"
-import { registerTaskTool, TASK_TOOL_NAME } from "../task/register"
+import { registerTaskControlTools, registerTaskTool, TASK_TOOL_NAME } from "../task/register"
+import { createTranscriptReader, createWorkflowSessionPort } from "./adapter/opencode-sessions"
 
 type Dependencies = {
   readonly planStateFor: (sessionID: string) => Promise<SkillInvocationState>
@@ -71,6 +71,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
     route: createWorkflowRoute(ctx, { categories: settings.categories, planStateFor: deps.planStateFor }),
     defaultConcurrency: settings.task.default_concurrency,
     maxDepth: settings.task.max_depth,
+    resumeChildren: settings.task.resume_children,
     agents: settings.agents,
     warn: deps.warn,
   })
@@ -134,6 +135,10 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
         if (names.length > 0) await refreshSkills()
         return loadSkills(names, projectDir)
       },
+    })
+    await registerTaskControlTools(ctx, {
+      manager: taskManager, lookup: taskManager.lookup, readTranscript: createTranscriptReader(ctx.session),
+      disabled: settings.disabledTools, warn: deps.warn,
     })
   } catch (error) {
     stopUserStop()

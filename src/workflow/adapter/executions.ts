@@ -10,7 +10,7 @@ import { TaskRecords } from "./task-records"
 import type { OpencodeTaskManagerDeps, WorkflowSessionInfo, WorkflowSessionPort } from "./types"
 
 /** 결과 문장의 주어이다. workflow 노드는 노드 세션, `task` 자식은 task 세션이다. */
-const sessionKind = (record: TaskRecord) => record.owner ? "Node session" : "Task session"
+export const sessionKind = (record: TaskRecord) => record.owner ? "Node session" : "Task session"
 
 type Terminal = {
   readonly status: "completed" | "error" | "cancelled" | "interrupted" | "lost"
@@ -133,7 +133,12 @@ export class Executions {
         ...(model?.provider && model.model_id ? { model: { providerID: model.provider, id: model.model_id } } : {}),
         ...placement,
       })).id
-      if (this.records.disposed.signal.aborted || this.stopping.has(id)) return
+      if (this.records.disposed.signal.aborted) return
+      // 시작 중에 취소했다. `cancelTask`가 만든 세션을 알고 interrupt하도록, 프롬프트를 보내지 않고 세션 id만 기록한다.
+      if (this.stopping.has(id)) {
+        this.records.store.mutate(id, (task) => task.status !== "pending" ? task : { ...task, child_session_id: sessionID })
+        return
+      }
       // 사용자 Stop의 admission barrier는 workflow run만 막는다. run의 Resume이 다시 시작하는 노드와 달리 `task` 자식은 다시 시작할 곳이 없다.
       if (owner && (ticket === undefined ? this.#admissionHeld(record) : ticket.check().kind === "held")) {
         this.records.store.mutate(id, (task) => task.status !== "pending" ? task : { ...task, child_session_id: sessionID })
@@ -146,7 +151,8 @@ export class Executions {
       })
       if (started?.status !== "running") return
       this.records.attach(id, sessionID)
-      await this.port.prompt({ sessionID, text: spec.prompt })
+      // 세션을 만드는 동안 `task_send`가 대기열에 넣은 메시지는 저장한 첫 프롬프트에 있다.
+      await this.port.prompt({ sessionID, text: started.spawn_spec?.prompt ?? spec.prompt })
       if (this.records.disposed.signal.aborted) return
       this.records.children.emit(id, { type: "session.execution.started" })
       void this.watch(started, sessionID)

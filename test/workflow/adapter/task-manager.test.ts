@@ -25,7 +25,7 @@ function fixture(defaultConcurrency = 1, route: Route = testRoute, depth: Depth 
   const pause = pauseDeps()
   function open() {
     const manager = createOpencodeTaskManager({
-      stateDir, sessions, defaultConcurrency, ...depth, warn: (error) => void warnings.push(error), ...pause, route,
+      stateDir, sessions, defaultConcurrency, resumeChildren: true, ...depth, warn: (error) => void warnings.push(error), ...pause, route,
     })
     cleanup.unshift(() => manager.dispose())
     return manager

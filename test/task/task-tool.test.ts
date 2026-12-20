@@ -2,68 +2,23 @@
 // opencode serve에서 관찰한 세션 동작을 따른다(test/workflow/engine/dag/__fixtures__/controlled-runner.ts).
 // 기대 문장은 omo packages/senpi-task/src/tools/task (oh-my-openagent 26b30fd7af)의 결과 문장이다.
 import { afterEach, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { normalizeTaskToolArguments } from "../../src/task/arguments"
-import { runTaskTool, type TaskToolDeps } from "../../src/task/execute"
+import { runTaskTool } from "../../src/task/execute"
 import type { TaskToolInput } from "../../src/task/params"
 import { resolveSpawnItems } from "../../src/task/validation"
 import { CATEGORIES } from "../../src/category/definitions"
 import { getProcessStartIdentity } from "../../src/memory/core/locks/process-identity"
 import type { SkillInvocationState } from "../../src/plan-gate/guard"
-import { createOwnerProcessView, readProcessStartIdentity, type OwnerProcessView } from "../../src/workflow/engine/lifecycle/owner-process"
+import { createOwnerProcessView, readProcessStartIdentity } from "../../src/workflow/engine/lifecycle/owner-process"
 import { RESUME_NODE_PROMPT } from "../../src/workflow/adapter/run-pause"
-import { createOpencodeTaskManager } from "../../src/workflow/adapter/task-manager"
 import { createWorkflowRoute } from "../../src/workflow/runtime/opencode-route"
-import type { OpencodeTaskManagerDeps } from "../../src/workflow/adapter/types"
 import type { DagNodeId, DagRunId } from "../../src/workflow/engine/dag/types"
-import { createFsSkillLoader } from "../../src/workflow/engine/tools/task/skills"
 import { completed, ControlledRunner } from "../workflow/engine/dag/__fixtures__/controlled-runner"
-import { pauseDeps } from "../workflow/runtime/run-pause.test-support"
+import { cleanup, closeFixtures, fixture } from "./task-fixture"
 
-const cleanup: (() => void)[] = []
-afterEach(() => { for (const close of cleanup.splice(0)) close() })
-
-function fixture(options: {
-  readonly concurrency?: number; readonly denied?: string; readonly agents?: OpencodeTaskManagerDeps["agents"]
-  readonly route?: OpencodeTaskManagerDeps["route"]; readonly ownerProcesses?: OwnerProcessView
-} = {}) {
-  const root = mkdtempSync(join(tmpdir(), "task-tool-"))
-  cleanup.push(() => rmSync(root, { recursive: true, force: true }))
-  const skillDir = join(root, "skills", "probe-skill")
-  mkdirSync(skillDir, { recursive: true })
-  // 프로젝트 루트 표시이다. 스킬 탐색이 임시 디렉터리 위(실제 HOME)의 `.agents/skills`를 읽지 않게 한다.
-  mkdirSync(join(root, ".git"))
-  writeFileSync(join(skillDir, "SKILL.md"), "---\nname: probe-skill\n---\nPROBE SKILL BODY")
-  const sessions = new ControlledRunner()
-  const route: OpencodeTaskManagerDeps["route"] = options.route ?? (async (spec) => ({
-    agent: spec.category ?? spec.subagent_type ?? "none", model: { providerID: "test", id: "model" }, prompt: spec.prompt,
-  }))
-  const pause = pauseDeps()
-  // 같은 상태 디렉터리와 hold 기록으로 다시 열면 재시작이다.
-  const reopen = () => {
-    const opened = createOpencodeTaskManager({
-      stateDir: join(root, "state"), sessions, defaultConcurrency: options.concurrency ?? 0, maxDepth: 1, agents: options.agents ?? {},
-      warn: (error) => { throw error }, ...pause, route, ownerProcesses: options.ownerProcesses,
-    })
-    cleanup.unshift(() => opened.dispose())
-    return opened
-  }
-  const manager = reopen()
-  const asserted: string[] = []
-  const loader = createFsSkillLoader({ homeDir: root, catalog: [{ id: "probe-skill", name: "probe-skill", path: join(skillDir, "SKILL.md") }] })
-  const deps: TaskToolDeps = {
-    manager,
-    loadSkills: async (names) => loader(names, root),
-    async assertSpawn(target) {
-      asserted.push(target)
-      if (target === options.denied) throw new Error(`Subagent denied: ${target}`)
-    },
-  }
-  const call = { sessionID: "parent", signal: new AbortController().signal }
-  return { deps, call, sessions, asserted, manager, reopen, stateDir: join(root, "state") }
-}
+afterEach(closeFixtures)
 
 test("#given a GPT-padded batch and an over-long summary #when arguments are normalized #then padding drops and the summary is clamped to 80", () => {
   const normalized = normalizeTaskToolArguments({
