@@ -6,6 +6,7 @@ import { sessionEvent } from "../lib/e2e-events.ts"
 import { check } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
 import { until } from "./e36.ts"
+import { compactAndWait } from "./e68.ts"
 import { E85_CONFIG } from "./e85.ts"
 import { children, once, parentReported, reportOf, taskResults } from "./e113.ts"
 
@@ -189,6 +190,37 @@ export async function e127(host: QaHost) {
   const report = parent.findIndex(reportOf(child.id, "E127-DONE"))
   check(parent.slice(report + 1).some((message) => message.type === "assistant"), "the parent did not take a turn after the report")
   host.observations.events = feed.events.length
+}
+
+// E129: 부모가 같은 상태를 두 번 읽으면 둘째는 no_progress이다. 부모 세션을 실제로 압축한 뒤에 같은 상태를 다시 읽으면 상태 보기가 다시
+// 나온다(omo `session_compact` → `forgetSession`). 압축 뒤의 모델은 앞서 읽은 상태 보기를 모르기 때문이다.
+export async function e129(host: QaHost) {
+  const session = await host.createSession()
+  await host.plugin()
+  const feed = await host.events()
+  const cursor = feed.events.length
+  await host.prompt(session, once({ category: "quick", run_in_background: true, prompt: "Reply with the single word E129-DONE." }))
+  const id = await spawnedTaskId(host, session)
+  const [child] = await children(host, session.sessionID)
+  check(child !== undefined, "the task call made no child session")
+  await parentReported(host, session, cursor, (messages) => messages.some(reportOf(child.id, "E129-DONE")))
+
+  const status = { task_id: id, mode: "status" }
+  await host.prompt(session, `Call the task_output tool 2 times, one call at a time, with exactly these arguments: ${JSON.stringify(status)}, then ` +
+    `${JSON.stringify(status)}. Then end your turn without any other tool call.`)
+  const before = (await taskResults(host, session, "beforeCompaction", "task_output")).map((item) => item.text)
+  host.observations.beforeCompaction = before
+  const view = new RegExp(`^${id} \\[completed\\] model \\S+\\nE129-DONE`)
+  check(before.length === 2 && view.test(before[0] ?? ""), `the first status read is not the status view: ${JSON.stringify(before)}`)
+  check(before[1] === `Task ${id} is completed. It will not send a completion notification; use mode:"tail" only for explicit transcript diagnosis.`,
+    `the second status read is not no_progress: ${before[1]}`)
+
+  const compacted = await compactAndWait(host, session)
+  host.observations.compaction = compacted.data
+  await host.prompt(session, call("task_output", status))
+  const after = (await taskResults(host, session, "afterCompaction", "task_output")).at(-1)
+  host.observations.afterCompaction = after
+  check(view.test(after?.text ?? ""), `the status read after the compaction is not the status view: ${JSON.stringify(after)}`)
 }
 
 export const E128_CONFIG = E85_CONFIG
