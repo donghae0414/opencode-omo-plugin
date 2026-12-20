@@ -147,6 +147,14 @@ function rememberStatusRead(statusReads: Map<string, string>, key: string, finge
   if (oldestKey !== undefined) statusReads.delete(oldestKey)
 }
 
+/** omo `createTaskOutputTool`의 `forgetSession`이다. 부른 세션이 `sessionID`인 상태 읽기 기록을 지운다. */
+export function forgetStatusReads(statusReads: Map<string, string>, sessionID: string): void {
+  for (const key of statusReads.keys()) {
+    const parsed: unknown = JSON.parse(key)
+    if (Array.isArray(parsed) && parsed[0] === sessionID) statusReads.delete(key)
+  }
+}
+
 function hasLegacyBlockingParam(params: object): boolean {
   return Reflect.get(params, "block") !== undefined || Reflect.get(params, "timeout_ms") !== undefined
 }

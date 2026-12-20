@@ -138,7 +138,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
     })
     await registerTaskControlTools(ctx, {
       manager: taskManager, lookup: taskManager.lookup, readTranscript: createTranscriptReader(ctx.session),
-      disabled: settings.disabledTools,
+      disabled: settings.disabledTools, warn: deps.warn,
     })
   } catch (error) {
     stopUserStop()
