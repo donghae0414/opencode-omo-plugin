@@ -32,6 +32,20 @@ function collect(count: number) {
   return { seen, done: done.promise, listener }
 }
 
+// 실제 서버 E122(2026-12-19 14:22): 멈춘 노드의 step 시작에 어댑터가 다시 interrupt했다. 첫 interrupt가 이미 실행을 멈췄으므로 두 번째는
+// `interrupted: false`였고, 두 번째 호출이 첫 호출의 표시를 지웠다. 그래서 그 뒤의 `interrupted` 사건이 사용자 Stop으로 처리되었다.
+test("#given a plugin interrupt that stopped the session and a second one that found nothing running #when the interrupted event arrives #then it is still the plugin's own", async () => {
+  const answers = [true, false]
+  const session = { interrupt: async () => ({ interrupted: answers.shift() ?? false }) }
+  const port = createWorkflowSessionPort({ event: scriptedEvents([]).event, session } as never, () => undefined)
+
+  expect(await port.interrupt("node")).toBe(true)
+  expect(await port.interrupt("node")).toBe(false)
+
+  expect(port.ownInterrupt("node")).toBe(true)
+  expect(port.ownInterrupt("node")).toBe(false)
+})
+
 test("a listener failure is reported and later events still arrive", async () => {
   const events = scriptedEvents([{ events: ["throws", "next"] }])
   const warnings: unknown[] = []
