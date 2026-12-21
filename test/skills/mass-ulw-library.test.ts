@@ -32,11 +32,23 @@ function workspace() {
   return { pwd, home, save }
 }
 
+// "Running it" 절 아래의 첫 js 블록이다. 앞에 다른 js 블록이 생겨도 이 블록을 고른다. 절이나 블록이 없으면 테스트가 실패한다.
+function runningProgram(): string {
+  const heading = /^## Running it\b.*$/m.exec(library)
+  expect(heading).not.toBeNull()
+  const rest = library.slice((heading?.index ?? 0) + (heading?.[0].length ?? 0))
+  const next = rest.search(/^## /m)
+  const program = /```js\n([\s\S]*?)\n```/.exec(next === -1 ? rest : rest.slice(0, next))?.[1]
+  expect(program).toBeDefined()
+  return program ?? ""
+}
+
 function shellLookup(): string {
-  const start = library.indexOf("(set -f;")
-  const end = library.indexOf("done)", start)
+  const program = runningProgram()
+  const start = program.indexOf("(set -f;")
+  const end = program.indexOf("done)", start)
   expect(start).toBeGreaterThan(-1)
-  return library.slice(start, end + "done)".length).replaceAll("${name}", NAME)
+  return program.slice(start, end + "done)".length).replaceAll("${name}", NAME)
 }
 
 async function runShellLookup(pwd: string, home: string): Promise<string> {
@@ -51,8 +63,7 @@ async function runShellLookup(pwd: string, home: string): Promise<string> {
 }
 
 async function runProgram(pwd: string, home: string) {
-  const program = /```js\n([\s\S]*?)\n```/.exec(library)?.[1]
-  expect(program).toBeDefined()
+  const program = runningProgram()
   const reads: string[] = []
   const started: unknown[] = []
   const tools = {
