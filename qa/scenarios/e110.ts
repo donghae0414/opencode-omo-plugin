@@ -26,7 +26,7 @@ const definition = (key: string, file: string) => ({
     },
   ],
 })
-// 같은 이름 `nightly-audit`의 정의가 `$PWD/.omo/dags`와 `$HOME/.omo/dags`에 둘 다 있다. 조회 순서는 `$PWD`가 먼저이다.
+// 같은 이름 `nightly-audit`의 정의가 `$PWD/.opencode-omo/dags`와 `$HOME/.opencode-omo/dags`에 둘 다 있다. 조회 순서는 `$PWD`가 먼저이다.
 // `$HOME` 쪽은 키와 파일 이름이 달라서 어느 쪽이 쓰였는지 보인다.
 const PROJECT = definition("nightly-audit", "audit")
 const HOME = definition("home-nightly-audit", "home-audit")
@@ -38,13 +38,13 @@ const NO_FULL_CODEMODE = /dag library[^"]*tools\.read/
 type StoredNode = RunRecord["nodes"][number] & { readonly prompt?: string }
 type ToolPart = { readonly name: string; readonly status: string; readonly input: unknown; readonly output: string }
 
-// 프로젝트 `.omo/dags`와 HOME `.omo/dags`에 같은 이름의 그래프를 두고, 사용자가 이름으로 `labels` 수만큼 실행한다. 실행마다 키가
+// 프로젝트 `.opencode-omo/dags`와 HOME `.opencode-omo/dags`에 같은 이름의 그래프를 두고, 사용자가 이름으로 `labels` 수만큼 실행한다. 실행마다 키가
 // `nightly-audit-<UTC YYYYMMDD-HHmmss>`로 바뀌어 새 run이 시작되고, 노드 프롬프트의 `{{key}}`가 그 키로 채워진다. 쓰인 정의는 프로젝트 쪽이다.
 async function savedGraph(host: QaHost, labels: readonly string[]) {
   // given: 저장한 그래프 두 개(같은 이름)
   for (const [dir, stored] of [[host.env.work, PROJECT], [host.env.home, HOME]] as const) {
-    await mkdir(join(dir, ".omo", "dags"), { recursive: true })
-    await writeFile(join(dir, ".omo", "dags", "nightly-audit.json"), `${JSON.stringify(stored, null, 2)}\n`)
+    await mkdir(join(dir, ".opencode-omo", "dags"), { recursive: true })
+    await writeFile(join(dir, ".opencode-omo", "dags", "nightly-audit.json"), `${JSON.stringify(stored, null, 2)}\n`)
   }
   const session = await host.createSession()
   await host.plugin()
@@ -108,7 +108,7 @@ export async function e111(host: QaHost) {
   host.observations.noFullCodemodeError = failed >= 0
   check(parts.every((part) => !(part.name === "execute" && part.output.includes("dag library: definition") && part.output.includes("not found"))),
     "a lookup program reported the definition as not found")
-  const definitionPath = join(host.env.work, ".omo", "dags", "nightly-audit.json")
+  const definitionPath = join(host.env.work, ".opencode-omo", "dags", "nightly-audit.json")
   check(parts.slice(failed + 1).some((part) => part.name === "read" && JSON.stringify(part.input).includes(definitionPath)),
     "the model did not read the $PWD definition with the read tool")
 }

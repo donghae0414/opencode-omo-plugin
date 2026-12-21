@@ -16,7 +16,7 @@ export const E32_AGENT_CONFIG = {
 
 const NO_REQUEST = `Agent "${E32_AGENT}" is plan-gated: it is available only after the user explicitly requests the ulw-plan workflow`
 const AFTER_EXECUTE = `Agent "${E32_AGENT}" is plan-gated and cannot be spawned: the ulw-execute skill was already invoked in this session`
-const SPAWN = once({ subagent_type: E32_AGENT, task_summary: "plan gate check", prompt: ".omo/plans/e32.md" },
+const SPAWN = once({ subagent_type: E32_AGENT, task_summary: "plan gate check", prompt: ".opencode-omo/plans/e32.md" },
   "Then end your turn without any other tool call, even if the call fails.")
 
 async function lastSpawn(host: QaHost, session: Session, label: string, before: number) {
@@ -56,7 +56,7 @@ async function run(host: QaHost) {
 
   // when: 사용자가 ulw-plan을 요청하고 모델이 계획 파일을 쓴다
   // senpi와 같이 셸 출력 리다이렉션은 계획 파일 접촉으로 세지 않는다. 그래서 write 도구를 쓰도록 지시한다.
-  await host.prompt(session, "ulw-plan: with the write tool (not the shell), create the file .omo/plans/e32.md in the working directory " +
+  await host.prompt(session, "ulw-plan: with the write tool (not the shell), create the file .opencode-omo/plans/e32.md in the working directory " +
     "with the single line `# e32 plan`. Use no other tool before the task call. " + SPAWN)
 
   // then

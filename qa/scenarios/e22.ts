@@ -31,10 +31,10 @@ export async function e22(host: QaHost) {
   const shell = tools(messages, "shell").filter((part) => part.state.status === "completed")
   const execute = tools(messages, "execute").filter((part) => part.state.status === "completed")
   check(shell.length + execute.length > 0, "the gate reviewer ran no command")
-  const reports = await readdir(join(host.env.work, ".omo", "evidence")).catch(() => [] as string[])
+  const reports = await readdir(join(host.env.work, ".opencode-omo", "evidence")).catch(() => [] as string[])
   const report = reports.find((name) => name.endsWith("gate-review.md"))
-  check(report !== undefined, "the gate reviewer wrote no .omo/evidence/*gate-review.md report")
-  const text = await readFile(join(host.env.work, ".omo", "evidence", report), "utf8")
+  check(report !== undefined, "the gate reviewer wrote no .opencode-omo/evidence/*gate-review.md report")
+  const text = await readFile(join(host.env.work, ".opencode-omo", "evidence", report), "utf8")
   host.observations.report = { name: report, text: text.slice(0, 4000) }
   check(/recommendation/i.test(text) && /APPROVE/.test(text), "the report has no APPROVE recommendation")
 }

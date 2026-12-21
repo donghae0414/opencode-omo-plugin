@@ -231,8 +231,8 @@ export async function e128(host: QaHost) {
   const session = await host.createSession()
   await host.plugin()
   await host.events()
-  await host.prompt(session, "ulw-plan: first call the write tool alone (not the shell) to create the file .omo/plans/e128.md in the working " +
-    `directory with the single line \`# e128 plan\`. After it returns, ${call("task", { subagent_type: "plan-reviewer", prompt: ".omo/plans/e128.md", run_in_background: false })}`)
+  await host.prompt(session, "ulw-plan: first call the write tool alone (not the shell) to create the file .opencode-omo/plans/e128.md in the working " +
+    `directory with the single line \`# e128 plan\`. After it returns, ${call("task", { subagent_type: "plan-reviewer", prompt: ".opencode-omo/plans/e128.md", run_in_background: false })}`)
   const id = await spawnedTaskId(host, session)
   const [child] = await children(host, session.sessionID)
   check(child?.agent === "plan-reviewer", "no plan-reviewer child was created")

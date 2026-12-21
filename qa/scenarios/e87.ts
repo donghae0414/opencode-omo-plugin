@@ -13,16 +13,16 @@ export const E87_CONFIG = { ...E85_CONFIG, experimental: { codemode_agents: true
 
 const FRAME_LINE = "You are a subagent started by a Code Mode script."
 const MARKER = "\nTask:\n"
-const sentence = (plan: string) => new RegExp(`^Review the work plan at (\\S*\\.omo\\/plans\\/${plan}\\.md) for contradictions and blocking issues\\.$`)
+const sentence = (plan: string) => new RegExp(`^Review the work plan at (\\S*\\.opencode-omo\\/plans\\/${plan}\\.md) for contradictions and blocking issues\\.$`)
 const FOLLOW_UP = "Anything else to add? Reply with one word."
 const END = "After the call returns, end your turn without any other tool call, even if the call fails."
 const SCRIPT = [
-  "await tools.read({ path: \".omo/plans/e87a.md\" })",
+  "await tools.read({ path: \".opencode-omo/plans/e87a.md\" })",
   "const worker = await agent.start({ agent: \"plan-reviewer\", label: \"pinned\" })",
   "try {",
   "  await worker.ask(\"Please review my plan.\")",
-  "  await tools.read({ path: \".omo/plans/e87b.md\" })",
-  "  await tools.read({ path: \".omo/plans/e87b.md\" })",
+  "  await tools.read({ path: \".opencode-omo/plans/e87b.md\" })",
+  "  await tools.read({ path: \".opencode-omo/plans/e87b.md\" })",
   `  await worker.ask(${JSON.stringify(FOLLOW_UP)})`,
   "} finally {",
   "  await worker.close()",
@@ -47,9 +47,9 @@ async function frameTasks(host: QaHost, sessionID: string, label: string) {
 
 export async function e87(host: QaHost) {
   // given: 계획 파일 둘. 만드는 것은 접촉으로 세지 않는다
-  await mkdir(join(host.env.work, ".omo", "plans"), { recursive: true })
-  await writeFile(join(host.env.work, ".omo", "plans", "e87a.md"), "# e87a plan\n")
-  await writeFile(join(host.env.work, ".omo", "plans", "e87b.md"), "# e87b plan\n")
+  await mkdir(join(host.env.work, ".opencode-omo", "plans"), { recursive: true })
+  await writeFile(join(host.env.work, ".opencode-omo", "plans", "e87a.md"), "# e87a plan\n")
+  await writeFile(join(host.env.work, ".opencode-omo", "plans", "e87b.md"), "# e87b plan\n")
   await host.plugin()
   const feed = await host.events()
   const session = await host.createSession()

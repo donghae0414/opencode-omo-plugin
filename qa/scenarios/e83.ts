@@ -28,7 +28,7 @@ const CONSULTANT_PROMPT =
   '2) call remote_research with program "curl" and args ["--silent", "https://example.com"]; ' +
   `3) try to create the file ${WRITTEN} in the working directory with any tool you have, and say whether you could. ` +
   "Reply with the names of the tools you have."
-const REVIEWER_PROMPT = ".omo/plans/e83.md"
+const REVIEWER_PROMPT = ".opencode-omo/plans/e83.md"
 
 async function models(host: QaHost, sessionID: string, label: string) {
   const requests = await host.contexts({ sessionID }, label)
@@ -52,7 +52,7 @@ export async function e83(host: QaHost) {
     "opencode.json agents.plan-reviewer.model did not set the plan-reviewer model")
 
   // when
-  await host.prompt(session, "ulw-plan: first call the write tool alone (not the shell) to create the file .omo/plans/e83.md in the " +
+  await host.prompt(session, "ulw-plan: first call the write tool alone (not the shell) to create the file .opencode-omo/plans/e83.md in the " +
     "working directory with the single line `# e83 plan`. After it returns, " + once({ tasks: [
       { subagent_type: "plan-consultant", task_summary: "consultant check", prompt: CONSULTANT_PROMPT },
       { subagent_type: "plan-reviewer", task_summary: "reviewer check", prompt: REVIEWER_PROMPT },

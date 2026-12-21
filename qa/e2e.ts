@@ -198,6 +198,7 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
   let reason: string | undefined
   let unavailable = false
   let serverLog: readonly string[] | undefined
+  let projectFiles: readonly string[] | undefined
   try {
     signal.throwIfAborted()
     const lspOff = { package: spec, options: { lsp: { enabled: false } } }
@@ -342,6 +343,11 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
     signal.throwIfAborted()
     host = new QaHost(env, signal)
     await scenarios[id](host)
+    // 플러그인은 프로젝트 파일을 `.opencode-omo/` 아래에 둔다. 실제 omo의 `.omo/`는 읽거나 쓰지 않는다. 그래서 시나리오가 끝난 뒤
+    // QA 프로젝트에 `.omo/`가 있으면 실패이다. `.opencode-omo/`의 파일 목록은 receipt에 남긴다.
+    const omoFolder = join(env.work, ".omo")
+    if (existsSync(omoFolder)) throw new Error(`the QA project has ${omoFolder}: ${(await readdir(omoFolder, { recursive: true })).join(", ")}`)
+    projectFiles = (await readdir(join(env.work, ".opencode-omo"), { recursive: true }).catch(() => [] as string[])).sort()
   } catch (error) {
     unavailable = error instanceof TodoUnavailable
     reason = signal.aborted ? "scenario deadline exceeded or suite interrupted" : describe(error)
@@ -368,7 +374,7 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       id, attempt: index, ...outcome,
       model: "openai/gpt-6-luna", pluginSources: host?.pluginSources ?? {},
       observations: host?.observations ?? {}, transcripts: host?.transcripts ?? {},
-      events: host?.streams.map(feed => feed.events) ?? [], cleanup,
+      events: host?.streams.map(feed => feed.events) ?? [], cleanup, projectFiles,
       ...(serverLog === undefined ? {} : { serverLogTail: serverLog }),
     })
     return outcome
