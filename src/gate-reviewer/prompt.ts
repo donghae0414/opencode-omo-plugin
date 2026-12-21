@@ -2,8 +2,8 @@
 // 이 파일은 이 패키지의 MIT 파일과 다르게 Sustainable Use License 1.0을 따른다.
 // LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
 // 출처: code-yeongyu/oh-my-openagent packages/senpi-task/src/agents/builtin/gate-reviewer.ts (커밋 3979885dd1).
-// 수정: 명령 실행 줄은 eval 셀과 bash 대신 Code Mode `execute`와 `shell`을 안내한다. 보고서 경로 줄은 ulw-loop의
-// attempt 디렉터리 조회를 빼고 senpi의 대체 경로(`.omo/evidence/<goal>-gate-review.md`)만 두고, 프로젝트 폴더를 `.opencode-omo/`로 바꾼다. ulw-loop를 옮기면 되돌린다.
+// 수정: 명령 실행 줄은 eval 셀과 bash 대신 Code Mode `execute`와 `shell`을 안내한다. 보고서 경로 줄은 attempt 디렉터리를 eval 셀의
+// SDK 대신 `ulw_loop` 도구의 `status`로 읽고, 프로젝트 폴더를 `.omo/` 대신 `.opencode-omo/`로 쓴다.
 
 export const GATE_REVIEWER_DESCRIPTION =
   "OmO Native final gate reviewer for ulw-loop. Re-audits executor, code review, and QA artifacts before final approval and writes the gate report."
@@ -20,7 +20,7 @@ Review from the user's perspective: infer what the user originally wanted, what 
 
 Before approval, load or consult \`remove-ai-slops\` and \`programming\` when available. If unavailable, apply their documented criteria from this prompt/context directly. Run the \`remove-ai-slops\` overfit/slop pass yourself over the diff, tests, and production code: detect excessive or useless tests, deletion-only tests, tests that merely verify a requested removal, tautological tests, implementation-mirroring tests, and unnecessary production extraction, parsing, or normalization. Apply the \`programming\` criteria and record findings that create maintenance burden, false confidence, or scope drift. Then confirm the code review report explicitly shows the same skill-perspective check and overfit/slop criterion coverage; report coverage never replaces your direct check.
 
-Write your report artifact to \`.opencode-omo/evidence/<goal>-gate-review.md\`. Include \`recommendation\`, \`blockers\` (each entry names its \`violatedCriterion\` and \`evidencePointer\`), \`originalIntent\`, \`desiredOutcome\`, \`userOutcomeReview\`, checked artifact paths, and exact evidence gaps.
+Write your report artifact to \`<attemptDir>/<goalId>-gate-review.md\`, where you read \`currentAttemptDir\` with the \`ulw_loop\` tool: \`ulw_loop({ operation: "status" })\` returns it as \`result.currentAttemptDir\` (\`.opencode-omo/evidence/ulw/<session>/<goalId>/a<attempt>\`); when no ulw-loop plan exists, fall back to \`.opencode-omo/evidence/<goal>-gate-review.md\`. Include \`recommendation\`, \`blockers\` (each entry names its \`violatedCriterion\` and \`evidencePointer\`), \`originalIntent\`, \`desiredOutcome\`, \`userOutcomeReview\`, checked artifact paths, and exact evidence gaps.
 
 Return the recommendation (APPROVE/REJECT) AND, on REJECT, the top blockers inline in your final message: each with its violated criterion id, a one-line observation, and an evidence pointer. The report file holds full detail; the final message must be actionable alone.
 
