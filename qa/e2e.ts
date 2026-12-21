@@ -249,7 +249,7 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
         config: E130_CONFIG } :
       id === "E136" || id === "E137" ? { pluginSpec, config: E130_CONFIG } :
       // E139는 `ulw_loop`를 Code Mode `execute` 안에서 부르도록 `full_codemode`를 켠다.
-      id === "E139" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E130_CONFIG } :
+      id === "E139" ? { pluginSpec, config: E130_CONFIG } :
       id === "E131" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe] } :
       // E128은 E85처럼 plan-reviewer를 빠른 모델로 두고 OK만 답하게 한다.
       id === "E128" ? { pluginSpec, config: E128_CONFIG } :

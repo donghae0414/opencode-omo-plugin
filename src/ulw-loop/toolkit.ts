@@ -102,11 +102,12 @@ async function run(toolkit: AgentToolkit, session: UlwLoopSession, request: Tool
     case "checkpoint": {
       const args = request.args
       if (args.printTemplate === true) return toolkit.checkpoint(args)
-      const codexGoalJson = args.codexGoalJson ?? goalJson
+      // omo `snapshot()`처럼 주어진 값은 null이어도 그대로 엔진에 넘긴다. 값이 없을 때만 세션 goal을 쓴다.
+      const codexGoalJson = args.codexGoalJson !== undefined ? args.codexGoalJson : goalJson
       return toolkit.checkpoint({ ...args, ...(codexGoalJson === undefined ? {} : { codexGoalJson }) })
     }
     case "record-review-blockers": {
-      const codexGoalJson = request.args.codexGoalJson ?? goalJson
+      const codexGoalJson = request.args.codexGoalJson !== undefined ? request.args.codexGoalJson : goalJson
       if (codexGoalJson === undefined)
         throw new UlwLoopError("A driver goal snapshot is required.", "ULW_LOOP_ARGUMENT_MISSING")
       return toolkit.recordReviewBlockers({ ...request.args, codexGoalJson })
@@ -118,10 +119,14 @@ async function run(toolkit: AgentToolkit, session: UlwLoopSession, request: Tool
 
 /**
  * ulw-loop 작업 하나를 이 세션의 계획에 실행한다. 결과는 omo SDK와 같은 envelope(`ok`, `operation`, `result`, `nextActions`, `warnings?`)이다.
- * 실패도 envelope로 돌려준다(omo SDK처럼 던지지 않는다).
+ * 실패도 envelope로 돌려준다(omo SDK처럼 던지지 않는다). omo `invoke`처럼 세션 묶기(`bind`)가 실패해도 실패 envelope이다.
  */
-export async function runUlwLoop(session: UlwLoopSession, request: UlwLoopRequest): Promise<ToolkitDispatchResponse> {
+export async function runUlwLoop(
+  bind: () => Promise<UlwLoopSession>,
+  request: UlwLoopRequest,
+): Promise<ToolkitDispatchResponse> {
   try {
+    const session = await bind()
     const toolkit = createAgentToolkit({ cwd: session.cwd, sessionId: session.sessionID, surface: "omo-senpi" })
     // OpenCode는 도구 JSON Schema(operation enum, args object)를 execute 전에 검사한다. 각 작업의 인자는 엔진이 검사한다.
     const dispatch = { operation: request.operation, args: request.args ?? {} } as ToolkitDispatchRequest

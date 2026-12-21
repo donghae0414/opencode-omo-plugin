@@ -31,7 +31,10 @@ export type Settings = {
   readonly ultrawork: boolean
   /** false이면 todo fan-out 리마인더만 끈다. omo의 `omo-senpi-todo-fanout-reminder-disabled` 플래그와 같다. */
   readonly todoFanoutReminder: boolean
-  /** false이면 ulw-loop 계속 진행과 상태 표시를 끈다. `ulw_loop` 도구는 남는다. omo의 `omo-senpi-ulw-loop-disabled` 플래그와 같다. */
+  /**
+   * omo의 `omo-senpi-ulw-loop-disabled` 플래그이다. 지금은 값만 읽고 어느 동작도 끄지 않는다. ulw-loop 계속 진행과 상태 표시를
+   * 옮기는 단계(PR B)에서 false이면 그 둘을 끄게 한다. `ulw_loop` 도구는 그때도 남는다.
+   */
   readonly ulwLoop: boolean
   /** omo `evidence.retention_days`이다. 세션 시작 때 이보다 오래된 `.opencode-omo/evidence/` 폴더를 지운다. 0이면 끈다. */
   readonly evidenceRetentionDays: number
@@ -636,20 +639,19 @@ function readCategories(value: unknown, report: (problem: string) => void): Reco
   return result
 }
 
-/** omo.json `exclude_models`이다. 모델 이름 목록이다. */
 const DEFAULT_EVIDENCE_RETENTION_DAYS = 30
 
 /**
  * omo `resolveEvidenceRetentionDays`(`omo-config-core/src/schema/evidence.ts`)처럼 값이 없으면 30일이다. 정리는 파일을 지우므로 잘못된
- * 값은 기본값으로 바꾸지 않고 보고한 뒤 정리를 끈다(omo는 읽기 실패 때 정리를 건너뜈다).
+ * 값은 기본값으로 바꾸지 않는다. omo가 설정 읽기 실패 때 정리를 건너뛰듯이 보고하지 않고 정리를 끈다.
  */
-function readEvidenceRetentionDays(value: unknown, report: (problem: string) => void): number {
+function readEvidenceRetentionDays(value: unknown): number {
   if (value === undefined) return DEFAULT_EVIDENCE_RETENTION_DAYS
   if (typeof value === "number" && Number.isInteger(value) && value >= 0) return value
-  report('option "evidence_retention_days" must be an integer of 0 or more; evidence retention is off')
   return 0
 }
 
+/** omo.json `exclude_models`이다. 모델 이름 목록이다. */
 function readExcludeModels(value: unknown, report: (problem: string) => void): string[] {
   if (value === undefined) return []
   if (isStringList(value)) return value
@@ -688,7 +690,7 @@ export function readSettings(options: PluginOptions | undefined, report: (proble
     ultrawork: readUltrawork(options?.keyword_detector, report),
     todoFanoutReminder: fanout !== false,
     ulwLoop: ulwLoop !== false,
-    evidenceRetentionDays: readEvidenceRetentionDays(options?.evidence_retention_days, report),
+    evidenceRetentionDays: readEvidenceRetentionDays(options?.evidence_retention_days),
     categories: readCategories(options?.categories, report),
     excludeModels: readExcludeModels(options?.exclude_models, report),
     memory: readMemory(options?.memory, report),

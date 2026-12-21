@@ -2,7 +2,7 @@
 // (oh-my-openagent 573e7885f6)를 옮겼다. env 대신 도구를 부른 세션과 그 세션의 디렉터리로 묶고, driver goal은 플러그인 goal 저장소에서 읽는다.
 // 세션 시작은 opencode `session.created` 이벤트이다. env 대체 경고와 omo 설정 읽기 실패 테스트는 이 플러그인에 그 경로가 없어서 옮기지 않았다.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createGoalStore } from "../../src/goal/store.ts"
@@ -48,8 +48,11 @@ async function fixture(evidenceRetentionDays = 30) {
       { sessionID, messageID: "m" } as Parameters<typeof tool.execute>[1])
     return JSON.parse(String(result.content))
   }
-  const startSession = (sessionID: string, directory = cwd) =>
-    host.deliver({ type: "session.created", data: { sessionID, location: { directory } } } as unknown as ServerEvent)
+  const startSession = (sessionID: string, directory = cwd, parentID?: string) =>
+    host.deliver({
+      type: "session.created",
+      data: { sessionID, location: { directory }, ...(parentID === undefined ? {} : { parentID }) },
+    } as unknown as ServerEvent)
   return { host, store, call, logs, warnings, startSession }
 }
 
@@ -122,6 +125,12 @@ describe("ulw_loop tool", () => {
       .toMatchObject({ ok: false, operation: "record-review-blockers", error: { code: "ULW_LOOP_ARGUMENT_MISSING" } })
   })
 
+  test("#given an unknown session #when the tool runs #then the binding failure is an envelope", async () => {
+    const { call } = await fixture()
+    expect(await call("status", undefined, "missing"))
+      .toMatchObject({ ok: false, operation: "status", error: { code: "ULW_LOOP_ERROR" } })
+  })
+
   test("#given help #when it runs #then the manifest names the tool call instead of the SDK import", async () => {
     const { call } = await fixture()
     const help = await call("help")
@@ -150,14 +159,47 @@ describe("evidence retention", () => {
     expect(logs).toEqual(["evidence retention removed expired folders (30 days): .opencode-omo/evidence/20261001-old"])
   })
 
+  test("#given omo's own .omo/evidence #when a session starts #then it is left untouched", async () => {
+    const omoEvidence = join(cwd, ".omo", "evidence", "20261001-old")
+    mkdirSync(omoEvidence, { recursive: true })
+    const at = new Date(NOW - 45 * DAY_MS)
+    utimesSync(omoEvidence, at, at)
+    const { startSession, logs } = await fixture(30)
+    await startSession("s")
+    expect(existsSync(omoEvidence)).toBe(true)
+    expect(logs).toEqual([])
+  })
+
+  test("#given a child session #when it starts #then nothing is swept", async () => {
+    const old = evidenceFolder(cwd, "20261001-old", 45)
+    const { startSession, logs } = await fixture(30)
+    await startSession("child", cwd, "s")
+    expect(existsSync(old)).toBe(true)
+    expect(logs).toEqual([])
+  })
+
+  test("#given a swept directory #when another session starts there #then it is not swept again", async () => {
+    const { startSession, logs } = await fixture(30)
+    await startSession("s")
+    const old = evidenceFolder(cwd, "20261001-old", 45)
+    await startSession("t")
+    expect(existsSync(old)).toBe(true)
+    expect(logs).toEqual([])
+  })
+
   test("#given a linked folder #when a session starts #then the link is judged by its own time and its target stays", async () => {
     const target = mkdtempSync(join(tmpdir(), "ulw-loop-target-"))
     try {
       writeFileSync(join(target, "keep.txt"), "x\n")
       mkdirSync(join(cwd, ".opencode-omo", "evidence"), { recursive: true })
-      symlinkSync(target, join(cwd, ".opencode-omo", "evidence", "linked"))
+      const link = join(cwd, ".opencode-omo", "evidence", "linked")
+      symlinkSync(target, link)
+      const old = new Date(NOW - 45 * DAY_MS)
+      utimesSync(join(target, "keep.txt"), old, old)
+      utimesSync(target, old, old)
       const { startSession } = await fixture(30)
       await startSession("s")
+      expect(lstatSync(link).isSymbolicLink()).toBe(true)
       expect(existsSync(join(target, "keep.txt"))).toBe(true)
     } finally {
       rmSync(target, { recursive: true, force: true })
@@ -193,11 +235,9 @@ describe("options", () => {
     expect(read({ ulw_loop: false, evidence_retention_days: 0 })).toEqual({ ulwLoop: false, days: 0, problems: [] })
   })
 
-  test("#given a malformed retention value #when read #then it is reported and the sweep is off instead of the default", () => {
+  test("#given a malformed retention value #when read #then the sweep is off without a report, as omo skips it", () => {
     for (const value of [-1, 1.5, "30"])
-      expect(read({ evidence_retention_days: value })).toEqual({
-        ulwLoop: true, days: 0, problems: ['option "evidence_retention_days" must be an integer of 0 or more; evidence retention is off'],
-      })
+      expect(read({ evidence_retention_days: value })).toEqual({ ulwLoop: true, days: 0, problems: [] })
     expect(read({ ulw_loop: "off" }).problems).toEqual(['option "ulw_loop" must be true or false'])
   })
 })
