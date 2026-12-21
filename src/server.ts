@@ -35,6 +35,7 @@ import { createTodoReader } from "./todo/reader.ts"
 import { addTaskSection } from "./todo/system.ts"
 import { registerTodoTool } from "./todo/tool.ts"
 import { createUltraworkMarker, injectUltrawork } from "./ultrawork/inject.ts"
+import { registerUlwExecuteContinuation } from "./ulw-execute/continuation.ts"
 import { registerUlwLoopContinuation } from "./ulw-loop/continuation.ts"
 import { registerUlwLoop } from "./ulw-loop/register.ts"
 
@@ -180,6 +181,9 @@ export async function setupPlugin(host: PluginContext, options: PluginOptions = 
     await ctx.session.hook("context", safeHook(options.warn, injectUltrawork))
     if (settings.todoFanoutReminder) await registerTodoFanoutReminder(ctx, { warn: options.warn, log: options.log ?? log })
   }
+  // omo 컴포넌트 순서(ultrawork, ulw-execute 계속 진행, ulw-loop)와 같다. ultrawork 표시 뒤에 등록해서 steering 리마인더의 `ulw-execute`
+  // 문장을 ultrawork 키워드로 읽지 않게 한다. `ulw_execute: false`이면 계속 진행과 입력 steering 리마인더를 끈다.
+  if (settings.ulwExecute) await registerUlwExecuteContinuation(ctx, { liveTasks, warn: options.warn, log: options.log ?? log })
   // omo `omo-senpi-ulw-loop-disabled`처럼 `ulw_loop: false`이면 계속 진행, 입력 steering 리마인더, 상태 표시를 끄고 도구는 남긴다.
   // ultrawork 표시 뒤에 등록한다. steering 리마인더의 `ulw-loop` 문장을 ultrawork 키워드로 읽지 않게 하려는 것이다.
   if (settings.ulwLoop) {

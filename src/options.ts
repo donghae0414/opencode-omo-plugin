@@ -36,6 +36,8 @@ export type Settings = {
    * 그 RPC)를 끄고 `ulw_loop` 도구는 남긴다.
    */
   readonly ulwLoop: boolean
+  /** omo의 `omo-senpi-ulw-execute-continuation-disabled` 플래그이다. false이면 ulw-execute 계속 진행과 입력 steering 리마인더를 끈다. */
+  readonly ulwExecute: boolean
   /** omo `evidence.retention_days`이다. 세션 시작 때 이보다 오래된 `.opencode-omo/evidence/` 폴더를 지운다. 0이면 끈다. */
   readonly evidenceRetentionDays: number
   /** category 이름별 설정이다. 설정이 없는 category는 키가 없다. */
@@ -660,7 +662,7 @@ function readExcludeModels(value: unknown, report: (problem: string) => void): s
 }
 
 /**
- * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`, `todo_fanout_reminder`, `ulw_loop`, `evidence_retention_days`, `categories`, `exclude_models`, `memory`, `task`, `agents`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
+ * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`, `todo_fanout_reminder`, `ulw_loop`, `ulw_execute`, `evidence_retention_days`, `categories`, `exclude_models`, `memory`, `task`, `agents`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
  */
 export function readSettings(options: PluginOptions | undefined, report: (problem: string) => void): Settings {
   const lsp = options?.lsp
@@ -684,12 +686,15 @@ export function readSettings(options: PluginOptions | undefined, report: (proble
   if (fanout !== undefined && typeof fanout !== "boolean") report('option "todo_fanout_reminder" must be true or false')
   const ulwLoop = options?.ulw_loop
   if (ulwLoop !== undefined && typeof ulwLoop !== "boolean") report('option "ulw_loop" must be true or false')
+  const ulwExecute = options?.ulw_execute
+  if (ulwExecute !== undefined && typeof ulwExecute !== "boolean") report('option "ulw_execute" must be true or false')
   return {
     lsp: { enabled, diagnostics },
     disabledTools: new Set(disabledTools),
     ultrawork: readUltrawork(options?.keyword_detector, report),
     todoFanoutReminder: fanout !== false,
     ulwLoop: ulwLoop !== false,
+    ulwExecute: ulwExecute !== false,
     evidenceRetentionDays: readEvidenceRetentionDays(options?.evidence_retention_days),
     categories: readCategories(options?.categories, report),
     excludeModels: readExcludeModels(options?.exclude_models, report),
