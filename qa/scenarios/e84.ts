@@ -1,31 +1,29 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { PLAN_REVIEWER_ONE_SHOT_LINE, planGatedLine } from "../../src/plan-agents/register.ts"
+import { PLAN_REVIEWER_ONE_SHOT_LINE, planGatedLine } from "../../src/task/description.ts"
 import { check } from "../lib/e2e-host.ts"
 import type { QaHost } from "../lib/e2e-host.ts"
 
 // 목록 두 줄이 실제로 로드된 plan 에이전트만 따르는지 본다. 단계마다 opencode.json의 `agents`를 바꾸고 서버를 다시 시작한다.
-// 각 단계의 기대값은 omo `buildTaskToolDescription`(로드된 gated 에이전트로 첫 줄을 만들고, 없으면 두 줄을 넣지 않는다)과
-// opencode core `subagent` 목록(숨김과 호출자 규칙)을 따른다.
+// 각 단계의 기대값은 `buildTaskToolDescription`을 따른다. 로드된 plan 에이전트는 숨김 설정과 관계없이 plan 줄에만 있다.
+// 호출자 규칙이 거부하면 두 목록 모두에서 뺀다.
 type Case = {
   readonly name: string
   readonly agents: Readonly<Record<string, unknown>>
   /** 첫 줄에 남는 이름이다. 비어 있으면 두 줄을 모두 붙이지 않는다. */
   readonly names: readonly string[]
-  /** 일반 목록(`- <id>:` 줄)에 나와야 하는 plan 에이전트이다. */
-  readonly listed: readonly string[]
 }
 
 const CASES: readonly Case[] = [
-  { name: "default", agents: {}, names: ["plan-consultant", "plan-reviewer"], listed: [] },
-  { name: "disabled", agents: { "plan-consultant": { disabled: true } }, names: ["plan-reviewer"], listed: [] },
-  { name: "visible", agents: { "plan-reviewer": { hidden: false } }, names: ["plan-consultant"], listed: ["plan-reviewer"] },
+  { name: "default", agents: {}, names: ["plan-consultant", "plan-reviewer"] },
+  { name: "disabled", agents: { "plan-consultant": { disabled: true } }, names: ["plan-reviewer"] },
+  { name: "visible", agents: { "plan-reviewer": { hidden: false } }, names: ["plan-consultant", "plan-reviewer"] },
   {
     name: "callerDenied",
     agents: { build: { permissions: [{ action: "subagent", resource: "plan-reviewer", effect: "deny" }] } },
-    names: ["plan-consultant"], listed: [],
+    names: ["plan-consultant"],
   },
-  { name: "none", agents: { "plan-consultant": { disabled: true }, "plan-reviewer": { disabled: true } }, names: [], listed: [] },
+  { name: "none", agents: { "plan-consultant": { disabled: true }, "plan-reviewer": { disabled: true } }, names: [] },
 ]
 
 export async function e84(host: QaHost) {
@@ -45,16 +43,18 @@ export async function e84(host: QaHost) {
     await host.prompt(session, "Reply with the single word OK and use no tools.")
 
     // then
-    const list = (await host.contexts(session, `${item.name}Requests`)).find((request) => request.subagent !== undefined)?.subagent
-    check(list !== undefined, `${item.name}: no request carried the subagent tool`)
+    const list = (await host.contexts(session, `${item.name}Requests`)).find((request) => request.task !== undefined)?.task
+    check(list !== undefined, `${item.name}: no request carried the task tool`)
     host.observations[`${item.name}Description`] = list
-    check(list.includes("Available subagents:\n"), `${item.name}: the subagent description has no opencode subagent list`)
+    const lines = list.split("\n")
+    const general = lines.findIndex((line) => line.startsWith("- subagent_type invokes a loaded agent directly. Available agents: "))
+    const categories = lines.findIndex((line) => line.startsWith("- category routes to the category worker. Available categories:"))
+    check(general >= 0 && categories > general, `${item.name}: the task description lacks the ordered agent and category lists`)
     for (const id of ["plan-consultant", "plan-reviewer"])
-      check(list.includes(`- ${id}:`) === item.listed.includes(id), `${item.name}: ${id} is ${item.listed.includes(id) ? "missing from" : "in"} the general list`)
-    const tail = item.names.length === 0 ? "" :
-      `\n\n${[planGatedLine(item.names), ...(item.names.includes("plan-reviewer") ? [PLAN_REVIEWER_ONE_SHOT_LINE] : [])].join("\n")}`
-    if (tail === "") check(!list.includes("Plan-gated agents") && !list.includes(PLAN_REVIEWER_ONE_SHOT_LINE), `${item.name}: omo's lines were added without a plan agent`)
-    else check(list.endsWith(tail), `${item.name}: the subagent description does not end with the lines for ${item.names.join(", ")}`)
-    if (!item.names.includes("plan-reviewer")) check(!list.includes(PLAN_REVIEWER_ONE_SHOT_LINE), `${item.name}: the one-shot line is there without plan-reviewer`)
+      check(!lines[general]!.includes(id), `${item.name}: ${id} is in the general list`)
+    const expected = item.names.length === 0 ? [] :
+      [planGatedLine(item.names), ...(item.names.includes("plan-reviewer") ? [PLAN_REVIEWER_ONE_SHOT_LINE] : [])]
+    check(JSON.stringify(lines.slice(general + 1, categories)) === JSON.stringify(expected),
+      `${item.name}: the task description has the wrong lines between the lists`)
   }
 }

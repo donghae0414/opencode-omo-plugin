@@ -1,6 +1,7 @@
 // omo packages/omo-senpi/src/components/task/register-workflow-tool.ts (oh-my-openagent 26b30fd7af)에서 옮겼다.
 import type { Plugin } from "@opencode/plugin"
-import { PLAN_REVIEWER, PLAN_REVIEWER_SEND_DENIAL } from "../../plan-gate/review-contract"
+import { PLAN_REVIEWER } from "../../plan-gate/review-contract"
+import { AGENT_INTERACTION_POLICIES } from "../engine/agents/interaction-policy"
 import { DagNodeControlError } from "../engine/dag/node-control-context"
 import type { DagRuntime } from "../runtime/dag-runtime"
 import { DAG_TOOL_DESCRIPTION, DagToolParams, runDagTool, WORKFLOW_TOOL_NAME, type DagToolInput } from "./dag-tool"
@@ -29,7 +30,7 @@ export async function registerDagTool(tool: Plugin.Context["tool"], runtime: Dag
           send: (runId, nodeId, message) => {
             const node = runtime.manager.snapshot(runId, sessionID).nodes.find((entry) => entry.id === nodeId)
             if (node?.route.kind === "agent" && node.route.agent === PLAN_REVIEWER) {
-              throw new DagNodeControlError({ code: "node_not_continuable", message: PLAN_REVIEWER_SEND_DENIAL, runId, nodeIds: [node.id] })
+              throw new DagNodeControlError({ code: "node_not_continuable", message: AGENT_INTERACTION_POLICIES[PLAN_REVIEWER].sendDenialReminder, runId, nodeIds: [node.id] })
             }
             return runtime.send(sessionID, runId, nodeId, message)
           },

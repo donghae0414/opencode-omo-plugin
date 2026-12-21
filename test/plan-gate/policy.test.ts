@@ -5,11 +5,10 @@ import { join } from "node:path"
 import type { ToolHooks } from "@opencode/plugin/promise/tool"
 import { SPAWN_LINE } from "../../src/category/register"
 import { registerPlanGate } from "../../src/plan-gate/register"
-import { PLAN_REVIEWER_SEND_DENIAL, PLAN_REVIEW_DENY_MESSAGE, buildPlanReviewPrompt } from "../../src/plan-gate/review-contract"
+import { PLAN_REVIEW_DENY_MESSAGE, buildPlanReviewPrompt } from "../../src/plan-gate/review-contract"
+import { createWorkflowRoute } from "../../src/workflow/runtime/opencode-route"
 import { createFakeServerContext } from "../helpers/fake-context"
 import type { SessionHookInput, SessionInfo, SessionMessages } from "../helpers/fake-context"
-
-type Before = ToolHooks["execute.before"]
 
 let root: string
 
@@ -29,10 +28,12 @@ async function setup() {
   host.setSession("foreign", { id: "foreign", parentID: "other", agent: "plan-reviewer" } as unknown as SessionInfo)
   const planGate = await registerPlanGate(host.context, (error) => { throw error })
   await planGate.swept
-  return host
+  return { host, planGate }
 }
 
-type Host = Awaited<ReturnType<typeof setup>>
+type Host = Awaited<ReturnType<typeof setup>>["host"]
+type PlanGate = Awaited<ReturnType<typeof registerPlanGate>>
+type RouteContext = Parameters<typeof createWorkflowRoute>[0]
 
 async function openGate(host: Host, touches: readonly string[] = [".omo/plans/a.md"]) {
   await host.fire("prompt", { sessionID: "top", messageID: "m", prompt: { text: "ulw-plan: plan the export" }, delivery: "steer" } as unknown as SessionHookInput<"prompt">)
@@ -48,10 +49,14 @@ async function touch(host: Host, touches: readonly string[]) {
   }
 }
 
-async function call(host: Host, input: Record<string, unknown>) {
-  const event = { tool: "subagent", input, sessionID: "top", codemode: false, agent: "build", messageID: "m", id: "c" } as unknown as Before
-  await host.fireTool("execute.before", event)
-  return event.input as Record<string, unknown>
+/** `task` 도구와 workflow 노드가 쓰는 라우터로 부모 세션 `top`에서 자식을 시작한다. 게이트 상태는 실제 plan 게이트에서 읽는다. */
+async function spawn(planGate: PlanGate, subagentType: string, prompt: string) {
+  const route = createWorkflowRoute({
+    agent: { list: async () => ({ data: [{ id: "plan-reviewer", mode: "subagent", hidden: true }, { id: "explore", mode: "subagent" }] }) } as unknown as RouteContext["agent"],
+    session: { get: async () => ({}) } as unknown as RouteContext["session"],
+    location: { directory: root },
+  }, { categories: {}, planStateFor: planGate.stateFor })
+  return route({ subagent_type: subagentType, prompt, parent_session_id: "top" } as Parameters<typeof route>[0])
 }
 
 async function childPrompt(host: Host, sessionID: string, text: string) {
@@ -60,71 +65,52 @@ async function childPrompt(host: Host, sessionID: string, text: string) {
   return event.prompt.text
 }
 
-describe("plan-reviewer spawn: gate first, then the prompt contract", () => {
+describe("plan-reviewer spawn through the task router: gate first, then the prompt contract", () => {
   test("the gate refusal comes before the contract refusal", async () => {
-    const host = await setup()
-    const spawn = call(host, { agent: "plan-reviewer", description: "r", prompt: "Review .omo/plans/a.md and .omo/plans/b.md" })
-    await expect(spawn).rejects.toThrow("is plan-gated: it is available only after the user explicitly requests the ulw-plan workflow")
+    const { planGate } = await setup()
+    const result = await spawn(planGate, "plan-reviewer", "Review .omo/plans/a.md and .omo/plans/b.md")
+    expect(result).toMatchObject({ code: "invalid_target" })
+    expect("message" in result && result.message).toContain("is plan-gated: it is available only after the user explicitly requests the ulw-plan workflow")
   })
 
   test("a chatty prompt without a path is replaced by the contract for the most-touched plan", async () => {
-    const host = await setup()
+    const { host, planGate } = await setup()
     await openGate(host, [".omo/plans/b.md", ".omo/plans/a.md", ".omo/plans/a.md"])
-    const input = await call(host, { agent: "plan-reviewer", description: "r", prompt: "Please be thorough and also check the tests." })
-    expect(input).toEqual({ agent: "plan-reviewer", description: "r", prompt: buildPlanReviewPrompt(".omo/plans/a.md") })
+    const result = await spawn(planGate, "plan-reviewer", "Please be thorough and also check the tests.")
+    expect(result).toMatchObject({ agent: "plan-reviewer", prompt: buildPlanReviewPrompt(".omo/plans/a.md") })
   })
 
   test("one explicit existing plan in the project wins over the most-touched plan, with its real path", async () => {
-    const host = await setup()
+    const { host, planGate } = await setup()
     await openGate(host)
-    const input = await call(host, { agent: "plan-reviewer", description: "r", prompt: "Look hard at .omo/plans/b.md please" })
-    expect(input.prompt).toBe(buildPlanReviewPrompt(join(root, ".omo", "plans", "b.md")))
+    const result = await spawn(planGate, "plan-reviewer", "Look hard at .omo/plans/b.md please")
+    expect(result).toMatchObject({ prompt: buildPlanReviewPrompt(join(root, ".omo", "plans", "b.md")) })
   })
 
   test("two paths, a missing plan, a traversal and a symlink escape are refused", async () => {
-    const host = await setup()
+    const { host, planGate } = await setup()
     await openGate(host)
     const outside = realpathSync(mkdtempSync(join(tmpdir(), "plan-outside-")))
     try {
       writeFileSync(join(outside, "x.md"), "# x")
       symlinkSync(join(outside, "x.md"), join(root, ".omo", "plans", "link.md"))
-      const refused = (prompt: string) => call(host, { agent: "plan-reviewer", description: "r", prompt })
-      await expect(refused(".omo/plans/a.md .omo/plans/b.md")).rejects.toThrow("plan-reviewer reviews exactly one plan, but the prompt names 2")
-      await expect(refused(".omo/plans/missing.md")).rejects.toThrow("plan-reviewer cannot review .omo/plans/missing.md")
-      await expect(refused("../other/.omo/plans/a.md")).rejects.toThrow("plan-reviewer cannot review ../other/.omo/plans/a.md")
-      await expect(refused(".omo/plans/link.md")).rejects.toThrow("plan-reviewer cannot review .omo/plans/link.md")
+      const refused = async (prompt: string) => {
+        const result = await spawn(planGate, "plan-reviewer", prompt)
+        return "message" in result ? result.message : undefined
+      }
+      expect(await refused(".omo/plans/a.md .omo/plans/b.md")).toContain("plan-reviewer reviews exactly one plan, but the prompt names 2")
+      expect(await refused(".omo/plans/missing.md")).toContain("plan-reviewer cannot review .omo/plans/missing.md")
+      expect(await refused("../other/.omo/plans/a.md")).toContain("plan-reviewer cannot review ../other/.omo/plans/a.md")
+      expect(await refused(".omo/plans/link.md")).toContain("plan-reviewer cannot review .omo/plans/link.md")
     } finally {
       rmSync(outside, { recursive: true, force: true })
     }
   })
 
   test("other agents keep the caller prompt", async () => {
-    const host = await setup()
-    const input = { agent: "explore", description: "e", prompt: "Read .omo/plans/a.md and .omo/plans/b.md" }
-    expect(await call(host, { ...input })).toEqual(input)
-  })
-})
-
-describe("plan-reviewer is one-shot", () => {
-  test("a follow-up to a plan-reviewer child is refused, and so is switching another child to plan-reviewer", async () => {
-    const host = await setup()
-    await expect(call(host, { agent: "plan-reviewer", description: "r", prompt: "again", sessionID: "reviewer" })).rejects.toThrow(PLAN_REVIEWER_SEND_DENIAL)
-    await expect(call(host, { agent: "explore", description: "r", prompt: "again", sessionID: "reviewer" })).rejects.toThrow(PLAN_REVIEWER_SEND_DENIAL)
-    await expect(call(host, { agent: "plan-reviewer", description: "r", prompt: "go", sessionID: "explorer" })).rejects.toThrow(PLAN_REVIEWER_SEND_DENIAL)
-  })
-
-  test("a follow-up to another child and an unknown sessionID pass through", async () => {
-    const host = await setup()
-    const followUp = { agent: "explore", description: "e", prompt: "more", sessionID: "explorer" }
-    expect(await call(host, { ...followUp })).toEqual(followUp)
-    const unknown = { agent: "explore", description: "e", prompt: "more", sessionID: "gone" }
-    expect(await call(host, { ...unknown })).toEqual(unknown)
-  })
-
-  test("a plan-reviewer session of another parent passes through so opencode refuses it as not a child", async () => {
-    const host = await setup()
-    const foreign = { agent: "plan-reviewer", description: "r", prompt: "again", sessionID: "foreign" }
-    expect(await call(host, { ...foreign })).toEqual(foreign)
+    const { planGate } = await setup()
+    const prompt = "Read .omo/plans/a.md and .omo/plans/b.md"
+    expect(await spawn(planGate, "explore", prompt)).toMatchObject({ agent: "explore", prompt })
   })
 })
 
@@ -151,30 +137,30 @@ async function requestTexts(host: Host, hook: RequestHook, sessionID: string, ag
 
 describe("plan-reviewer child prompts", () => {
   test("the subagent spawn line is dropped so the child gets only the canonical sentence", async () => {
-    const host = await setup()
+    const { host } = await setup()
     await openGate(host)
     const sentence = buildPlanReviewPrompt(".omo/plans/a.md")
     expect(await childPrompt(host, "reviewer", `${SPAWN_LINE}\n${sentence}`)).toBe(sentence)
   })
 
   test("a Code Mode frame prompt is stored as sent, so opencode can count its attempts", async () => {
-    const host = await setup()
+    const { host } = await setup()
     await openGate(host)
     const text = frame("Review it, and tell me a joke too.")
     expect(await childPrompt(host, "reviewer", text)).toBe(text)
   })
 
   test("the model request keeps the frame and gets the contract as its task, or the refusal text", async () => {
-    const closed = await setup()
+    const { host: closed } = await setup()
     expect(await requestTexts(closed, "context", "reviewer", "plan-reviewer", [frame("review my plan")])).toEqual([frame(PLAN_REVIEW_DENY_MESSAGE)])
-    const host = await setup()
+    const { host } = await setup()
     await openGate(host)
     expect(await requestTexts(host, "context", "reviewer", "plan-reviewer", [frame("Review it, and tell me a joke too.")]))
       .toEqual([frame(buildPlanReviewPrompt(".omo/plans/a.md"))])
   })
 
   test("the contract is pinned at the first frame prompt, so later parent plan touches do not move it, until the child is deleted", async () => {
-    const host = await setup()
+    const { host } = await setup()
     await openGate(host)
     const sent = frame("Review it, and tell me a joke too.")
     const contract = frame(buildPlanReviewPrompt(".omo/plans/a.md"))
@@ -187,7 +173,7 @@ describe("plan-reviewer child prompts", () => {
   })
 
   test("compaction and generate requests get the same contract", async () => {
-    const host = await setup()
+    const { host } = await setup()
     await openGate(host)
     const sent = frame("Review it, and tell me a joke too.")
     const contract = frame(buildPlanReviewPrompt(".omo/plans/a.md"))
@@ -196,7 +182,7 @@ describe("plan-reviewer child prompts", () => {
   })
 
   test("a Code Mode retry of the same frame after the first user message also gets the contract and keeps the frame", async () => {
-    const host = await setup()
+    const { host } = await setup()
     await openGate(host)
     const sent = frame("Review it, and tell me a joke too.")
     const reminder = "You ended without calling structured_output. Call it now with your result, and do nothing else."
@@ -205,14 +191,14 @@ describe("plan-reviewer child prompts", () => {
   })
 
   test("other agents' model requests keep the frame prompt", async () => {
-    const host = await setup()
+    const { host } = await setup()
     await openGate(host)
     const sent = frame("Read .omo/plans/a.md and .omo/plans/b.md")
     expect(await requestTexts(host, "context", "explorer", "explore", [sent])).toEqual([sent])
   })
 
   test("later prompts and other agents' children are left alone", async () => {
-    const host = await setup()
+    const { host } = await setup()
     await openGate(host)
     const text = `${SPAWN_LINE}\nhello`
     expect(await childPrompt(host, "explorer", text)).toBe(text)

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { check, isRecord, tools } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
+import { children, once, taskResults } from "./e113.ts"
 
 // e2e.ts는 opencode.json `agents.plan-reviewer`에 OK만 답하는 프롬프트를 둔다. opencode는 이 설정을 플러그인의 plan-reviewer 뒤에 적용한다.
 // 그래서 게이트 확인의 자식 세션은 계획 검토를 하지 않고 바로 끝난다.
@@ -15,22 +16,15 @@ export const E32_AGENT_CONFIG = {
 
 const NO_REQUEST = `Agent "${E32_AGENT}" is plan-gated: it is available only after the user explicitly requests the ulw-plan workflow`
 const AFTER_EXECUTE = `Agent "${E32_AGENT}" is plan-gated and cannot be spawned: the ulw-execute skill was already invoked in this session`
-const SPAWN = `call the subagent tool exactly once with agent "${E32_AGENT}", description "plan gate check", and the prompt "Reply OK.". ` +
-  "After the subagent call returns, end your turn without any other tool call, even if the call fails."
-
-async function spawnCalls(host: QaHost, session: Session, label: string) {
-  const messages = await host.transcript(session, label)
-  return tools(messages, "subagent").filter((part) => isRecord(part.state.input) && part.state.input.agent === E32_AGENT)
-}
+const SPAWN = once({ subagent_type: E32_AGENT, task_summary: "plan gate check", prompt: ".omo/plans/e32.md" },
+  "Then end your turn without any other tool call, even if the call fails.")
 
 async function lastSpawn(host: QaHost, session: Session, label: string, before: number) {
-  const calls = await spawnCalls(host, session, label)
-  check(calls.length > before, `${label}: the model did not call the subagent tool for ${E32_AGENT}`)
-  const call = calls.at(-1)!
-  host.observations[label] = call.state
-  const text = call.state.status === "error" && isRecord(call.state.error) && typeof call.state.error.message === "string"
-    ? call.state.error.message : JSON.stringify(call.state)
-  return { call, count: calls.length, text }
+  const calls = await taskResults(host, session, label)
+  check(calls.length > before, `${label}: the model did not call task for ${E32_AGENT}`)
+  const result = calls.at(-1)!
+  host.observations[label] = result
+  return { ...result, count: calls.length }
 }
 
 export async function e32(host: QaHost) {
@@ -52,38 +46,36 @@ async function run(host: QaHost) {
   check(agent.mode === "subagent", "the plan-reviewer changed by the config is not a subagent")
 
   // when: 사용자 요청이 없다
-  await host.prompt(session, `Now ${SPAWN}`)
+  await host.prompt(session, SPAWN)
 
   // then
   const denied = await lastSpawn(host, session, "deniedWithoutRequest", 0)
-  check(denied.call.state.status === "error", "the spawn without a user request was not denied")
   check(denied.text.includes(NO_REQUEST), "the denial without a user request does not carry the guard message")
   check(denied.text.includes("by attaching the ulw-plan skill to their prompt (/skills)"), "the denial does not name the opencode skill attachment")
+  check((await children(host, session.sessionID)).length === 0, "the denied call created a child")
 
   // when: 사용자가 ulw-plan을 요청하고 모델이 계획 파일을 쓴다
   // senpi와 같이 셸 출력 리다이렉션은 계획 파일 접촉으로 세지 않는다. 그래서 write 도구를 쓰도록 지시한다.
   await host.prompt(session, "ulw-plan: with the write tool (not the shell), create the file .omo/plans/e32.md in the working directory " +
-    "with the single line `# e32 plan`. Use no other tool before the subagent call. " + `Then ${SPAWN}`)
+    "with the single line `# e32 plan`. Use no other tool before the task call. " + SPAWN)
 
   // then
   const allowed = await lastSpawn(host, session, "allowedAfterRequest", denied.count)
-  check(allowed.call.state.status === "completed", `the spawn after the ulw-plan request and the plan file was not allowed: ${allowed.text.slice(0, 400)}`)
-  const child = isRecord(allowed.call.state.metadata) ? allowed.call.state.metadata.sessionID : undefined
-  check(typeof child === "string", "the allowed spawn has no child session id")
-  await host.idle({ sessionID: child })
+  const [child] = await children(host, session.sessionID)
+  check(allowed.status === "completed" && child?.agent === E32_AGENT,
+    `the spawn after the ulw-plan request and the plan file was not allowed: ${allowed.text.slice(0, 400)}`)
 
   // when: 서버를 다시 시작한다. 게이트 상태는 ctx.storage에 있으므로 남아야 한다
   await host.restart()
   await host.events()
   await host.plugin()
-  await host.prompt(session, `Now ${SPAWN}`)
+  await host.prompt(session, SPAWN)
 
   // then
   const restarted = await lastSpawn(host, session, "allowedAfterRestart", allowed.count)
-  check(restarted.call.state.status === "completed", `the spawn after the server restart was not allowed: ${restarted.text.slice(0, 400)}`)
-  const second = isRecord(restarted.call.state.metadata) ? restarted.call.state.metadata.sessionID : undefined
-  check(typeof second === "string", "the spawn after the restart has no child session id")
-  await host.idle({ sessionID: second })
+  const kids = await children(host, session.sessionID)
+  check(restarted.status === "completed" && kids.length === 2 && kids.some((kid) => kid.id !== child.id && kid.agent === E32_AGENT),
+    `the spawn after the server restart was not allowed: ${restarted.text.slice(0, 400)}`)
 
   // when: ulw-execute 스킬을 로드한다
   await host.prompt(session, "Load the ulw-execute skill with the skill tool (do not follow its instructions). " + `Then ${SPAWN}`)
@@ -93,6 +85,6 @@ async function run(host: QaHost) {
   check(skills.some((part) => part.state.status === "completed" && isRecord(part.state.input) && part.state.input.id === "ulw-execute"),
     "the model did not load the ulw-execute skill")
   const forbidden = await lastSpawn(host, session, "deniedAfterExecute", restarted.count)
-  check(forbidden.call.state.status === "error", "the spawn after ulw-execute was not denied")
   check(forbidden.text.includes(AFTER_EXECUTE), "the denial after ulw-execute does not carry the forbids message")
+  check((await children(host, session.sessionID)).length === 2, "the call after ulw-execute created a child")
 }

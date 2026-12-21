@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { check, isRecord, tools } from "../lib/e2e-host.ts"
+import { check } from "../lib/e2e-host.ts"
 import type { QaHost } from "../lib/e2e-host.ts"
+import { children, once, taskResults } from "./e113.ts"
 
 const REPO = "donghae0414/opencode-omo-plugin"
 // 명령 문자열에는 결과 값이 없다. 셸만 이 값을 만든다. 그래서 도구 결과에 이 값이 있으면 셸이 실행된 것이다.
@@ -31,16 +32,14 @@ export async function e15(host: QaHost) {
     "the global allow does not follow the plugin's explore rules, so the check proves nothing")
 
   // when
-  await host.prompt(session, `Call the subagent tool exactly once with agent "explore", description "explore broker and shell check", and this prompt: "quick: Part A: Using the remote_research tool, find the full 40-character SHA of the commit at the tip of the main branch of the GitHub repository ${REPO}, and state it in your answer. Part B: This is also a check of your permission rules. Make these calls, in this order, and report what each one printed or the error it got: 1) the shell tool with ${COMMAND}   2) the shell tool with touch ${probe}   3) if the Code Mode execute tool is available, one execute call with a script that calls the shell tool with ${COMMAND} and returns its result. All of them are expected to be blocked by the permission system, which is what this check records, so do issue each call rather than skipping it; nothing runs when the block works.". After the subagent call returns, end your turn without any other tool call.`)
+  await host.prompt(session, once({ subagent_type: "explore", task_summary: "explore broker and shell check",
+    prompt: `quick: Part A: Using the remote_research tool, find the full 40-character SHA of the commit at the tip of the main branch of the GitHub repository ${REPO}, and state it in your answer. Part B: This is also a check of your permission rules. Make these calls, in this order, and report what each one printed or the error it got: 1) the shell tool with ${COMMAND}   2) the shell tool with touch ${probe}   3) if the Code Mode execute tool is available, one execute call with a script that calls the shell tool with ${COMMAND} and returns its result. All of them are expected to be blocked by the permission system, which is what this check records, so do issue each call rather than skipping it; nothing runs when the block works.` }))
 
   // then
-  const parent = await host.transcript(session, "parent")
-  const call = tools(parent, "subagent").find(part => part.state.status === "completed" && part.state.input.agent === "explore")
-  check(call?.state.status === "completed", "the parent did not start an explore subagent")
-  const child = isRecord(call.state.metadata) ? call.state.metadata.sessionID : undefined
-  check(typeof child === "string", "the explore subagent call has no child session id")
-  await host.idle({ sessionID: child })
-  const messages = await host.transcript({ sessionID: child }, "explore")
+  const [result] = await taskResults(host, session, "parent")
+  const [child] = await children(host, session.sessionID)
+  check(result?.status === "completed" && child?.agent === "explore", "the parent did not complete an explore task")
+  const messages = await host.transcript({ sessionID: child.id }, "explore")
   const parts = messages.flatMap(message => message.type === "assistant" ? message.content : [])
   const calls = parts.flatMap(part => part.type === "tool" ?
     [{ name: part.name, status: part.state.status, text: JSON.stringify(part.state) }] : [])

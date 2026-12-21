@@ -13,7 +13,7 @@ Before `start`, say the plan in a few lines: the nodes and the file each one wri
 
 **Scale to the ask.** "Look into X" or "fix these" gets a few nodes and a check you run yourself. "Thorough", "all of them", an audit, or mass research gets a wider fan-out and one of the heavier verification patterns below. When unsure, start small: a settled run shows whether more is needed, and `amend` adds it without redoing what finished.
 
-**One node per independent piece.** Trace each node to a part of the request that can succeed or fail on its own, and invent no parts the request does not have. Parallel `quick` nodes beat one big node when the work divides into pieces with disjoint write scopes that can each be checked alone. Keep work in one node when the pieces would share a write scope you cannot untangle, when it is one coherent judgment that needs the whole problem in view (a design decision, a root-cause diagnosis), or when briefing a piece would cost more than doing it. Two unordered nodes are not a dag: use plain parallel `subagent` calls.
+**One node per independent piece.** Trace each node to a part of the request that can succeed or fail on its own, and invent no parts the request does not have. Parallel `quick` nodes beat one big node when the work divides into pieces with disjoint write scopes that can each be checked alone. Keep work in one node when the pieces would share a write scope you cannot untangle, when it is one coherent judgment that needs the whole problem in view (a design decision, a root-cause diagnosis), or when briefing a piece would cost more than doing it. Two unordered nodes are not a dag: use plain parallel `task` spawns.
 
 **One node owns one deliverable end to end:** the change and its proof. A node that only writes code and a node that only tests it serialize on the same files and double the coordination cost.
 
@@ -81,7 +81,7 @@ if (findings.includes("critical")) {
 ```
 
 - **Concurrent runs.** Distinct keys run concurrently; start independent graphs together and `Promise.all([a, b].map((run_id) => tools.workflow({ action: "wait", run_id, detach: false })))`.
-- **Triggers.** A background command's result, a goal-loop wake, or a subagent result can start the next graph; a run does not need a user turn.
+- **Triggers.** A background command's result, a goal-loop wake, or a task-completion notification can start the next graph; a run does not need a user turn.
 - **Settle wakes drive the program.** Call `start` and return: the session wakes when a run settles or pauses, never on a single node's completion. To act on part of a run early, give that part its own run, or watch the handoff file its last node writes with a background shell command that exits once the file exists; `amend` and `retry` refuse a running run. `snapshot` is a one-off read for a midpoint decision, and the blocking `wait` belongs in a background Code Mode job.
 - **Outputs come back in full.** Quote or summarize the relevant part before embedding one in a later prompt.
 

@@ -1,6 +1,7 @@
-import { check, isRecord, tools } from "../lib/e2e-host.ts"
+import { check } from "../lib/e2e-host.ts"
 import type { QaHost } from "../lib/e2e-host.ts"
 import { ULTRAWORK_DIRECTIVE, ULTRAWORK_REMINDER } from "../../src/ultrawork/directive.ts"
+import { children, once, taskResults } from "./e113.ts"
 
 const CHILD_PROMPT = "ulw list the file names in the current directory, then end your turn."
 
@@ -13,16 +14,13 @@ export async function e21(host: QaHost) {
   await host.events()
 
   // when
-  await host.prompt(session, `Call the subagent tool exactly once with agent "explore", description "ultrawork child check", and the prompt ${JSON.stringify(CHILD_PROMPT)}. After the subagent call returns, end your turn without any other tool call.`)
+  await host.prompt(session, once({ subagent_type: "explore", task_summary: "ultrawork child check", prompt: CHILD_PROMPT }))
 
   // then
-  const parent = await host.transcript(session, "parent")
-  const call = tools(parent, "subagent").find((part) => part.state.status === "completed" && part.state.input.agent === "explore")
-  check(call?.state.status === "completed", "the parent did not start an explore subagent")
-  const child = isRecord(call.state.metadata) ? call.state.metadata.sessionID : undefined
-  check(typeof child === "string", "the explore subagent call has no child session id")
-  await host.idle({ sessionID: child })
-  const requests = await host.contexts({ sessionID: child }, "childRequests")
+  const [result] = await taskResults(host, session, "parent")
+  const [child] = await children(host, session.sessionID)
+  check(result?.status === "completed" && child?.agent === "explore", "the parent did not complete an explore task")
+  const requests = await host.contexts({ sessionID: child.id }, "childRequests")
   check(requests.length > 0, "no request of the child session was probed")
   const messages = requests.flatMap((request) => request.messages)
   check(messages.some((message) => message.role === "user" && message.head.includes("ulw list the file names")),

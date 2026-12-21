@@ -1,9 +1,9 @@
-import { check, isRecord, tools } from "../lib/e2e-host.ts"
+import { check } from "../lib/e2e-host.ts"
 import type { ProbedRequest, QaHost } from "../lib/e2e-host.ts"
 import { CATEGORIES } from "../../src/category/definitions.ts"
-import { categoryDescription } from "../../src/category/register.ts"
 import { GATE_REVIEWER_VARIANT } from "../../src/gate-reviewer/agent.ts"
 import { readSettings } from "../../src/options.ts"
+import { children, once, onceTool, parentReported, reportOf, taskResults } from "./e113.ts"
 
 export const E33_APPEND = "QA category append: end your reply with the word ROUTED."
 // quick은 설정의 모델로, 모델을 설정하지 않은 writing은 메인 세션의 모델(openai/gpt-6-luna)로 실행해야 한다.
@@ -33,35 +33,33 @@ export async function e33(host: QaHost) {
   const session = await host.createSession()
   await host.plugin()
   await host.plugin(host.env.work, "qa-tool-probe")
-  await host.events()
+  const feed = await host.events()
 
   // when
-  await host.prompt(session, `Call the subagent tool exactly twice in this one reply: once with agent "quick", description "quick category check", and the prompt ${JSON.stringify(CHILD_PROMPT)}; once with agent "writing", description "writing category check", and the prompt ${JSON.stringify(CHILD_PROMPT)}. After both calls return, end your turn without any other tool call.`)
+  await host.prompt(session, once({ tasks: [
+    { category: "quick", name: "e33-quick", task_summary: "quick category check", prompt: CHILD_PROMPT },
+    { category: "writing", task_summary: "writing category check", prompt: CHILD_PROMPT },
+  ] }))
 
   // then
-  const parent = await host.transcript(session, "parent")
-  const child = (agent: string) => {
-    const call = tools(parent, "subagent").find((part) => part.state.status === "completed" && part.state.input.agent === agent)
-    check(call?.state.status === "completed", `the parent did not start a ${agent} subagent`)
-    const id = isRecord(call.state.metadata) ? call.state.metadata.sessionID : undefined
-    check(typeof id === "string", `the ${agent} subagent call has no child session id`)
-    return id
-  }
-  const quick = child("quick")
-  const writing = child("writing")
-  await host.idle({ sessionID: quick })
-  await host.idle({ sessionID: writing })
+  const [result] = await taskResults(host, session, "parent")
+  const kids = await children(host, session.sessionID)
+  const quick = kids.find((child) => child.agent === "quick")?.id
+  const writing = kids.find((child) => child.agent === "writing")?.id
+  check(result?.status === "completed" && quick !== undefined && writing !== undefined, "the task batch did not create both category children")
 
-  const list = (await host.contexts(session, "parentRequests")).find((request) => request.subagent !== undefined)?.subagent
-  check(list !== undefined, "no parent request carried the subagent tool")
-  host.observations.subagentDescription = list
+  const list = (await host.contexts(session, "parentRequests")).find((request) => request.task !== undefined)?.task
+  check(list !== undefined, "no parent request carried the task tool")
+  host.observations.taskDescription = list
   const configured = readSettings(E33_OPTIONS, (problem) => { throw new Error(problem) }).categories
   for (const item of CATEGORIES.filter((entry) => entry.name !== "ultrabrain")) {
-    check(list.includes(`- ${item.name}: ${categoryDescription(item, configured[item.name])}`),
-      `the subagent list lacks ${item.name} with its description`)
+    const line = `  - ${item.name}: ${configured[item.name]?.description ?? item.description}`
+    const guidance = item.callerGuidance?.replaceAll("\n", "\n    ")
+    check(list.includes(`${line}${guidance ? `\n    ${guidance}` : ""}`),
+      `the task category list lacks ${item.name} with its description and caller guidance`)
   }
-  check(!list.includes("- ultrabrain:"), "the disabled ultrabrain category is in the subagent list")
-  check(!list.includes("- deep-low:") && !list.includes("- deep-high:"), "the subagent list shows a legacy deep name")
+  check(!list.includes("- ultrabrain:"), "the disabled ultrabrain category is in the task list")
+  check(!list.includes("- deep-low:") && !list.includes("- deep-high:"), "the task list shows a legacy deep name")
 
   const artistry = await host.agent("artistry", "artistryAgent")
   check(artistry.model?.providerID === "openai" && artistry.model.id === "gpt-6-sol",
@@ -88,8 +86,9 @@ export async function e33(host: QaHost) {
     "the writing child's prompt does not end with the writing text")
 
   // when
-  await host.prompt(session, `Call the subagent tool exactly once with agent "quick", sessionID ${JSON.stringify(quick)}, description "quick follow-up", and the prompt ${JSON.stringify(FOLLOW_UP)}. After the call returns, end your turn without any other tool call.`)
-  await host.idle({ sessionID: quick })
+  const cursor = feed.events.length
+  await host.prompt(session, onceTool("task_send", { to: "e33-quick", message: FOLLOW_UP }))
+  await parentReported(host, session, cursor, (messages) => messages.some(reportOf(quick, "AGAIN")))
 
   // then
   const tails = userTails(await host.contexts({ sessionID: quick }, "quickRequestsAfterFollowUp"))

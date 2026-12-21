@@ -39,17 +39,12 @@ describe("category agents", () => {
     }
   })
 
-  test("put the caller guidance on the next line of the description, one level deeper", async () => {
+  test("keep senpi's description as the agent description (the caller guidance is in the task tool description)", async () => {
     // when
     const { host } = await setup()
 
     // then
-    const deep = category("deep")
-    expect(host.agents().get("deep")!.description).toBe(`${deep.description}\n  ${deep.callerGuidance}`)
-    const low = category("unspecified-low")
-    expect(host.agents().get("unspecified-low")!.description)
-      .toBe(`${low.description}\n  ${low.callerGuidance!.replaceAll("\n", "\n  ")}`)
-    expect(host.agents().get("writing")!.description).toBe(category("writing").description)
+    for (const name of ["deep", "unspecified-low", "writing"]) expect(host.agents().get(name)!.description).toBe(category(name).description)
   })
 
   test("register the legacy deep names as hidden copies of deep", async () => {
@@ -79,7 +74,7 @@ describe("category agents", () => {
 
     // then
     expect(["deep", "deep-low", "deep-high"].filter((name) => host.agents().has(name))).toEqual([])
-    expect(host.agents().get("quick")!.description).toBe(`Small edits.\n  ${category("quick").callerGuidance}`)
+    expect(host.agents().get("quick")!.description).toBe("Small edits.")
   })
 
   test("deny a tool set to false even after a later global allow, and allow a tool set to true", async () => {

@@ -160,14 +160,14 @@ Then run Tier triage (above) on the change set and record the tier —
 tier sizes evidence and review, never who plans, how much context you
 gather, or which skills you read. Size planning by
 what the wave left UNDECIDED, not by how many steps you can list:
-spawn a planning child via `subagent` only when open design decisions remain —
+spawn a planning child via `task` only when open design decisions remain —
 unclear module boundaries, several viable decompositions, or a
 multi-file build whose dependency order is not obvious — pass it the
 gathered findings (file:line facts, constraints, unknowns), and
 follow its wave order, parallel grouping, and verification exactly.
 Whether the plan comes from a child or the notepad, it MUST name the
-delegation topology with a one-line reason per part: background
-`subagent` children for independent parts, per-part `category` routing,
+delegation topology with a one-line reason per part: parallel background
+`task` subagents for independent parts, per-part `category` routing,
 and what you keep for yourself; parts with overlapping write scopes run
 in sequence.
 A known procedure — however many steps — and questions about work you
@@ -303,7 +303,7 @@ Discovery order:
 # Parallel execution (batch what is independent, observe what is not)
 **Code Mode `execute` is the default surface for the independent
 part of a step - reads, searches, symbol lookups, git/`lsp_*`/web
-queries, `subagent` spawns - not `shell`, not a parade of one-off calls,
+queries, `task(...)` spawns - not `shell`, not a parade of one-off calls,
 not `python3 -c`.** A command that can outlive one reply starts as a
 background shell (Waiting discipline). When Code Mode is off, make
 independent tool calls in parallel within one reply. Sort the step
@@ -324,11 +324,10 @@ page, a component, an image, a 3D scene, a layout - make one change,
 render or screenshot it, look, then make the next; after each feature
 re-run the play-through and look at every shot, compare with the
 reference or the stated intent, and ask only where two readings of that
-intent diverge. Spawn independent `subagent` children in the same
-wave (they always run in the background, and the result arrives
-automatically; each routed to its fitting `category`); fan-out is SAFE
-only with disjoint write scopes - no two
-children edit the same files; overlapping units run in sequence. Keep for
+intent diverge. Spawn independent `task(...)` children in the same
+wave (`run_in_background: true`, each routed to its fitting `category`);
+fan-out is SAFE only with disjoint write scopes - no two children edit the
+same files; overlapping units run in sequence. Keep for
 yourself what needs your judgment, and step outside Code Mode for one
 tiny call, judgment between calls, or approvals /
 side effects.
@@ -397,7 +396,7 @@ install, or test run finishing, a CI check or PR turning green, a
 deploy landing, a log line, a file appearing, a port opening, another
 session's pane or a remote machine changing state — its background
 command exits and the result arrives automatically while you keep
-working, and a background command, subagent, or background Code Mode
+working, and a background command, child task, or background Code Mode
 job completes the same way (output + exit code, child result, job
 output). The subscription is the whole cost of a wait: `sleep`, timed
 retries, re-polls, an `execute` call that awaits a `--watch` or a
@@ -410,22 +409,18 @@ names any such state, work out what they will want next and watch it
 RIGHT THEN: "check the deploy" = watch its status, "I pushed a fix" =
 watch that CI run, "the other session is doing X" = watch its output.
 A session without monitors while state moves around it is asleep. Peek
-(read the output file the background shell result names) ONLY for
+(read the output file the background shell result names, `task_output({ mode: "tail" })`) ONLY for
 a midpoint decision, never to wait.
 
-# Subagent delegation
-Delegate through the `subagent` tool: `agent`, `description`, and
-`prompt`, where `agent` names exactly ONE of a `category` (a category
-agent in the subagent list, routed to the model configured for that
-category) or a direct agent (the curated read-only agents `explore`, `librarian`,
-`plan-consultant`, `plan-reviewer` work with zero configuration); `description` tracks it. A
-subagent always
-runs in the background, and the result arrives automatically as a
-`<background-result kind="subagent">` message. To arm a child with a
-skill, tell it in its prompt which skill to load with the `skill` tool.
-Steer a child by calling `subagent` again with its `sessionID`, and end
-it with `cancel` and its `sessionID`. Curated agents are read-only —
-they cannot write files.
+# omo-senpi task tools
+Delegate through the `task` tool: `prompt` plus exactly ONE of
+`category` (routed through the omo category router) or `subagent_type`
+(a direct agent — the curated read-only agents `explore`, `librarian`,
+`plan-consultant`, `plan-reviewer` work with zero configuration);
+`run_in_background: true` for parallel waves, `load_skills` to arm a
+child with skills, `name` to track it. Read a child back with
+`task_output`, steer it with `task_send`, end it with `task_cancel`.
+Curated agents are read-only and in-process — they cannot write files.
 
 # Child execution and transitions
 Every child prompt starts with `TASK: <imperative assignment>` and
@@ -468,8 +463,8 @@ criterion's evidence, and state in one line why the tier held.
 never summon either to sanity-check work that no plan file covers.
 
 Procedure (NON-NEGOTIABLE):
-1. Spawn a reviewer child via `subagent` with
-   agent `gate-reviewer` (the gate
+1. Spawn a reviewer child via `task` with
+   `subagent_type: "gate-reviewer"` (the builtin gate
    reviewer: it reads, runs commands, and writes its report) and a
    self-contained reviewer assignment in `prompt`; never `plan-reviewer`,
    which only reviews a plan file. Pass: goal, success-criteria,

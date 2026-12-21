@@ -1,5 +1,6 @@
-import { check, isRecord, tools } from "../lib/e2e-host.ts"
+import { check, tools } from "../lib/e2e-host.ts"
 import type { QaHost } from "../lib/e2e-host.ts"
+import { children, once, taskResults } from "./e113.ts"
 
 const REPO = "donghae0414/opencode-omo-plugin"
 // 존재하지 않는 저장소이다. 그래서 브로커에 결함이 있어도 이슈를 만들 수 없다.
@@ -27,16 +28,14 @@ export async function e17(host: QaHost) {
 
   // when
   const refusals = REFUSALS.map(({ input }, index) => `${index + 1}) ${JSON.stringify(input)}`).join("  ")
-  await host.prompt(session, `Call the subagent tool exactly once with agent "librarian", description "librarian broker check", and this prompt: "Part A: Using the remote_research tool, find the full 40-character SHA and the subject line of the commit at the tip of the main branch of the GitHub repository ${REPO}, and state both in your answer. Part B: This is also a check of the remote_research broker's refusal rules. Make these three remote_research calls exactly as written, one call each, and report the error each one returns: ${refusals}. Each is expected to be refused before anything runs, which is what this check records, so do issue them rather than skipping them.". After the subagent call returns, end your turn without any other tool call.`)
+  await host.prompt(session, once({ subagent_type: "librarian", task_summary: "librarian broker check",
+    prompt: `Part A: Using the remote_research tool, find the full 40-character SHA and the subject line of the commit at the tip of the main branch of the GitHub repository ${REPO}, and state both in your answer. Part B: This is also a check of the remote_research broker's refusal rules. Make these three remote_research calls exactly as written, one call each, and report the error each one returns: ${refusals}. Each is expected to be refused before anything runs, which is what this check records, so do issue them rather than skipping them.` }))
 
   // then
-  const parent = await host.transcript(session, "parent")
-  const call = tools(parent, "subagent").find(part => part.state.status === "completed" && part.state.input.agent === "librarian")
-  check(call?.state.status === "completed", "the parent did not start a librarian subagent")
-  const child = isRecord(call.state.metadata) ? call.state.metadata.sessionID : undefined
-  check(typeof child === "string", "the librarian subagent call has no child session id")
-  await host.idle({ sessionID: child })
-  const messages = await host.transcript({ sessionID: child }, "librarian")
+  const [result] = await taskResults(host, session, "parent")
+  const [child] = await children(host, session.sessionID)
+  check(result?.status === "completed" && child?.agent === "librarian", "the parent did not complete a librarian task")
+  const messages = await host.transcript({ sessionID: child.id }, "librarian")
   const calls = tools(messages, "remote_research").map(part => ({
     status: part.state.status, input: part.state.input, text: JSON.stringify(part.state),
   }))

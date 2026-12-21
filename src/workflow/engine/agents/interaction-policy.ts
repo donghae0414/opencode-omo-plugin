@@ -1,5 +1,5 @@
-// omo packages/senpi-task/src/agents/interaction-policy.ts (oh-my-openagent 26b30fd7af)를 그대로 옮겼다. task_send의 one-shot 거부 문장은
-// omo 원문이다(opencode 코어 `subagent` 경로의 문장은 `src/plan-gate/review-contract.ts`가 따로 가진다).
+// omo packages/senpi-task/src/agents/interaction-policy.ts (oh-my-openagent 26b30fd7af)를 그대로 옮겼다. task_send와 workflow `send`의
+// one-shot 거부 문장은 omo 원문이다.
 // One-shot interaction policies declare agents whose sessions are fire-and-forget: the model may
 // spawn them (task), cancel them (task_cancel), and read their output (task_output), but may never
 // send them mid-run or post-completion messages (task_send is refused in every state). The

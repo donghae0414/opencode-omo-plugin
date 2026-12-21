@@ -1,9 +1,10 @@
 import { existsSync, watch } from "node:fs"
 import { mkdir, readdir, utimes, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { check, isRecord, tools } from "../lib/e2e-host.ts"
+import { check } from "../lib/e2e-host.ts"
 import type { QaHost } from "../lib/e2e-host.ts"
 import { resolveAutoIdentity } from "../../src/memory/core/identity/resolve.ts"
+import { children, once, taskResults } from "./e113.ts"
 
 // E41은 일회성(transient) identity를 확인한다. 서브에이전트 세션(parentID가 있음)의 memory 쓰기는 `transient-runs/<token>/agents/<id>`에
 // 가고, durable `agents/<id>`에는 repo가 생기지 않는다. 서버를 다시 시작하면(토큰의 pid가 없어짐) 하루 넘게 idle한 실행을 sweep이
@@ -11,11 +12,9 @@ import { resolveAutoIdentity } from "../../src/memory/core/identity/resolve.ts"
 // 조건으로 고정해서 한 실행에서 모두 확인한다. 그 뒤 부모 세션의 쓰기는 durable repo에 간다.
 const RUN_TOKEN = /^[0-9a-z]+-(\d+)-[0-9a-z]+$/
 const SUB_CREATE =
-  'Call the memory tool exactly once with these arguments: command \\"create\\", file_path \\"system/qa-sub.md\\", ' +
-  'description \\"QA sub\\", file_text \\"Subagent note.\\", reason \\"qa\\", source \\"agent\\". Then reply DONE.'
-const SPAWN =
-  `Call the subagent tool exactly once with agent "general", description "memory write", and this prompt: "${SUB_CREATE}" ` +
-  "After the subagent call returns, end your turn without any other tool call."
+  'Call the memory tool exactly once with these arguments: command "create", file_path "system/qa-sub.md", ' +
+  'description "QA sub", file_text "Subagent note.", reason "qa", source "agent". Then reply DONE.'
+const SPAWN = once({ subagent_type: "general", task_summary: "memory write", prompt: SUB_CREATE })
 const PARENT_CREATE =
   'Call the memory tool exactly once with these arguments: command "create", file_path "system/qa-parent.md", ' +
   'description "QA parent", file_text "Parent note.", reason "qa", source "agent". Then reply DONE.'
@@ -73,15 +72,11 @@ export async function e41(host: QaHost) {
   await host.prompt(session, SPAWN)
 
   // then: 쓰기는 transient 실행 루트에 가고 durable repo는 없다
-  const parent = await host.transcript(session, "parent")
-  const call = tools(parent, "subagent").find((part) => part.state.status === "completed")
-  check(call?.state.status === "completed", "the parent did not complete a subagent call")
-  const child = isRecord(call.state.metadata) ? call.state.metadata.sessionID : undefined
-  check(typeof child === "string", "the subagent call has no child session id")
-  // opencode subagent 호출은 자식을 백그라운드로 돌리고 바로 돌아온다(실측). 자식 세션이 끝날 때까지 기다린다.
-  await host.idle({ sessionID: child })
-  await host.transcript({ sessionID: child }, "child")
-  await host.toolEvents({ sessionID: child }, "childToolEvents")
+  const [result] = await taskResults(host, session, "parent")
+  const [child] = await children(host, session.sessionID)
+  check(result?.status === "completed" && child?.agent === "general", "the parent did not complete a general task")
+  await host.transcript({ sessionID: child.id }, "child")
+  await host.toolEvents({ sessionID: child.id }, "childToolEvents")
   const tokens = await runTokens(area)
   host.observations["transientRuns"] = tokens
   check(tokens.length === 1 && RUN_TOKEN.test(tokens[0] ?? ""), `expected one transient run, found ${JSON.stringify(tokens)}`)

@@ -130,7 +130,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
     if (!settings.disabledTools.has(WORKFLOW_TOOL_NAME)) await registerDagTool(ctx.tool, runtime, refreshSkills)
     // `task` 도구의 자식도 같은 TaskManager가 실행한다. 그래서 모델별 slot과 라우터를 workflow 노드와 같이 쓴다.
     if (!settings.disabledTools.has(TASK_TOOL_NAME)) await registerTaskTool(ctx, {
-      manager: taskManager,
+      manager: taskManager, categories: settings.categories, warn: deps.warn,
       async loadSkills(names) {
         if (names.length > 0) await refreshSkills()
         return loadSkills(names, projectDir)

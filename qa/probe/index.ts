@@ -72,25 +72,25 @@ export default Plugin.define({
     const e58 = setupE58()
     const requests = new Map<string, Array<{
       readonly at: number
-      readonly model: string; readonly subagent?: string; readonly tools: readonly string[]; readonly system: readonly Part[]; readonly messages: readonly Seen[]
+      readonly model: string; readonly task?: string; readonly tools: readonly string[]; readonly system: readonly Part[]; readonly messages: readonly Seen[]
     }>>()
     // 이 플러그인은 검사 대상 플러그인 뒤에 로드한다. 그래서 이 훅은 대상 플러그인이 바꾼 요청을 본다.
     // 기록이 작도록 각 메시지의 앞부분, 끝부분, 길이를 남긴다. 도구 결과마다 도구 이름, 결과 형식, 텍스트 블록마다의 끝부분을 남긴다.
-    // 모델에게 보이는 도구 이름과 `subagent` 도구의 설명(서브에이전트 목록 포함)도 남긴다. system part마다 앞부분, 끝부분, 길이를 남긴다(memory projection 확인용).
+    // 모델에게 보이는 도구 이름과 `task` 도구의 설명(에이전트·category 목록 포함)도 남긴다. system part마다 앞부분, 끝부분, 길이를 남긴다(memory projection 확인용).
     const capture = (kind: string, event: SessionRequest, tools: SessionContext["tools"] = {}) => {
       const messages = event.messages.map((message) => {
         const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("")
         const results = message.content.flatMap((part) =>
           part.type === "tool-result" ? [{ name: part.name, type: part.result.type, blocks: blocks(part.result) }] : [])
-        return { ...(message.id === undefined ? {} : { id: message.id }), role: message.role, head: text.slice(0, 80), tail: text.slice(-6000), length: text.length, results }
+        return { ...(message.id === undefined ? {} : { id: message.id }), role: message.role, head: text.slice(0, 80), tail: text.slice(-6000), length: text.length, sha256: createHash("sha256").update(text).digest("hex"), results }
       })
       const system = event.system.map((part) => {
         const text = part.type === "text" ? part.text : ""
         return { type: part.type, head: text.slice(0, 200), tail: text.slice(-6000), length: text.length, sha256: createHash("sha256").update(text).digest("hex") }
       })
-      const subagent = tools.subagent?.description
+      const task = tools.task?.description
       const key = `${kind}:${event.sessionID}`
-      requests.set(key, [...requests.get(key) ?? [], { at: Date.now(), model: event.model.id, ...(subagent ? { subagent } : {}), tools: Object.keys(tools), system, messages }])
+      requests.set(key, [...requests.get(key) ?? [], { at: Date.now(), model: event.model.id, ...(task ? { task } : {}), tools: Object.keys(tools), system, messages }])
     }
     await ctx.session.hook("context", async (event) => {
       capture("primary", event, event.tools)

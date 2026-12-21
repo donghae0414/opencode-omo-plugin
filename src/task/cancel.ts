@@ -2,6 +2,7 @@
 // 수정: 이 어댑터의 취소는 자식 세션을 interrupt하고 기록을 cancelled로 끝낸다. 연결이 끊긴 자식(`cancel_pending`), 끝난 자식의 놓아 주기(`released`),
 // 보내지 못한 메시지 수(`undelivered_messages`)는 opencode 세션에 없어서 그 결과는 나오지 않는다.
 import type { OpencodeTaskManager } from "../workflow/adapter/types"
+import type { TaskLookup } from "../workflow/engine/steering/scope-resolver"
 import { Type, type ParamsValue } from "../workflow/tool/dag-tool-params"
 
 export const TASK_CANCEL_TOOL_NAME = "task_cancel"
@@ -33,6 +34,27 @@ export type CancelResultDetails =
   | { readonly kind: "invalid_arguments"; readonly reason: string }
 
 export type TaskCancelResult = { readonly text: string; readonly details: CancelResultDetails }
+
+/** opencode 코어 `cancel` 도구이다(`core/src/tool/plugin/cancel.ts`, 입력 `{ ids: string[] }`). `full_codemode`일 때만 등록된다. */
+export const CORE_CANCEL_TOOL_NAME = "cancel"
+
+/**
+ * 코어 `cancel`은 부른 세션의 백그라운드 job과 자식 세션을 멈춘다. task 자식도 부모 세션의 자식이므로(parentID) 멈출 수 있다. 그러면 task 기록은
+ * cancelled가 되지 않는다. 그래서 task 자식 세션 id가 하나라도 있는 호출은 거부하고 `task_cancel`을 안내한다. 다른 id(job `cm_...`,
+ * 다른 자식 세션)만 있는 호출은 그대로 둔다. 돌려주는 문장은 훅이 던질 오류 메시지이다.
+ */
+export function coreCancelRefusal(lookup: TaskLookup, input: unknown): string | undefined {
+  const ids = typeof input === "object" && input !== null && "ids" in input && Array.isArray(input.ids) ? input.ids : []
+  const records = lookup.list()
+  const lines = [...new Set(ids)].flatMap((id) => {
+    const record = records.findLast((task) => task.child_session_id === id)
+    return record === undefined ? [] :
+      [`${id} is the session of task ${record.task_id}. Cancel it with task_cancel({ task_id: "${record.task_id}" }).`]
+  })
+  if (lines.length === 0) return undefined
+  return [...lines, "cancel does not stop task children, and nothing in this call was cancelled. Pass any other ids in a new cancel call."]
+    .join("\n")
+}
 
 export async function runTaskCancel(manager: Pick<OpencodeTaskManager, "cancelTask" | "get">, params: TaskCancelInput,
   callerSessionId: string): Promise<TaskCancelResult> {

@@ -20,6 +20,15 @@ type RoutingPolicy = {
 const aliases: Readonly<Record<string, string>> = LEGACY_CATEGORY_ALIASES
 const CATEGORY_NAMES = new Set(CATEGORIES.map((entry) => entry.name))
 
+/**
+ * omo planner의 `availableAgents`이다. primary와 hidden을 빼고 이름 순으로 둔다. category 에이전트도 뼈다. `task` 도구의 오류 목록과
+ * 도구 설명의 `Available agents`가 같이 쓴다(`src/task/execute.ts`, `src/task/description.ts`).
+ */
+export function availableTaskAgents(agents: Readonly<Awaited<ReturnType<Context["agent"]["list"]>>["data"]>) {
+  return agents.filter((entry) => entry.mode !== "primary" && !entry.hidden && !CATEGORY_NAMES.has(entry.id))
+    .map((entry) => entry.id).toSorted((a, b) => a.localeCompare(b))
+}
+
 export function createWorkflowRoute(ctx: Context, policy: RoutingPolicy): OpencodeTaskManagerDeps["route"] {
   return async (spec) => {
     const category = spec.category === undefined ? undefined : Object.hasOwn(aliases, spec.category) ? aliases[spec.category] : spec.category
@@ -32,11 +41,9 @@ export function createWorkflowRoute(ctx: Context, policy: RoutingPolicy): Openco
     const resolved = agents.find((entry) => entry.id === agent && entry.mode !== "primary" && (category !== undefined || !CATEGORY_NAMES.has(entry.id)))
     if (resolved === undefined || (category !== undefined && (definition === undefined || configured?.disable))) {
       // omo planner의 `availableAgents`·`availableCategories`이다. `task` 도구가 omo 오류 문장과 목록을 만든다(`src/task/execute.ts`).
-      // 에이전트 목록은 opencode 코어 `subagent` 도구의 목록처럼 primary와 hidden을 빼고 이름 순으로 둔다. category 에이전트도 뺀다.
       return {
         code: "unknown_target", message: `Unknown workflow node target: ${agent}`,
-        availableAgents: agents.filter((entry) => entry.mode !== "primary" && !entry.hidden && !CATEGORY_NAMES.has(entry.id))
-          .map((entry) => entry.id).toSorted((a, b) => a.localeCompare(b)),
+        availableAgents: availableTaskAgents(agents),
         availableCategories: CATEGORIES.map((entry) => entry.name).filter((name) => policy.categories[name]?.disable !== true),
       }
     }

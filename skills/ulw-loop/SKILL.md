@@ -19,11 +19,11 @@ as below.
 2. Mirror every atomic step into the `todo` checklist: one step per action, exactly one in progress, each transition
    marked the instant it happens.
 3. Treat each sub-goal as a phase. For each phase: name its criteria, dispatch independent lanes as background
-   `subagent` children (disjoint write scopes; overlapping lanes run in sequence), verify every criterion with
+   `task` children (`run_in_background: true`; disjoint write scopes; overlapping lanes run in sequence), verify every criterion with
    real-surface evidence, and commit the verified unit.
 4. Keep a durable notepad file (`mktemp -t ulw-loop-XXXXXX.md`) as the ledger: append each criterion's evidence, the
    artifact path, and PASS or FAIL. After a compaction, read the notepad and the todo list before anything else.
-5. Final gate: start the `gate-reviewer` subagent with the goal, the criteria, the evidence, the full diff and the
+5. Final gate: spawn a fresh `task` with `subagent_type: "gate-reviewer"` and the goal, the criteria, the evidence, the full diff and the
    notepad path. Fix the blockers it cites against a criterion, then ask for a new review of the delta.
 6. Stop when the goal's stop line holds with evidence in hand, then close the goal with `update_goal`.
 
