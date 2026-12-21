@@ -273,7 +273,7 @@ describe("gate-reviewer agent", () => {
     const agent = host.agents().get(GATE_REVIEWER)!
 
     // when
-    const evaluated = await Promise.all(["websearch", "subagent", "external_directory"].map((action) =>
+    const evaluated = await Promise.all(["websearch", "subagent", "external_directory", "ulw_loop"].map((action) =>
       host.evaluate({ sessionID: "ses_1", agent: GATE_REVIEWER, action, resources: ["*"], effect: "allow" } as never)))
 
     // then
@@ -287,7 +287,7 @@ describe("gate-reviewer agent", () => {
       ...[...gateReviewerTools(ALL_LSP), "external_directory"].map((action) => ({ action, resource: "*", effect: "allow" as const })),
       { action: "remote_research", resource: "*", effect: "deny" },
     ])
-    expect(evaluated.map((result) => result.effect)).toEqual(["deny", "deny", "allow"])
+    expect(evaluated.map((result) => result.effect)).toEqual(["deny", "deny", "allow", "allow"])
     expect(evaluated[0]!.message).toBe("The gate-reviewer agent cannot use websearch.")
   })
 })

@@ -134,7 +134,7 @@ Your next move: <fill - e.g. approve, or run a high-accuracy review>. Full execu
 ## Verification strategy
 > Zero human intervention - all verification is agent-executed.
 - Test decision: <TDD | tests-after | none> + framework
-- Evidence: .opencode-omo/evidence/task-<N>-${slug}.<ext>
+- Evidence: <attemptDir>/task-<N>-${slug}.<ext> (attemptDir = result.currentAttemptDir from ulw_loop({ operation: "status" }), .opencode-omo/evidence/ulw/<session>/<goalId>/a<attempt>; outside ulw-loop use .opencode-omo/evidence/)
 
 ## Execution strategy
 ### Parallel execution waves

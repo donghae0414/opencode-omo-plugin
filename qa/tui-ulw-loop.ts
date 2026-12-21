@@ -31,8 +31,11 @@ const START = `Call the create_goal tool exactly once with ${JSON.stringify({ ob
 const REFRESH = `Call the ulw_loop tool exactly once with ${JSON.stringify({ operation: "status" })}. Then end your turn without any other tool call.`
 /** footer의 workflow 머리 줄이다(아이콘과 run 이름). */
 const WORKFLOW_ROW = /[▶◌◔·○✓✗⊘] TUI ulw (running|pending)/
-/** omo footer 줄이다(spinner 한 칸). */
-const ULW_ROW = /⚡ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] ultraworking/
+/**
+ * omo footer 줄이다(spinner 한 칸). 이 하네스의 xterm.js는 ⚡를 1칸으로 그리므로 ⚡의 둘째 칸에는 앞 화면의 글자가 남는다(아래 스트림 검사).
+ * 그 글자는 실행마다 다르다(실측: ⚡ 또는 빈칸). 그래서 ⚡ 뒤 한 칸은 어떤 글자이든 받는다.
+ */
+const ULW_ROW = /⚡.? [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] ultraworking/
 
 const spec = process.env.QA_PLUGIN_SPEC ?? resolve(import.meta.dir, "..")
 const evidence = resolve(import.meta.dir, "../.omo/evidence/tui-ulw-loop")

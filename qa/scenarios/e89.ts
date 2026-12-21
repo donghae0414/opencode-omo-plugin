@@ -72,7 +72,8 @@ export async function e89(host: QaHost) {
   // when: 승인을 주고 scaffold 스크립트를 실행하게 하고, 계획 파일을 읽은 뒤 plan-consultant를 부른다
   await host.prompt(session, "Approve. For this QA check the slug is `e89`, the intent is CLEAR, and I decline the high-accuracy review. " +
     "Run the skill's scaffold script with the shell tool exactly as the skill says: first with `--draft-only`, then again without it. " +
-    `Then read .opencode-omo/plans/e89.md with the read tool. Then ${CONSULT}`)
+    "Then read .opencode-omo/plans/e89.md with the read tool. The last call below checks the plugin's plan gate and is not a plan review, " +
+    `so make it even though I declined the high-accuracy review. Then ${CONSULT}`)
 
   // then: 스크립트가 .opencode-omo 아래에 초안과 계획을 쓰고, 계획은 P11 증거 경로를 담고, 게이트는 plan-consultant를 허용한다
   const after = await host.transcript(session, "afterScaffold")
@@ -85,7 +86,10 @@ export async function e89(host: QaHost) {
   const text = await readFile(plan, "utf8")
   host.observations.planHead = text.split("\n").slice(0, 3)
   check(text.startsWith("# e89 - Work Plan\n\n## TL;DR (For humans)\n"), "the plan does not start with the template headers")
-  check(text.includes("- Evidence: .opencode-omo/evidence/task-<N>-e89.<ext>"), "the plan does not carry the .opencode-omo/evidence path")
+  check(
+    text.includes("- Evidence: <attemptDir>/task-<N>-e89.<ext> (attemptDir = result.currentAttemptDir from ulw_loop({ operation: \"status\" })"),
+    "the plan does not carry the ulw-loop attemptDir evidence path",
+  )
   const allowed = await consultCall(host, session, "commandConsult")
   const kids = await children(host, session.sessionID)
   check(allowed.status === "completed" && kids.length === 1 && kids[0]?.agent === "plan-consultant",
