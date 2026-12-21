@@ -32,8 +32,8 @@ export type Settings = {
   /** false이면 todo fan-out 리마인더만 끈다. omo의 `omo-senpi-todo-fanout-reminder-disabled` 플래그와 같다. */
   readonly todoFanoutReminder: boolean
   /**
-   * omo의 `omo-senpi-ulw-loop-disabled` 플래그이다. 지금은 값만 읽고 어느 동작도 끄지 않는다. ulw-loop 계속 진행과 상태 표시를
-   * 옮기는 단계(PR B)에서 false이면 그 둘을 끄게 한다. `ulw_loop` 도구는 그때도 남는다.
+   * omo의 `omo-senpi-ulw-loop-disabled` 플래그이다. false이면 ulw-loop 계속 진행, 입력 steering 리마인더, 상태 표시(footer 줄과
+   * 그 RPC)를 끄고 `ulw_loop` 도구는 남긴다.
    */
   readonly ulwLoop: boolean
   /** omo `evidence.retention_days`이다. 세션 시작 때 이보다 오래된 `.opencode-omo/evidence/` 폴더를 지운다. 0이면 끈다. */

@@ -25,11 +25,11 @@ const cap = "continuation cap reached"
 const restart = "The server restarted while the goal was active"
 type Session = FakeServerContext["session"]
 
-async function fixture(wrap: (s: Session) => Session = (s) => s) {
+async function fixture(wrap: (s: Session) => Session = (s) => s, liveTasks?: (sessionID: string) => boolean) {
   const h = createFakeServerContext()
   h.setSessionTokens(sessionID, tokens)
   const warnings: unknown[] = []
-  const options = { boot: currentBoot(), warn: (e: unknown) => { warnings.push(e) }, clock: h.clock }
+  const options = { boot: currentBoot(), warn: (e: unknown) => { warnings.push(e) }, clock: h.clock, ...(liveTasks ? { liveTasks } : {}) }
   const plugin = await setupPlugin({ ...h.context, session: wrap(h.context.session) }, options)
   const { goal } = await plugin.store.create(sessionID, "Ship the change")
   await plugin.reader.read(sessionID) // Drain the snapshot publication before injecting a fault.
@@ -70,6 +70,18 @@ test("own subagent defers the goal; descendant work and own shells do not", asyn
   await h.idle([subagent])
   expect(h.synthetic).toHaveLength(0)
   await h.idle([{ ...subagent, sessionID: "child" as typeof sessionID }, { kind: "shell", sessionID, shellID: "job", command: "serve" }])
+  expect(h.synthetic).toHaveLength(1)
+})
+
+test("F1: a running task child of this session defers the goal like an own subagent", async () => {
+  // given: opencode는 플러그인의 task 자식을 idle 훅의 `background`에 넣지 않는다(실측 S2: 자식이 도는 동안 `background: []`)
+  let live = true
+  const h = await fixture((s) => s, (id) => id === sessionID && live)
+  // when / then
+  await h.idle()
+  expect(h.synthetic).toHaveLength(0)
+  live = false
+  await h.idle()
   expect(h.synthetic).toHaveLength(1)
 })
 
@@ -298,8 +310,8 @@ for (const gate of ["context", "synthetic"] as const) test(`pause racing idle wh
   const h = await fixture(s => ({ ...s, [gate]: gate === "context"
     ? async (a: Parameters<Session["context"]>[0]) => { await wait(); return s.context(a) }
     : async (a: Parameters<Session["synthetic"]>[0]) => { await wait(); return s.synthetic(a) } }))
-  // goal 계속 처리, comment-checker 턴 기록 정리, memory facts 큐, idle 압축이다.
-  expect(h.hooks("experimental.idle")).toBe(4)
+  // goal 계속 처리, comment-checker 턴 기록 정리, ulw-loop 계속 진행, memory facts 큐, idle 압축이다.
+  expect(h.hooks("experimental.idle")).toBe(5)
   // when
   armed = true
   const idle = h.idle()

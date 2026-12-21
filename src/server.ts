@@ -35,6 +35,7 @@ import { createTodoReader } from "./todo/reader.ts"
 import { addTaskSection } from "./todo/system.ts"
 import { registerTodoTool } from "./todo/tool.ts"
 import { createUltraworkMarker, injectUltrawork } from "./ultrawork/inject.ts"
+import { registerUlwLoopContinuation } from "./ulw-loop/continuation.ts"
 import { registerUlwLoop } from "./ulw-loop/register.ts"
 
 import { registerWorkflow } from "./workflow/register.ts"
@@ -99,7 +100,18 @@ export async function setupTodo(ctx: TodoContext, options: SetupOptions = { boot
   return { reader, rpc, announce, notify }
 }
 
-export async function setupPlugin(host: PluginContext, options: Options & { readonly log?: Log } = { boot: currentBoot(), warn, clock }) {
+type PluginOptions = Options & {
+  readonly log?: Log
+  /**
+   * 세션의 `task` 자식이나 workflow 노드가 아직 끝나지 않았는지 알린다. task 기록은 workflow가 만든다. 그래서 플러그인은 뒤에 연결한다.
+   * 없으면 언제나 자식이 없다.
+   */
+  readonly liveTasks?: (sessionID: string) => boolean
+}
+
+export async function setupPlugin(host: PluginContext, options: PluginOptions = { boot: currentBoot(), warn, clock }) {
+  const liveTasks = options.liveTasks ?? (() => false)
+  let ulwLoopGoalChanged = (_sessionID: string): Promise<void> => Promise.resolve()
   // senpi의 facts 자식은 persona만 받는 bare 실행이다. 그래서 memory facts 추출 세션에서는 이 플러그인의 세션 훅과 도구 훅을
   // 실행하지 않는다. 권한 훅은 추출 에이전트의 제한을 지키므로 그대로 둔다. 추출 세션은 memory를 등록한 뒤에 알 수 있다.
   // memory는 추출 요청을 직접 줄이므로 거르지 않은 context를 받고, 자신의 다른 훅은 스스로 거른다.
@@ -120,10 +132,11 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
     await compatChanged(sessionID, goal)
     // Our snapshot re-reads the todo list under the session queue, which update_goal holds while it writes.
     void todo.announce(sessionID)
+    void ulwLoopGoalChanged(sessionID).catch(options.warn)
   })
   await registerGoalTools(ctx.tool, { store, reader: todo.reader, session: ctx.session })
   await registerGoalCommand(ctx.command, { store, session: ctx.session })
-  await registerContinuation(ctx, { reader: todo.reader, store, notify: todo.notify, warn: options.warn, now: options.clock.now })
+  await registerContinuation(ctx, { reader: todo.reader, store, notify: todo.notify, warn: options.warn, now: options.clock.now, liveTasks })
   builtin.arm()
   const settings = readSettings(ctx.options, (problem) => options.warn(new Error(problem)))
   await registerUlwLoop(ctx, {
@@ -166,6 +179,12 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
     await ctx.session.hook("context", safeHook(options.warn, injectUltrawork))
     if (settings.todoFanoutReminder) await registerTodoFanoutReminder(ctx, { warn: options.warn, log: options.log ?? log })
   }
+  // omo `omo-senpi-ulw-loop-disabled`처럼 `ulw_loop: false`이면 계속 진행, 입력 steering 리마인더, 상태 표시를 끄고 도구는 남긴다.
+  // ultrawork 표시 뒤에 등록한다. steering 리마인더의 `ulw-loop` 문장을 ultrawork 키워드로 읽지 않게 하려는 것이다.
+  if (settings.ulwLoop) {
+    const ulwLoop = await registerUlwLoopContinuation(ctx, { store, liveTasks, warn: options.warn, log: options.log ?? log })
+    ulwLoopGoalChanged = ulwLoop.goalChanged
+  }
   if (research) {
     await registerRemoteResearchTool(ctx.tool, ctx.location.directory)
     await hideRemoteResearch(ctx.agent)
@@ -194,8 +213,11 @@ export default Plugin.define({
     // 없다. 이 플러그인도 그 에이전트와 요청 줄이기만 등록한다.
     const persona = reflectionPersonaPath(process.env)
     if (persona !== undefined) return registerReflectionChild(ctx, persona)
-    const { settings, planGate, stop, notify } = await setupPlugin(ctx)
-    return startWorkflow(stop, () => registerWorkflow(ctx, settings, { planStateFor: planGate.stateFor, warn, log, notify }))
+    let liveTasks = (_sessionID: string) => false
+    const { settings, planGate, stop, notify } = await setupPlugin(ctx, { boot: currentBoot(), warn, clock, liveTasks: (sessionID) => liveTasks(sessionID) })
+    return startWorkflow(stop, () => registerWorkflow(ctx, settings, {
+      planStateFor: planGate.stateFor, warn, log, notify, tasksReady: (live) => { liveTasks = live },
+    }))
   },
 })
 

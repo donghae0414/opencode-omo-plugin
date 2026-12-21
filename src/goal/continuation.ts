@@ -15,7 +15,9 @@ type Context = Pick<Plugin.Context, "storage" | "event" | "tool"> & Partial<Pick
   readonly session: Pick<Plugin.Context["session"], "context" | "synthetic" | "get" | "hook">
 }
 type Deps = { readonly store: GoalStore; readonly reader: TodoReader; readonly notify: ReturnType<typeof createNotifier>;
-  readonly warn: Warn; readonly now: () => number }
+  readonly warn: Warn; readonly now: () => number
+  /** 이 세션의 `task` 자식이나 workflow 노드가 아직 끝나지 않았다(`src/task/surfaces.ts` `hasLiveChildren`). */
+  readonly liveTasks: (sessionID: string) => boolean }
 const CAP = "continuation cap reached"
 const NO_PROGRESS = "no progress across repeated automatic continuations (no new tool result, todo change, or new message)"
 const RESTART = "The server restarted while the goal was active"
@@ -96,7 +98,7 @@ function advance(goal: Goal, observed: ReturnType<typeof effects>, signature: st
   }
 }
 
-export async function registerContinuation(ctx: Context, { store, reader, warn, notify, now }: Deps) {
+export async function registerContinuation(ctx: Context, { store, reader, warn, notify, now, liveTasks }: Deps) {
   const backstop = createBackstop(ctx, notify)
   const receipts = new Map<string, Map<string, boolean>>()
   await ctx.tool.hook("execute.after", safeHook(warn, (e) => {
@@ -108,6 +110,8 @@ export async function registerContinuation(ctx: Context, { store, reader, warn, 
     batch.set(key, batch.get(key) !== false && e.status === "completed" && e.result.metadata?.exit === 0)
     receipts.set(e.sessionID, batch)
   }))
+  const deferred = (sessionID: string, background: readonly { readonly sessionID: string; readonly kind: string }[]) =>
+    background.some(b => b.sessionID === sessionID && b.kind !== "shell") || liveTasks(sessionID)
   async function stop(sessionID: string, expected: Goal | "active", { status, reason }: { status: "paused" | "blocked"; reason: string }) {
     const stopped = await store.updateIf(sessionID, expected, { status, reason, source: status === "blocked" ? "model" : "user" })
     if (stopped) await notify(sessionID, { variant: "warning", title: `Goal ${status}`,
@@ -121,7 +125,9 @@ export async function registerContinuation(ctx: Context, { store, reader, warn, 
       const info = await ctx.session.get({ sessionID })
       if (!isUserTopLevelSession(info)) return
       if (expected?.status === "active" && expected.boot !== currentBoot()) return await stop(sessionID, expected, { status: "paused", reason: RESTART })
-      if (background.some(b => b.sessionID === sessionID && b.kind !== "shell")) return
+      // opencode는 플러그인이 만든 `task` 자식을 `background`에 넣지 않는다(실측 S2). 그래서 task 기록으로도 기다린다(F1).
+      // 자식이 끝나면 opencode 코어가 부모를 `<background-result>`로 깨우고 이 훅이 다시 돈다.
+      if (deferred(sessionID, background)) return
       const messages = await ctx.session.context({ sessionID })
       const { phases } = await reader.read(sessionID)
       if (expected?.status !== "active") {
@@ -151,7 +157,7 @@ export async function registerContinuation(ctx: Context, { store, reader, warn, 
       throw error // safeHook reports the original failure without rejecting the host.
     } finally {
       // Deferred background work still belongs to this round. A terminal event also clears the batch.
-      if (!background.some(b => b.sessionID === sessionID && b.kind !== "shell")) receipts.delete(sessionID)
+      if (!deferred(sessionID, background)) receipts.delete(sessionID)
     }
   }))
   await ctx.session.hook("prompt", safeHook(warn, async ({ sessionID, prompt }) => {

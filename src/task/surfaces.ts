@@ -99,6 +99,19 @@ export async function cancelChosenTask(manager: Pick<TaskSurfaceManager, "cancel
   return outcome.kind === "not_found" ? outcome.reason : `Cancelled ${taskId}.`
 }
 
+// 아직 끝나지 않은 자식이다. 끝나면 opencode 코어가 부모를 `<background-result>`로 깨운다(실측 S2).
+const LIVE_STATUSES: ReadonlySet<string> = new Set(["running", "pending"])
+
+/**
+ * 이 세션이 시작한 `task` 자식이나 workflow 노드가 아직 돌거나 기다린다. opencode는 플러그인이 만든 자식을 `experimental.idle`의
+ * `background`에 넣지 않는다(실측 S2: 자식이 도는 동안 `background: []`). 그래서 ulw-loop 계속 진행(N6)과 goal 계속 진행·todo
+ * backstop(F1)은 이 기록으로 자식을 기다린다.
+ */
+export function hasLiveChildren(manager: Pick<TaskSurfaceManager, "list">, sessionId: string): boolean {
+  return manager.list({ scope: "parent-session", session_id: sessionId })
+    .some((entry) => entry.record.parent_session_id === sessionId && LIVE_STATUSES.has(entry.record.status))
+}
+
 /** 이 세션의 자식만이다(omo `panelChildrenFromRecords`). 루트 세션이 같은 손자는 넣지 않는다. */
 export function taskChildren(manager: Pick<TaskSurfaceManager, "list">, sessionId: string): readonly TaskChild[] {
   return collect(manager, sessionId).filter((record) => record.parent_session_id === sessionId).map(taskChild)

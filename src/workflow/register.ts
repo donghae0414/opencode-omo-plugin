@@ -20,7 +20,7 @@ import { WORKFLOW_TOOL_NAME } from "./tool/dag-tool"
 import { registerDagCommand } from "./dag-commands"
 import { createWorkflowStatusFeed } from "./status-feed"
 import { registerTaskControlTools, registerTaskTool, TASK_TOOL_NAME } from "../task/register"
-import { registerTaskSurfaces } from "../task/surfaces"
+import { hasLiveChildren, registerTaskSurfaces } from "../task/surfaces"
 import { createTranscriptReader, createWorkflowSessionPort } from "./adapter/opencode-sessions"
 
 type Dependencies = {
@@ -29,6 +29,8 @@ type Dependencies = {
   readonly log: Log
   /** 연결된 TUI에 toast를 보인다(`src/goal/notice.ts`). */
   readonly notify: (sessionID: string, notice: Notice) => Promise<void>
+  /** task 기록을 만든 뒤 한 번 부른다. 받는 함수는 세션에 끝나지 않은 자식이 있는지 알린다(goal·ulw-loop 계속 진행이 읽음). */
+  readonly tasksReady: (liveChildren: (sessionID: string) => boolean) => void
 }
 
 export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, deps: Dependencies) {
@@ -78,6 +80,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
     warn: deps.warn,
     recordChanged: (parentSessionId) => recordChanged(parentSessionId),
   })
+  deps.tasksReady((sessionID) => hasLiveChildren(taskManager, sessionID))
   const logMessage = (message: string, context?: Readonly<Record<string, unknown>>) =>
     context === undefined ? message : `${message} ${JSON.stringify(context)}`
   const runPause = createEngineRunPause({
