@@ -12,6 +12,7 @@ import { ulwLoopRpc } from "../../src/rpc.ts"
 import { setupPlugin } from "../../src/server.ts"
 import { delayToNextLoadingSpinnerFrame } from "../../src/tui/loading-spinner.ts"
 import { createUlwLoopFeed, ulwLoopFooterLine } from "../../src/tui/ulw-loop-status.tsx"
+import { createUlwLoopFooter } from "../../src/ulw-loop/continuation.ts"
 import { createAgentToolkit } from "../../src/ulw-loop/engine/sdk.js"
 import { createFakeServerContext } from "../helpers/fake-context.ts"
 import type { SessionHookInput, SessionInfo } from "../helpers/fake-context.ts"
@@ -93,6 +94,28 @@ test("clears when the goal completes and when the plan completes", async () => {
   expect((await s.toolkit.dispatch({ operation: "checkpoint", args: { goalId, status: "blocked", evidence: "waiting on input" } })).ok).toBe(true)
   await s.h.fire("experimental.idle", { sessionID: SESSION, background: [] })
   expect(s.changes().at(-1)).toEqual({ sessionID: SESSION, active: false })
+})
+
+test("a session forgotten while its update waits for the goal is not shown again or published", async () => {
+  const goalRead = Promise.withResolvers<boolean>()
+  const asked = Promise.withResolvers<void>()
+  const published: Array<readonly [string, boolean]> = []
+  const footer = createUlwLoopFooter({
+    goalActive: () => {
+      asked.resolve()
+      return goalRead.promise
+    },
+    publish: async (sessionID, active) => void published.push([sessionID, active]),
+  })
+
+  const pending = footer.sync(SESSION, true)
+  await asked.promise
+  footer.forget(SESSION)
+  goalRead.resolve(true)
+  await pending
+  await footer.sync(SESSION, false)
+
+  expect(published).toEqual([])
 })
 
 /** 여기의 답은 모두 promise 사슬이다. event loop 한 바퀴면 끝난다. */

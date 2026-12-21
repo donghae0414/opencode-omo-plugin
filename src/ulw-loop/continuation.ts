@@ -4,14 +4,17 @@
 //   부르지 않는다. 그래서 omo의 종료 결과 검사(`readAgentEndOutcome`)는 없다. 넣는 방법은 omo의 hidden followUp 대신 synthetic 메시지이다.
 //   goal 계속 진행과 따로 넣는다(오너 결정 Q1).
 // - senpi는 백그라운드 task 완료와 계속 진행을 idle-injection coordinator로 합친다. opencode는 플러그인의 `task` 자식을 idle 훅의
-//   `background`에 넣지 않는다(실측 S2). 그래서 task 기록에 끝나지 않은 자식이 있으면 넣지 않는다(N6). 자식이 끝나면 opencode 코어가
-//   `<background-result>`로 부모를 깨우고 다음 idle에서 다시 판단한다.
+//   `background`에 넣지 않는다(실측 S2). 그래서 끝나지 않은 자식 작업이 있으면 넣지 않는다(N6, `hasLiveChildren`). `task` 자식이 끝나면
+//   opencode 코어가 `<background-result>`로 부모를 깨운다. workflow 노드는 parentID 없는 내부 세션이다. run이 끝나거나 멈추면
+//   DAG wake의 synthetic 메시지가 부모를 깨운다. 그 다음 idle에서 다시 판단한다.
+// - 계속 진행 메시지는 대화에 보인다. omo는 `display: false`로 숨기지만 opencode synthetic 메시지에는 숨김 옵션이 없다.
 // - senpi `input` 이벤트의 `streamingBehavior` 대신 세션의 `time.busy`·`time.idle`로 실행 중을 판단한다(실측 S3, N3).
 // - senpi `ctx.ui.setStatus` 대신 서버가 `ulwLoopRpc`로 `active`를 보내고 TUI가 footer 줄을 그린다(N4, `src/tui/ulw-loop-status.tsx`).
 //   omo는 spinner 한 칸(90ms)마다 goal 파일을 읽는다. 여기서는 goal 저장소가 바뀔 때 다시 계산한다.
 // - 모델이 부르는 방법은 SDK 대신 `ulw_loop` 도구이다(오너 결정 L1). 계획 위치는 `.opencode-omo/ulw-loop/<sessionID>/`이다.
 // - 실행 완료 기록(`run-completion.ts`, `markRunCompleted`)은 옮기지 않았다(오너 결정 Q2).
 // 상태 저장(AGENTS.md 규칙 3): omo는 연속 횟수와 마지막 상태를 메모리에 둔다. 여기서도 세션별 메모리 Map이고 세션을 지우면 지운다.
+// 항목은 계속 진행을 넣을 때만 만든다. 계획이 없는 세션과 자식·노드 세션은 항목이 없다.
 import { existsSync } from "node:fs"
 import type { Plugin } from "@opencode/plugin"
 import { findContinuableBoulderWork } from "../boulder/state.ts"
@@ -50,7 +53,7 @@ type Context = Pick<Plugin.Context, "event" | "tool"> & {
 
 export type UlwLoopContinuationDeps = {
   readonly store: Pick<GoalStore, "get">
-  /** 이 세션의 `task` 자식이나 workflow 노드가 아직 끝나지 않았다(N6). */
+  /** 이 세션의 자식 작업이 아직 끝나지 않았다(N6, `src/task/surfaces.ts` `hasLiveChildren`). */
   readonly liveTasks: (sessionID: string) => boolean
   readonly warn: Warn
   readonly log: Log
@@ -78,6 +81,7 @@ export async function registerUlwLoopContinuation(ctx: Context, deps: UlwLoopCon
     states.set(sessionID, created)
     return created
   }
+  const consecutiveContinuations = (sessionID: string) => states.get(sessionID)?.consecutiveContinuations ?? 0
   const skipped = (reason: string, details: Readonly<Record<string, unknown>> = {}) =>
     deps.log(`omo-senpi ulw-loop continuation skipped ${JSON.stringify({ reason, ...details })}`)
   const ignored = (details: Readonly<Record<string, unknown>>) =>
@@ -107,9 +111,9 @@ export async function registerUlwLoopContinuation(ctx: Context, deps: UlwLoopCon
   }
 
   await ctx.session.hook("experimental.idle", safeHook(deps.warn, async ({ sessionID }) => {
-    const state = stateOf(sessionID)
-    if (state.consecutiveContinuations >= CONTINUATION_LIMIT) {
-      skipped("continuation-cap-reached", { count: state.consecutiveContinuations })
+    const count = consecutiveContinuations(sessionID)
+    if (count >= CONTINUATION_LIMIT) {
+      skipped("continuation-cap-reached", { count })
       return
     }
     const cwd = (await ctx.session.get({ sessionID })).location.directory
@@ -125,7 +129,8 @@ export async function registerUlwLoopContinuation(ctx: Context, deps: UlwLoopCon
       return
     }
     if (!status.active) {
-      state.previousStatusRaw = undefined
+      const existing = states.get(sessionID)
+      if (existing !== undefined) existing.previousStatusRaw = undefined
       skipped("inactive")
       return
     }
@@ -134,10 +139,11 @@ export async function registerUlwLoopContinuation(ctx: Context, deps: UlwLoopCon
       skipped("task-children-running")
       return
     }
-    if (state.previousStatusRaw === status.raw) {
+    if (states.get(sessionID)?.previousStatusRaw === status.raw) {
       skipped("stale-status")
       return
     }
+    const state = stateOf(sessionID)
     state.previousStatusRaw = status.raw
     state.consecutiveContinuations += 1
     await ctx.session.synthetic({ sessionID, text: CONTINUATION_PROMPT,
@@ -175,7 +181,8 @@ export async function registerUlwLoopContinuation(ctx: Context, deps: UlwLoopCon
 
 /**
  * omo `footer-status.ts`의 판단이다. 계획이 활성이고 goal이 active이면 보인다. 세션마다 마지막으로 읽은 계획 상태를 두고, 보인 값이 바뀔
- * 때만 보낸다. 같은 세션의 갱신은 차례로 한다. 그래서 늦게 끝난 앞의 갱신이 새 값을 덮지 않는다.
+ * 때만 보낸다. 같은 세션의 갱신은 차례로 한다. 그래서 늦게 끝난 앞의 갱신이 새 값을 덮지 않는다. 세션을 잊으면(`forget`) 그때
+ * 진행 중이던 갱신은 그 세션을 다시 기록하거나 보내지 않는다.
  */
 export function createUlwLoopFooter(deps: {
   readonly goalActive: (sessionID: string) => Promise<boolean>
@@ -183,20 +190,23 @@ export function createUlwLoopFooter(deps: {
 }) {
   const plans = new Set<string>()
   const shown = new Set<string>()
-  const queues = new Map<string, Promise<boolean>>()
+  const queues = new Map<string, { tail: Promise<boolean>; forgotten: boolean }>()
 
   const update = (sessionID: string) => {
-    const next = (queues.get(sessionID) ?? Promise.resolve(false)).catch(() => false).then(async () => {
+    const queue = queues.get(sessionID) ?? { tail: Promise.resolve(false), forgotten: false }
+    queues.set(sessionID, queue)
+    const next = queue.tail.catch(() => false).then(async () => {
       const active = plans.has(sessionID) && await deps.goalActive(sessionID)
+      if (queue.forgotten) return false
       if (shown.has(sessionID) === active) return active
       if (active) shown.add(sessionID)
       else shown.delete(sessionID)
       await deps.publish(sessionID, active)
       return active
     })
-    queues.set(sessionID, next)
+    queue.tail = next
     void next.finally(() => {
-      if (queues.get(sessionID) === next) queues.delete(sessionID)
+      if (queue.tail === next && queues.get(sessionID) === queue) queues.delete(sessionID)
     }).catch(() => undefined)
     return next
   }
@@ -211,6 +221,9 @@ export function createUlwLoopFooter(deps: {
       if (plans.has(sessionID) || shown.has(sessionID)) await update(sessionID)
     },
     forget(sessionID: string) {
+      const queue = queues.get(sessionID)
+      if (queue !== undefined) queue.forgotten = true
+      queues.delete(sessionID)
       plans.delete(sessionID)
       shown.delete(sessionID)
     },
