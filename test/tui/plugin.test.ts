@@ -26,13 +26,14 @@ function serverWithBuiltinGoal() {
   }
 }
 
-test("claims the sidebar content, the prompt footer status and the task agents block", async () => {
+test("claims the sidebar content, the workflow and ulw-loop prompt footer status lines and the task agents block", async () => {
   // given / when
   const { host } = await launch()
 
   // then
   expect(host.slots.map(({ render: _render, ...placement }) => placement)).toEqual([
     { append: "sidebar.content" },
+    { append: "prompt.footer.status" },
     { append: "prompt.footer.status" },
     { append: "sidebar.content" },
   ])

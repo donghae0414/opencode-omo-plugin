@@ -3,6 +3,7 @@ import type { Warn } from "./hooks.ts"
 import { createTodoFeed } from "./tui/feed.ts"
 import { TodoSidebar } from "./tui/sidebar.tsx"
 import { createTaskFeed, registerTaskKill, TaskAgents } from "./tui/tasks.tsx"
+import { createUlwLoopFeed, UlwLoopStatusLine } from "./tui/ulw-loop-status.tsx"
 import { createWorkflowFeed, WorkflowStatusLine } from "./tui/workflow-status.tsx"
 
 const warn: Warn = (error) => console.warn("opencode-omo-plugin: tui event handler failed", error)
@@ -23,6 +24,12 @@ export default Plugin.define({
       append: "prompt.footer.status",
       render: (props) => <WorkflowStatusLine feed={workflow} theme={context.theme} sessionID={props.sessionID} />,
     })
+    // ulw-loop 계획이 활성이고 goal이 active인 동안의 `⚡ <spinner> ultraworking` 줄이다. workflow 줄 아래에 붙는다.
+    const ulwLoop = createUlwLoopFeed(context, warn)
+    context.ui.slot({
+      append: "prompt.footer.status",
+      render: (props) => <UlwLoopStatusLine feed={ulwLoop} theme={context.theme} sessionID={props.sessionID} />,
+    })
     // omo side panel의 AGENTS 칸(이 세션의 task 자식)과 `/task-kill`이다.
     const tasks = createTaskFeed(context, warn)
     context.ui.slot({
@@ -33,6 +40,7 @@ export default Plugin.define({
     return () => {
       feed.dispose()
       workflow.dispose()
+      ulwLoop.dispose()
       tasks.dispose()
     }
   },

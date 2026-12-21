@@ -5,7 +5,8 @@
 // 없으므로 줄은 `category:quick`이어야 한다.
 import { afterEach, expect, test } from "bun:test"
 import { runTaskTool } from "../../src/task/execute"
-import { cancelChosenTask, cancellableTasks, childTranscript, runTasksCommand, taskChildren } from "../../src/task/surfaces"
+import { cancelChosenTask, cancellableTasks, childTranscript, hasLiveChildren, runTasksCommand, taskChildren } from "../../src/task/surfaces"
+import type { TaskRecord } from "../../src/workflow/engine/state"
 import { completed } from "../workflow/engine/dag/__fixtures__/controlled-runner"
 import { closeFixtures, fixture } from "./task-fixture"
 
@@ -156,4 +157,47 @@ test("#given a finished child with a transcript #when its output is read from it
   // then
   expect(own).toEqual({ text: "tool: bash\nassistant: done", truncated: false })
   expect(other).toEqual({ text: "", truncated: false })
+})
+
+// 가짜 list는 실제 어댑터 list의 범위 규칙을 따른다(src/workflow/adapter/task-manager.ts `list`, omo manager-helpers.ts `inSession`:
+// 부모나 루트 세션이 같은 기록). 손자는 부모가 자식 세션이고 루트가 이 세션인 기록이다(admission.ts의 `root_session_id`).
+function liveFixture(records: ReadonlyArray<Pick<TaskRecord, "status" | "parent_session_id" | "root_session_id">>,
+  runs: ReadonlyArray<{ readonly parentSessionId: string; readonly status: string }> = []) {
+  const manager = {
+    list: (scope: { readonly scope: "all" } | { readonly scope: "parent-session"; readonly session_id: string }) => records
+      .filter((record) => scope.scope === "all" || scope.session_id === record.parent_session_id || scope.session_id === record.root_session_id)
+      .map((record) => ({ record: record as TaskRecord })),
+  }
+  const dag = { list: (parentSessionId: string) => runs.filter((run) => run.parentSessionId === parentSessionId) }
+  return (sessionId: string) => hasLiveChildren(manager, dag, sessionId)
+}
+
+test("#given child records in each status #when hasLiveChildren #then only unfinished ones (pending, running, paused) count, like omo's wake source", () => {
+  const child = (status: TaskRecord["status"]) => ({ status, parent_session_id: "parent", root_session_id: "parent" })
+
+  expect(liveFixture([child("running")])("parent")).toBe(true)
+  expect(liveFixture([child("pending")])("parent")).toBe(true)
+  expect(liveFixture([child("paused")])("parent")).toBe(true)
+  for (const status of ["completed", "error", "cancelled", "interrupted", "lost"] as const) {
+    expect(liveFixture([child(status)])("parent")).toBe(false)
+  }
+})
+
+test("#given running records of another session and a grandchild #when hasLiveChildren #then the grandchild counts and the other session does not", () => {
+  const other = { status: "running" as const, parent_session_id: "other", root_session_id: "other" }
+  const grandchild = { status: "running" as const, parent_session_id: "child", root_session_id: "parent" }
+
+  expect(liveFixture([other])("parent")).toBe(false)
+  expect(liveFixture([grandchild])("parent")).toBe(true)
+  expect(liveFixture([grandchild])("other")).toBe(false)
+})
+
+test("#given workflow runs #when hasLiveChildren #then this session's unfinished runs count, even without a live node", () => {
+  for (const status of ["pending", "running", "paused"]) {
+    expect(liveFixture([], [{ parentSessionId: "parent", status }])("parent")).toBe(true)
+  }
+  for (const status of ["completed", "failed", "cancelled"]) {
+    expect(liveFixture([], [{ parentSessionId: "parent", status }])("parent")).toBe(false)
+  }
+  expect(liveFixture([], [{ parentSessionId: "other", status: "running" }])("parent")).toBe(false)
 })

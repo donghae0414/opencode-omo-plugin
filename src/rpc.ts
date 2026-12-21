@@ -165,6 +165,29 @@ export const taskRpc = Rpc.define({
   },
 })
 
+/** TUI footer의 ulw-loop 줄이다. `active`이면 omo처럼 `⚡ <spinner> ultraworking`을 보인다(계획이 활성이고 goal이 active). */
+export type UlwLoopStatus = { readonly active: boolean }
+
+/**
+ * TUI footer의 ulw-loop 줄이 읽는 RPC이다. `ulw_loop` 옵션이 false이면 등록하지 않는다(omo `omo-senpi-ulw-loop-disabled`).
+ * - `status`: 지금 상태를 읽는다(omo `session_start`의 상태 읽기).
+ * - 사건 `changed`: 그 세션의 `active`가 바뀌었다.
+ */
+export const ulwLoopRpc = Rpc.define({
+  id: "opencode-omo-plugin-ulw-loop",
+  methods: {
+    status: {
+      input: sessionInput,
+      output: { type: "object", required: ["active"], properties: { active: { type: "boolean" } } },
+    },
+  },
+  events: {
+    changed: {
+      schema: { type: "object", required: ["sessionID", "active"], properties: { sessionID: text, active: { type: "boolean" } } },
+    },
+  },
+})
+
 /** 세션의 살아 있는 workflow run마다 omo 머리 줄 하나이다(`src/workflow/status-rows.ts`). run이 없으면 비어 있다. */
 export type WorkflowStatus = { readonly rows: string[] }
 

@@ -15,9 +15,9 @@ const finalPrefix = "<system-reminder>\nSecond and final reminder. "
 const reminder = (ask: string, now: string, next: string, final = false) =>
   `${final ? finalPrefix : "<system-reminder>\n"}The turn ended with open todo work and no question to the user. Ask: ${ask}. Now: ${now}. Next: ${next}. Either continue the next open task now with real tool calls, or mark it done/dropped via the todo tool and tell the user in one sentence why you stopped. Do not restate the plan.\n</system-reminder>`
 
-async function fixture(backstop = true) {
+async function fixture(backstop = true, liveTasks?: (sessionID: string) => boolean) {
   const h = createFakeServerContext()
-  const options = { boot: currentBoot(), warn: () => {}, clock: h.clock }
+  const options = { boot: currentBoot(), warn: () => {}, clock: h.clock, ...(liveTasks ? { liveTasks } : {}) }
   h.setSessionTokens(sessionID, { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } })
   const context = { ...h.context, options: { backstop } }
   const plugin = await setupPlugin(context, options)
@@ -49,6 +49,21 @@ test("two reminders then one warning and silence with sanitized Ask, Now and Nex
   ])
   expect(h.notices().map(n => n.args[1])).toEqual([expect.objectContaining({ variant: "warning",
     message: "Agent stopped with 2 open todo tasks (Now: A (Tasks)): 2 automatic continuations in a row ended without closing a task. Reply to resume it, or close the work with /todo done or /todo drop." })])
+})
+
+test("F1: no reminder while this session's task child runs, then the reminder after it ends", async () => {
+  // given: opencode는 플러그인의 task 자식을 idle 훅의 `background`에 넣지 않는다(실측 S2: 자식이 도는 동안 `background: []`)
+  let live = true
+  const h = await fixture(true, (id) => id === sessionID && live)
+  // when
+  await h.idle()
+  // then
+  expect(h.synthetic).toEqual([])
+  // when: 자식이 끝나고 `<background-result>`가 부모를 다시 깨운다
+  live = false
+  await h.idle()
+  // then
+  expect(h.synthetic.map(s => s.metadata?.kind)).toEqual(["todo-owed"])
 })
 
 for (const reset of ["prompt", "previously open task closes", "added task closes"]) test(`reminder chain: ${reset}`, async () => {
