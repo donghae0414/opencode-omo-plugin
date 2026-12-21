@@ -90,8 +90,9 @@ function killOption(record: TaskRecord): string {
 }
 
 /**
- * omo `/task-kill`의 취소이다. omo처럼 결과와 관계없이 `Cancelled <id>.`를 알린다. 다른 세션의 task는 `task_cancel`과 같은 범위 규칙으로
- * 찾지 못한다. TUI는 이 세션의 선택지만 보이므로 이 경우는 RPC를 직접 부를 때만 생긴다.
+ * omo `/task-kill`의 취소이다. task를 찾으면 omo처럼 취소 결과와 관계없이 `Cancelled <id>.`를 알린다. task를 찾지 못하면(`not_found`)
+ * 그 이유(`No task found for "<id>".`)를 돌려준다. 다른 세션의 task는 `task_cancel`과 같은 범위 규칙으로 찾지 못한다. TUI는 이 세션의
+ * 선택지만 보이므로 이 경우는 RPC를 직접 부를 때만 생긴다.
  */
 export async function cancelChosenTask(manager: Pick<TaskSurfaceManager, "cancelTask">, sessionId: string, taskId: string) {
   const outcome = await manager.cancelTask(taskId, KILL_REASON, { caller: { sessionId } })
