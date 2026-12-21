@@ -13,7 +13,7 @@
 // - user-requested: 사용자 입력에서 스킬을 요청한 것이다. 주입된 <ultrawork-mode>, <system-reminder> 블록은 먼저 지운다.
 //   그래서 ulw-plan을 언급만 하는 지시문은 게이트를 열지 않는다. 스킬 이름(`ulw-plan`, `ulw plan`)과 "코딩 전에 계획을 세워 달라"는
 //   사용자 자신의 말 두 가지를 센다.
-// - plan artifact: 성공한 read, write, edit 호출의 경로가 `.omo/plans/*.md`(어느 루트이든)이거나, patch 본문이 그 경로를
+// - plan artifact: 성공한 read, write, edit 호출의 경로가 `.opencode-omo/plans/*.md`(어느 루트이든)이거나, patch 본문이 그 경로를
 //   건드린 것이다. 경로별로 횟수와 순번을 센다. 역슬래시는 슬래시로 바꾸고, 루트가 다른 경로는 따로 센다.
 
 import type { Plugin } from "@opencode/plugin"
@@ -46,8 +46,8 @@ const SKILL_TOOL = "skill"
 const PLAN_ARTIFACT_PATH_TOOLS: ReadonlySet<string> = new Set(["read", "write", "edit"])
 const PATCH_TOOL = "patch"
 const SKILL_MD_PATH_PATTERN = /[\\/]skills[\\/]([^\\/]+)[\\/]SKILL\.md$/i
-const PLAN_ARTIFACT_PATH_PATTERN = /(^|[\\/])\.omo[\\/]plans[\\/][^\\/]+\.md$/i
-const PLAN_ARTIFACT_PATCH_PATTERN = /\.omo[\\/]plans[\\/][^\s"'`]+\.md/gi
+const PLAN_ARTIFACT_PATH_PATTERN = /(^|[\\/])\.opencode-omo[\\/]plans[\\/][^\\/]+\.md$/i
+const PLAN_ARTIFACT_PATCH_PATTERN = /\.opencode-omo[\\/]plans[\\/][^\s"'`]+\.md/gi
 const INJECTED_BLOCK_PATTERNS: readonly RegExp[] = [
   /<ultrawork-mode>[\s\S]*?<\/ultrawork-mode>/gi,
   /<system-reminder>[\s\S]*?<\/system-reminder>/gi,

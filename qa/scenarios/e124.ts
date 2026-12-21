@@ -33,9 +33,9 @@ export async function toolRunning(host: QaHost, childID: string) {
   check(running === true, "the child never started its shell call")
 }
 
-/** 이 플러그인의 task 기록 파일이다(`<home>/.omo/agent/projects/<key>/senpi-task/tasks/<id>.json`). */
+/** 이 플러그인의 task 기록 파일이다(`<home>/.opencode-omo/agent/projects/<key>/senpi-task/tasks/<id>.json`). */
 export async function taskRecord(host: QaHost, id: string): Promise<Readonly<Record<string, unknown>>> {
-  const projects = join(host.env.home, ".omo", "agent", "projects")
+  const projects = join(host.env.home, ".opencode-omo", "agent", "projects")
   for (const key of await readdir(projects).catch(() => [] as string[])) {
     const text = await readFile(join(projects, key, "senpi-task", "tasks", `${id}.json`), "utf8").catch(() => undefined)
     if (text !== undefined) return JSON.parse(text) as Readonly<Record<string, unknown>>
@@ -231,8 +231,8 @@ export async function e128(host: QaHost) {
   const session = await host.createSession()
   await host.plugin()
   await host.events()
-  await host.prompt(session, "ulw-plan: first call the write tool alone (not the shell) to create the file .omo/plans/e128.md in the working " +
-    `directory with the single line \`# e128 plan\`. After it returns, ${call("task", { subagent_type: "plan-reviewer", prompt: ".omo/plans/e128.md", run_in_background: false })}`)
+  await host.prompt(session, "ulw-plan: first call the write tool alone (not the shell) to create the file .opencode-omo/plans/e128.md in the working " +
+    `directory with the single line \`# e128 plan\`. After it returns, ${call("task", { subagent_type: "plan-reviewer", prompt: ".opencode-omo/plans/e128.md", run_in_background: false })}`)
   const id = await spawnedTaskId(host, session)
   const [child] = await children(host, session.sessionID)
   check(child?.agent === "plan-reviewer", "no plan-reviewer child was created")

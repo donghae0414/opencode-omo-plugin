@@ -51,10 +51,10 @@ describe("plan gate on subagent spawns", () => {
   test("allows plan-consultant after a user ulw-plan request and a plan file write, until ulw-execute loads", async () => {
     const { host, planGate } = await plugin()
     await prompt(host, "top", "ulw-plan: add the export command")
-    expect((await spawn(host, "top", "plan-consultant")).message).toContain("no plan artifact (.omo/plans/*.md) was touched")
-    await toolDone(host, "top", "write", { path: "/repo/.omo/plans/export.md", content: "# plan" })
+    expect((await spawn(host, "top", "plan-consultant")).message).toContain("no plan artifact (.opencode-omo/plans/*.md) was touched")
+    await toolDone(host, "top", "write", { path: "/repo/.opencode-omo/plans/export.md", content: "# plan" })
     expect(await spawn(host, "top", "plan-consultant")).toEqual({ effect: "allow", message: undefined })
-    expect((await planGate.stateFor("top")).planArtifactReferences()).toEqual([{ path: "/repo/.omo/plans/export.md", count: 1, lastTouchedAt: 1 }])
+    expect((await planGate.stateFor("top")).planArtifactReferences()).toEqual([{ path: "/repo/.opencode-omo/plans/export.md", count: 1, lastTouchedAt: 1 }])
     await toolDone(host, "top", "skill", { id: "ulw-execute" })
     expect((await spawn(host, "top", "plan-consultant")).message).toContain("the ulw-execute skill was already invoked in this session")
   })
@@ -62,7 +62,7 @@ describe("plan gate on subagent spawns", () => {
   test("a user-attached ulw-plan skill opens the request half of the gate", async () => {
     const { host } = await plugin()
     await prompt(host, "top", "go", { skills: ["ulw-plan"] })
-    await toolDone(host, "top", "read", { path: ".omo/plans/a.md" })
+    await toolDone(host, "top", "read", { path: ".opencode-omo/plans/a.md" })
     expect((await spawn(host, "top", "plan-reviewer")).effect).toBe("allow")
   })
 
@@ -71,8 +71,8 @@ describe("plan gate on subagent spawns", () => {
     await prompt(host, "child", "ulw-plan please")
     await prompt(host, "top", "ulw-plan please", { metadata: { automation: { id: "auto_1" } } })
     await prompt(host, "top", "ulw-plan please", { metadata: { source: "goal" } })
-    await toolDone(host, "top", "write", { path: ".omo/plans/a.md" })
-    await toolDone(host, "child", "write", { path: ".omo/plans/a.md" })
+    await toolDone(host, "top", "write", { path: ".opencode-omo/plans/a.md" })
+    await toolDone(host, "child", "write", { path: ".opencode-omo/plans/a.md" })
     expect((await spawn(host, "top", "plan-reviewer")).message).toContain("no such request was made")
     expect((await spawn(host, "child", "plan-reviewer")).message).toContain("no such request was made")
   })
@@ -80,14 +80,14 @@ describe("plan gate on subagent spawns", () => {
   test("a failed plan write does not count as a plan artifact", async () => {
     const { host } = await plugin()
     await prompt(host, "top", "ulw-plan: add the export command")
-    await toolDone(host, "top", "write", { path: ".omo/plans/a.md" }, "error")
+    await toolDone(host, "top", "write", { path: ".opencode-omo/plans/a.md" }, "error")
     expect((await spawn(host, "top", "plan-reviewer")).message).toContain("no plan artifact")
   })
 
   test("a deleted session loses its gate state", async () => {
     const { host, planGate } = await plugin()
     await prompt(host, "top", "ulw-plan")
-    await toolDone(host, "top", "write", { path: ".omo/plans/a.md" })
+    await toolDone(host, "top", "write", { path: ".opencode-omo/plans/a.md" })
     expect(host.store.has("plan-gate:top")).toBe(true)
     await host.deliver({ type: "session.deleted", data: { sessionID: "top" } } as never)
     expect(host.store.has("plan-gate:top")).toBe(false)
@@ -120,7 +120,7 @@ describe("plan gate key cleanup", () => {
     host.setSession("live", { id: "live" } as SessionInfo)
     for (const id of ["flaky", "gone", "live"]) host.store.set(`plan-gate:${id}`, { requested: ["ulw-plan"] })
     host.store.set("goal:gone", {})
-    for (const id of ["gone", "live"]) host.store.set(`plan-review:${id}`, "Review the work plan at /repo/.omo/plans/a.md for contradictions and blocking issues.")
+    for (const id of ["gone", "live"]) host.store.set(`plan-review:${id}`, "Review the work plan at /repo/.opencode-omo/plans/a.md for contradictions and blocking issues.")
     // 키는 이름 순서로 본다. 그래서 첫 `session.get`은 flaky의 것이다.
     host.failNext("session.get", new Error("database busy"))
     const warnings: unknown[] = []
@@ -137,7 +137,7 @@ describe("plan gate key cleanup", () => {
     const gone = Array.from({ length: 150 }, (_, index) => `gone${String(index).padStart(3, "0")}`)
     for (const id of [...gone, "live"]) {
       host.store.set(`plan-gate:${id}`, { requested: ["ulw-plan"] })
-      host.store.set(`plan-review:${id}`, "Review the work plan at /repo/.omo/plans/a.md for contradictions and blocking issues.")
+      host.store.set(`plan-review:${id}`, "Review the work plan at /repo/.opencode-omo/plans/a.md for contradictions and blocking issues.")
     }
     const planGate = await registerPlanGate(host.context, (error) => { throw error })
     await planGate.swept
@@ -147,7 +147,7 @@ describe("plan gate key cleanup", () => {
   test("a failed plan-gate key sweep does not stop the plan-review key sweep", async () => {
     const host = createFakeServerContext()
     host.store.set("plan-gate:gone", { requested: ["ulw-plan"] })
-    host.store.set("plan-review:gone", "Review the work plan at /repo/.omo/plans/a.md for contradictions and blocking issues.")
+    host.store.set("plan-review:gone", "Review the work plan at /repo/.opencode-omo/plans/a.md for contradictions and blocking issues.")
     // 첫 `storage.scan`은 `plan-gate:` 키의 정리가 부른다.
     host.failNext("storage.scan")
     const warnings: unknown[] = []

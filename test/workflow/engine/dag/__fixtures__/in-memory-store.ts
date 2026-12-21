@@ -53,7 +53,7 @@ function clone<T>(value: T): T {
 }
 
 export function createInMemoryDagStore(
-  stateDir = "/memory/.omo/senpi-task",
+  stateDir = "/memory/.opencode-omo/senpi-task",
   now: () => number = Date.now,
 ): DagFileStore {
   const paths = createDagStorePaths(stateDir)

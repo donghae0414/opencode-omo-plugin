@@ -80,7 +80,7 @@ async function isUserPrompt(session: Context["session"], event: SessionPrompt) {
 
 /**
  * plan 게이트와 plan-reviewer 호출 정책을 등록하고 세션별 상태를 돌려준다. `planArtifactReferences()`는 plan-reviewer 계약이
- * 경로 없는 호출의 계획을 고를 때만 쓴다. ulw-execute는 이 상태로 계획을 고르지 않는다(.omo/plans 목록, 인자, Boulder로 고른다).
+ * 경로 없는 호출의 계획을 고를 때만 쓴다. ulw-execute는 이 상태로 계획을 고르지 않는다(.opencode-omo/plans 목록, 인자, Boulder로 고른다).
  * `swept`는 시작할 때 하는 키 정리가 끝나면 풀린다.
  */
 export async function registerPlanGate(ctx: Context, warn: Warn) {

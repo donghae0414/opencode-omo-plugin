@@ -34,9 +34,9 @@ task_send continues an existing child; task always spawns.
 Prompts MUST be in English.`
 
 export const planGatedLine = (names: readonly string[]) =>
-  `  Plan-gated agents (spawnable only after the user explicitly requests the ulw-plan workflow, a .omo/plans/*.md plan artifact was touched in this session, and ulw-execute was never invoked): ${names.join(", ")}`
+  `  Plan-gated agents (spawnable only after the user explicitly requests the ulw-plan workflow, a .opencode-omo/plans/*.md plan artifact was touched in this session, and ulw-execute was never invoked): ${names.join(", ")}`
 export const PLAN_REVIEWER_ONE_SHOT_LINE =
-  "  plan-reviewer is one-shot: spawn it, read task_output, optionally task_cancel; task_send is always refused. The harness replaces the plan-reviewer spawn prompt with the canonical plan-review contract (one .omo/plans/*.md path only) - any other prompt content is discarded, so pass the plan path and nothing else."
+  "  plan-reviewer is one-shot: spawn it, read task_output, optionally task_cancel; task_send is always refused. The harness replaces the plan-reviewer spawn prompt with the canonical plan-review contract (one .opencode-omo/plans/*.md path only) - any other prompt content is discarded, so pass the plan path and nothing else."
 
 // opencode core util/wildcard.ts의 `match`와 같다. `*`는 아무 문자열, `?`는 한 문자이고, 끝의 " *"는 인자가 없는 경우도 받는다.
 function wildcard(input: string, pattern: string) {

@@ -356,7 +356,7 @@ test("#given a workflow node session without parentID #when it calls task at max
 test("#given a plan-reviewer spawn with load_skills #when run #then omo's contract path loads no skill", async () => {
   const { deps, call, sessions } = fixture()
 
-  await runTaskTool(deps, { prompt: "review .omo/plans/x.md", subagent_type: "plan-reviewer", load_skills: ["probe-skill"], run_in_background: true }, call)
+  await runTaskTool(deps, { prompt: "review .opencode-omo/plans/x.md", subagent_type: "plan-reviewer", load_skills: ["probe-skill"], run_in_background: true }, call)
 
-  expect(sessions.startedSpecs[0]?.prompt).toBe("review .omo/plans/x.md")
+  expect(sessions.startedSpecs[0]?.prompt).toBe("review .opencode-omo/plans/x.md")
 })

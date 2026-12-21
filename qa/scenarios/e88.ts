@@ -8,7 +8,7 @@ import type { QaHost } from "../lib/e2e-host.ts"
 // 붙이고, `kv/sql.ts`의 `kv` 테이블은 값을 JSON 텍스트로 둔다. 네임스페이스가 틀리면 정리가 아무 키도 지우지 않아서 확인이 실패한다.
 const PLUGIN_ID = "opencode-omo-plugin"
 const NAMESPACE = `plugin:${PLUGIN_ID.split("").map((char) => char.charCodeAt(0).toString(16).padStart(4, "0")).join("")}:`
-const CONTRACT = "Review the work plan at /repo/.omo/plans/e88.md for contradictions and blocking issues."
+const CONTRACT = "Review the work plan at /repo/.opencode-omo/plans/e88.md for contradictions and blocking issues."
 const SWEEP_DEADLINE_MS = 30_000
 
 function keysOf(host: QaHost, prefix: string) {

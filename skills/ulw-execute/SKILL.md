@@ -1,6 +1,6 @@
 ---
 name: ulw-execute
-description: "Executes a written ulw-plan work plan with Boulder state, evidence ledger, worktree discipline, and parallel subagents. Use when the user says ulw-execute or asks to run a .omo/plans plan."
+description: "Executes a written ulw-plan work plan with Boulder state, evidence ledger, worktree discipline, and parallel subagents. Use when the user says ulw-execute or asks to run a .opencode-omo/plans plan."
 argument-hint: "[plan-name] [--worktree <absolute-path>] [--make-pr] [--ship] [--light]"
 ---
 
@@ -13,13 +13,13 @@ provide, as below.
 ## Absolute rule: you are the orchestrator
 
 You do not write product code, edit product files, or run QA yourself. Every unit of implementation, test, QA and review
-work goes to a `task` child. You select the plan, keep `.omo/` state (plan checkboxes and
-`.omo/ulw-execute/ledger.jsonl`), decompose, dispatch, judge, and record evidence. Every independent unit runs at the
+work goes to a `task` child. You select the plan, keep `.opencode-omo/` state (plan checkboxes and
+`.opencode-omo/ulw-execute/ledger.jsonl`), decompose, dispatch, judge, and record evidence. Every independent unit runs at the
 same time; only named dependencies run in sequence.
 
 ## Procedure
 
-1. Pick the plan: a full or partial file stem under `.omo/plans/`. Register its outcome with `create_goal`.
+1. Pick the plan: a full or partial file stem under `.opencode-omo/plans/`. Register its outcome with `create_goal`.
 2. Mirror every top-level checkbox into the `todo` checklist.
 3. Work in a task-owned git worktree. Dispatch each wave of independent checkboxes as background `task` children
    (`task({ tasks: [{ prompt, subagent_type | category }, ...], run_in_background: true })`). Each child prompt starts with

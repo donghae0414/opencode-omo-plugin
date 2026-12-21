@@ -1934,7 +1934,7 @@ describe("DAG scheduler node spawn policy", () => {
   test("#given a policy that forces the prompt #when the node starts #then the child receives the forced prompt", async () => {
     // given
     const manager = new FakeTaskManager()
-    const canonical = "Review the work plan at .omo/plans/x.md for contradictions and blocking issues."
+    const canonical = "Review the work plan at .opencode-omo/plans/x.md for contradictions and blocking issues."
     const { scheduler } = schedulerFixture(
       definition([{ id: "review", prompt: "caller wording", subagent_type: "plan-reviewer" }]),
       manager,

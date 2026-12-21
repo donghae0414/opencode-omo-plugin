@@ -199,7 +199,7 @@ export async function e117(host: QaHost) {
   await host.events()
 
   await host.prompt(session, once({ subagent_type: "librarian", prompt: "Reply OK.", run_in_background: true }))
-  await host.prompt(session, once({ subagent_type: "plan-reviewer", prompt: ".omo/plans/e117.md", run_in_background: true }))
+  await host.prompt(session, once({ subagent_type: "plan-reviewer", prompt: ".opencode-omo/plans/e117.md", run_in_background: true }))
 
   const results = await taskResults(host, session, "parent")
   host.observations.taskResults = results

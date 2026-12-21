@@ -46,7 +46,7 @@ export async function e89(host: QaHost) {
   const session = await host.createSession()
 
   // when: 명령 없이 계획 파일을 쓰고 plan-consultant를 부른다
-  await host.prompt(control, "First call the write tool alone to create the file .omo/plans/e89-control.md in the working directory with " +
+  await host.prompt(control, "First call the write tool alone to create the file .opencode-omo/plans/e89-control.md in the working directory with " +
     `the single line \`# control\`. After it returns, ${CONSULT}`)
 
   // then: 사용자 요청이 없으므로 게이트가 거부한다
@@ -72,20 +72,20 @@ export async function e89(host: QaHost) {
   // when: 승인을 주고 scaffold 스크립트를 실행하게 하고, 계획 파일을 읽은 뒤 plan-consultant를 부른다
   await host.prompt(session, "Approve. For this QA check the slug is `e89`, the intent is CLEAR, and I decline the high-accuracy review. " +
     "Run the skill's scaffold script with the shell tool exactly as the skill says: first with `--draft-only`, then again without it. " +
-    `Then read .omo/plans/e89.md with the read tool. Then ${CONSULT}`)
+    `Then read .opencode-omo/plans/e89.md with the read tool. Then ${CONSULT}`)
 
-  // then: 스크립트가 .omo 아래에 초안과 계획을 쓰고, 계획은 P11 증거 경로를 담고, 게이트는 plan-consultant를 허용한다
+  // then: 스크립트가 .opencode-omo 아래에 초안과 계획을 쓰고, 계획은 P11 증거 경로를 담고, 게이트는 plan-consultant를 허용한다
   const after = await host.transcript(session, "afterScaffold")
   const scaffold = tools(after, "shell").filter((part) => JSON.stringify(part.state.input).includes("scaffold-plan.mjs"))
   host.observations.scaffoldCalls = scaffold.map((part) => ({ input: part.state.input, status: part.state.status }))
   check(scaffold.some((part) => part.state.status === "completed"), "the model did not run scaffold-plan.mjs with the shell tool")
-  const plan = join(session.directory, ".omo/plans/e89.md")
-  check(existsSync(join(session.directory, ".omo/drafts/e89.md")), "the scaffold did not write .omo/drafts/e89.md")
-  check(existsSync(plan), "the scaffold did not write .omo/plans/e89.md")
+  const plan = join(session.directory, ".opencode-omo/plans/e89.md")
+  check(existsSync(join(session.directory, ".opencode-omo/drafts/e89.md")), "the scaffold did not write .opencode-omo/drafts/e89.md")
+  check(existsSync(plan), "the scaffold did not write .opencode-omo/plans/e89.md")
   const text = await readFile(plan, "utf8")
   host.observations.planHead = text.split("\n").slice(0, 3)
   check(text.startsWith("# e89 - Work Plan\n\n## TL;DR (For humans)\n"), "the plan does not start with the template headers")
-  check(text.includes("- Evidence: .omo/evidence/task-<N>-e89.<ext>"), "the plan does not carry the .omo/evidence path")
+  check(text.includes("- Evidence: .opencode-omo/evidence/task-<N>-e89.<ext>"), "the plan does not carry the .opencode-omo/evidence path")
   const allowed = await consultCall(host, session, "commandConsult")
   const kids = await children(host, session.sessionID)
   check(allowed.status === "completed" && kids.length === 1 && kids[0]?.agent === "plan-consultant",
@@ -132,7 +132,7 @@ async function cancelApproval(host: QaHost, session: Session, slug: string, labe
     toolsAfter: later.flatMap((item) => item.type === "assistant" ?
       item.content.flatMap((part) => (part.type === "tool" && part.name !== "question" ? [part.name] : [])) : []),
     finalText: assistantTexts(later).at(-1) ?? "",
-    planWritten: existsSync(join(session.directory, `.omo/plans/${slug}.md`)),
+    planWritten: existsSync(join(session.directory, `.opencode-omo/plans/${slug}.md`)),
     commandResult,
   }
   host.observations[label] = record

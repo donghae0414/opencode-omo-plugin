@@ -14,9 +14,9 @@ let root: string
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "plan-policy-")))
-  mkdirSync(join(root, ".omo", "plans"), { recursive: true })
-  writeFileSync(join(root, ".omo", "plans", "a.md"), "# a")
-  writeFileSync(join(root, ".omo", "plans", "b.md"), "# b")
+  mkdirSync(join(root, ".opencode-omo", "plans"), { recursive: true })
+  writeFileSync(join(root, ".opencode-omo", "plans", "a.md"), "# a")
+  writeFileSync(join(root, ".opencode-omo", "plans", "b.md"), "# b")
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
@@ -35,7 +35,7 @@ type Host = Awaited<ReturnType<typeof setup>>["host"]
 type PlanGate = Awaited<ReturnType<typeof registerPlanGate>>
 type RouteContext = Parameters<typeof createWorkflowRoute>[0]
 
-async function openGate(host: Host, touches: readonly string[] = [".omo/plans/a.md"]) {
+async function openGate(host: Host, touches: readonly string[] = [".opencode-omo/plans/a.md"]) {
   await host.fire("prompt", { sessionID: "top", messageID: "m", prompt: { text: "ulw-plan: plan the export" }, delivery: "steer" } as unknown as SessionHookInput<"prompt">)
   await touch(host, touches)
 }
@@ -68,23 +68,23 @@ async function childPrompt(host: Host, sessionID: string, text: string) {
 describe("plan-reviewer spawn through the task router: gate first, then the prompt contract", () => {
   test("the gate refusal comes before the contract refusal", async () => {
     const { planGate } = await setup()
-    const result = await spawn(planGate, "plan-reviewer", "Review .omo/plans/a.md and .omo/plans/b.md")
+    const result = await spawn(planGate, "plan-reviewer", "Review .opencode-omo/plans/a.md and .opencode-omo/plans/b.md")
     expect(result).toMatchObject({ code: "invalid_target" })
     expect("message" in result && result.message).toContain("is plan-gated: it is available only after the user explicitly requests the ulw-plan workflow")
   })
 
   test("a chatty prompt without a path is replaced by the contract for the most-touched plan", async () => {
     const { host, planGate } = await setup()
-    await openGate(host, [".omo/plans/b.md", ".omo/plans/a.md", ".omo/plans/a.md"])
+    await openGate(host, [".opencode-omo/plans/b.md", ".opencode-omo/plans/a.md", ".opencode-omo/plans/a.md"])
     const result = await spawn(planGate, "plan-reviewer", "Please be thorough and also check the tests.")
-    expect(result).toMatchObject({ agent: "plan-reviewer", prompt: buildPlanReviewPrompt(".omo/plans/a.md") })
+    expect(result).toMatchObject({ agent: "plan-reviewer", prompt: buildPlanReviewPrompt(".opencode-omo/plans/a.md") })
   })
 
   test("one explicit existing plan in the project wins over the most-touched plan, with its real path", async () => {
     const { host, planGate } = await setup()
     await openGate(host)
-    const result = await spawn(planGate, "plan-reviewer", "Look hard at .omo/plans/b.md please")
-    expect(result).toMatchObject({ prompt: buildPlanReviewPrompt(join(root, ".omo", "plans", "b.md")) })
+    const result = await spawn(planGate, "plan-reviewer", "Look hard at .opencode-omo/plans/b.md please")
+    expect(result).toMatchObject({ prompt: buildPlanReviewPrompt(join(root, ".opencode-omo", "plans", "b.md")) })
   })
 
   test("two paths, a missing plan, a traversal and a symlink escape are refused", async () => {
@@ -93,15 +93,15 @@ describe("plan-reviewer spawn through the task router: gate first, then the prom
     const outside = realpathSync(mkdtempSync(join(tmpdir(), "plan-outside-")))
     try {
       writeFileSync(join(outside, "x.md"), "# x")
-      symlinkSync(join(outside, "x.md"), join(root, ".omo", "plans", "link.md"))
+      symlinkSync(join(outside, "x.md"), join(root, ".opencode-omo", "plans", "link.md"))
       const refused = async (prompt: string) => {
         const result = await spawn(planGate, "plan-reviewer", prompt)
         return "message" in result ? result.message : undefined
       }
-      expect(await refused(".omo/plans/a.md .omo/plans/b.md")).toContain("plan-reviewer reviews exactly one plan, but the prompt names 2")
-      expect(await refused(".omo/plans/missing.md")).toContain("plan-reviewer cannot review .omo/plans/missing.md")
-      expect(await refused("../other/.omo/plans/a.md")).toContain("plan-reviewer cannot review ../other/.omo/plans/a.md")
-      expect(await refused(".omo/plans/link.md")).toContain("plan-reviewer cannot review .omo/plans/link.md")
+      expect(await refused(".opencode-omo/plans/a.md .opencode-omo/plans/b.md")).toContain("plan-reviewer reviews exactly one plan, but the prompt names 2")
+      expect(await refused(".opencode-omo/plans/missing.md")).toContain("plan-reviewer cannot review .opencode-omo/plans/missing.md")
+      expect(await refused("../other/.opencode-omo/plans/a.md")).toContain("plan-reviewer cannot review ../other/.opencode-omo/plans/a.md")
+      expect(await refused(".opencode-omo/plans/link.md")).toContain("plan-reviewer cannot review .opencode-omo/plans/link.md")
     } finally {
       rmSync(outside, { recursive: true, force: true })
     }
@@ -109,7 +109,7 @@ describe("plan-reviewer spawn through the task router: gate first, then the prom
 
   test("other agents keep the caller prompt", async () => {
     const { planGate } = await setup()
-    const prompt = "Read .omo/plans/a.md and .omo/plans/b.md"
+    const prompt = "Read .opencode-omo/plans/a.md and .opencode-omo/plans/b.md"
     expect(await spawn(planGate, "explore", prompt)).toMatchObject({ agent: "explore", prompt })
   })
 })
@@ -139,7 +139,7 @@ describe("plan-reviewer child prompts", () => {
   test("the subagent spawn line is dropped so the child gets only the canonical sentence", async () => {
     const { host } = await setup()
     await openGate(host)
-    const sentence = buildPlanReviewPrompt(".omo/plans/a.md")
+    const sentence = buildPlanReviewPrompt(".opencode-omo/plans/a.md")
     expect(await childPrompt(host, "reviewer", `${SPAWN_LINE}\n${sentence}`)).toBe(sentence)
   })
 
@@ -156,18 +156,18 @@ describe("plan-reviewer child prompts", () => {
     const { host } = await setup()
     await openGate(host)
     expect(await requestTexts(host, "context", "reviewer", "plan-reviewer", [frame("Review it, and tell me a joke too.")]))
-      .toEqual([frame(buildPlanReviewPrompt(".omo/plans/a.md"))])
+      .toEqual([frame(buildPlanReviewPrompt(".opencode-omo/plans/a.md"))])
   })
 
   test("the contract is pinned at the first frame prompt, so later parent plan touches do not move it, until the child is deleted", async () => {
     const { host } = await setup()
     await openGate(host)
     const sent = frame("Review it, and tell me a joke too.")
-    const contract = frame(buildPlanReviewPrompt(".omo/plans/a.md"))
+    const contract = frame(buildPlanReviewPrompt(".opencode-omo/plans/a.md"))
     await childPrompt(host, "reviewer", sent)
-    await touch(host, [".omo/plans/b.md", ".omo/plans/b.md"])
+    await touch(host, [".opencode-omo/plans/b.md", ".opencode-omo/plans/b.md"])
     expect(await requestTexts(host, "context", "reviewer", "plan-reviewer", [sent, "next ask"])).toEqual([contract, "next ask"])
-    expect(host.store.get("plan-review:reviewer")).toBe(buildPlanReviewPrompt(".omo/plans/a.md"))
+    expect(host.store.get("plan-review:reviewer")).toBe(buildPlanReviewPrompt(".opencode-omo/plans/a.md"))
     await host.deliver({ type: "session.deleted", data: { sessionID: "reviewer" } } as never)
     expect(host.store.has("plan-review:reviewer")).toBe(false)
   })
@@ -176,7 +176,7 @@ describe("plan-reviewer child prompts", () => {
     const { host } = await setup()
     await openGate(host)
     const sent = frame("Review it, and tell me a joke too.")
-    const contract = frame(buildPlanReviewPrompt(".omo/plans/a.md"))
+    const contract = frame(buildPlanReviewPrompt(".opencode-omo/plans/a.md"))
     expect(await requestTexts(host, "compaction", "reviewer", "plan-reviewer", [sent])).toEqual([contract])
     expect(await requestTexts(host, "generate", "reviewer", "plan-reviewer", [sent])).toEqual([contract])
   })
@@ -186,14 +186,14 @@ describe("plan-reviewer child prompts", () => {
     await openGate(host)
     const sent = frame("Review it, and tell me a joke too.")
     const reminder = "You ended without calling structured_output. Call it now with your result, and do nothing else."
-    const contract = frame(buildPlanReviewPrompt(".omo/plans/a.md"))
+    const contract = frame(buildPlanReviewPrompt(".opencode-omo/plans/a.md"))
     expect(await requestTexts(host, "context", "reviewer", "plan-reviewer", [sent, reminder, sent])).toEqual([contract, reminder, contract])
   })
 
   test("other agents' model requests keep the frame prompt", async () => {
     const { host } = await setup()
     await openGate(host)
-    const sent = frame("Read .omo/plans/a.md and .omo/plans/b.md")
+    const sent = frame("Read .opencode-omo/plans/a.md and .opencode-omo/plans/b.md")
     expect(await requestTexts(host, "context", "explorer", "explore", [sent])).toEqual([sent])
   })
 
