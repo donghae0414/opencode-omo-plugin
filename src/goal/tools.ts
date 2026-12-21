@@ -25,7 +25,8 @@ const REASON_DESCRIPTION = "Required and non-empty when status is blocked; rejec
 const GET_GOAL_DESCRIPTION = "Get the current goal for this thread, including status, token and elapsed-time usage."
 const TRUNCATION_NOTICE = "Objective was truncated; the full text is not kept."
 
-function snapshot(goal: Goal) {
+/** `get_goal` 결과의 goal이다. ulw-loop의 driver goal 스냅샷도 같은 형식을 쓴다(`src/ulw-loop/toolkit.ts`). */
+export function goalToolSnapshot(goal: Goal) {
   return {
     sessionID: goal.sessionID,
     objective: goal.objective,
@@ -40,7 +41,7 @@ function snapshot(goal: Goal) {
 }
 
 function respond(goal: Goal | undefined, notice?: string) {
-  const response = { goal: goal === undefined ? null : snapshot(goal) }
+  const response = { goal: goal === undefined ? null : goalToolSnapshot(goal) }
   const text = JSON.stringify(response, null, 2)
   return { content: notice === undefined ? text : `${text}\n${notice}`, metadata: response }
 }
