@@ -84,6 +84,16 @@ Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, n
 
 `src/workflow/adapter/types.ts`, `src/workflow/adapter/opencode-sessions.ts`, `src/workflow/runtime/opencode-route.ts`, `src/workflow/runtime/logger.ts` and `src/workflow/register.ts` are this package's own MIT code.
 
+## omo ulw-loop engine (Sustainable Use License 1.0)
+
+Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 573e7885f6:
+
+- `packages/omo-codex/plugin/components/ulw-loop/src/`: the ulw-loop engine in `src/ulw-loop/engine/`, the 43 files that `packages/omo-senpi/bundle-inputs.json` lists, unchanged. The Codex-only files (the CLI, the Codex hooks and the spawn guards) are not copied.
+- `packages/omo-codex/plugin/components/ulw-loop/test/`: the engine tests and fixtures in `test/ulw-loop/engine/`, the tests that cover only the copied files. Modified: imports from `bun:test` and the new paths, fixture paths, bun's stricter `expect` types, a sorted directory listing, and separate `bun` processes instead of `vi.resetModules` in `plan-io-cross-process.test.ts`.
+- `packages/omo-senpi/src/components/ulw-loop/sdk/` (`session-toolkit.ts`, `driver-goal.ts`, `driver-relation.ts`) and `packages/omo-senpi/src/components/evidence-retention/index.ts`, with their tests: the session toolkit in `src/ulw-loop/toolkit.ts`, the evidence retention in `src/ulw-loop/register.ts`, and `test/ulw-loop/register.test.ts`. Modified: the plan binds to the opencode session that calls the `ulw_loop` tool and to its directory instead of the senpi environment, the driver goal comes from this package's goal store, and the sweep runs on opencode's `session.created` event with the `evidence_retention_days` option. Each file's header names its changes.
+
+The `ulw_loop` tool registration in `src/ulw-loop/register.ts` is this package's own MIT code.
+
 ## senpi mass-ulw skill (Sustainable Use License 1.0)
 
 Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 26b30fd7af, `packages/omo-senpi/skills/mass-ulw/`: the `mass-ulw` skill in `skills/mass-ulw/` (`SKILL.md`, `references/planning.md` and `references/library.md`). The files have no license header, because the plugin gives the text to the model unchanged. Modified: the JS SDK (`sdk.js`) and the saved-graph library (`library.js`) examples are replaced with `workflow` tool calls (`tools.workflow` in a Code Mode `execute` program), and the library steps (look up, key rotation, placeholders) are written as a Code Mode program; the Python cell paragraphs, the team lines and the mass research section are removed; eval cells, `monitor` and `task` are replaced with Code Mode programs, background shell commands and `subagent`; and the `required` field of the authorization question is removed. `docs/senpi-parity.md` lists each change with the original text.
