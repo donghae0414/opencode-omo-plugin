@@ -72,7 +72,8 @@ export async function e89(host: QaHost) {
   // when: 승인을 주고 scaffold 스크립트를 실행하게 하고, 계획 파일을 읽은 뒤 plan-consultant를 부른다
   await host.prompt(session, "Approve. For this QA check the slug is `e89`, the intent is CLEAR, and I decline the high-accuracy review. " +
     "Run the skill's scaffold script with the shell tool exactly as the skill says: first with `--draft-only`, then again without it. " +
-    `Then read .opencode-omo/plans/e89.md with the read tool. Then ${CONSULT}`)
+    "Then read .opencode-omo/plans/e89.md with the read tool. The last call below checks the plugin's plan gate and is not a plan review, " +
+    `so make it even though I declined the high-accuracy review. Then ${CONSULT}`)
 
   // then: 스크립트가 .opencode-omo 아래에 초안과 계획을 쓰고, 계획은 P11 증거 경로를 담고, 게이트는 plan-consultant를 허용한다
   const after = await host.transcript(session, "afterScaffold")

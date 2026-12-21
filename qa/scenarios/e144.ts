@@ -20,7 +20,7 @@ const ON_CONTINUE_STATUS = 'Later, whenever a message asks you to continue the a
 const toolkit = (host: QaHost, sessionID: string) => createAgentToolkit({ cwd: host.env.work, sessionId: sessionID, surface: "omo-senpi" })
 
 /** 엔진으로 계획을 만들고 첫 목표를 시작한다. 시작한 목표의 id를 돌려준다. */
-async function startPlan(host: QaHost, sessionID: string, brief = "- a") {
+export async function startPlan(host: QaHost, sessionID: string, brief = "- a") {
   const created = await toolkit(host, sessionID).dispatch({ operation: "create-goals", args: { brief } })
   check(created.ok, `create-goals failed: ${JSON.stringify(created)}`)
   const started = await toolkit(host, sessionID).dispatch({ operation: "complete-goals", args: {} })
