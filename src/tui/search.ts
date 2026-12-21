@@ -4,9 +4,18 @@
  */
 export type SearchRow = { readonly lead: string; readonly text: string }
 
-/** 패널을 그리는 host 테마 토큰이다. dialog 표면의 값을 쓴다. */
+/**
+ * 패널을 그리는 host 테마 토큰이다. dialog 표면의 값을 쓴다. `faint`, `feedback`, `action`은 task 카드의 줄 색이다
+ * (`src/tui/tasks.tsx`).
+ */
 export type SearchTheme<Color> = {
-  readonly text: { readonly base: Color; readonly muted: Color }
+  readonly text: {
+    readonly base: Color
+    readonly muted: Color
+    readonly faint: Color
+    readonly feedback: { readonly error: { readonly base: Color } }
+    readonly action: { readonly primary: { readonly selected: Color } }
+  }
   readonly background: { readonly base: Color }
   readonly scrollbar: { readonly base: Color }
 }

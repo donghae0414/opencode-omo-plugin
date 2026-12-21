@@ -78,9 +78,90 @@ export const todoRpc = Rpc.define({
       schema: {
         type: "object",
         required: ["sessionID", "variant", "title", "message"],
-        properties: { sessionID: text, variant: { enum: ["info", "warning"] }, title: text, message: text, kind: { enum: ["search", "dag"] } },
+        properties: { sessionID: text, variant: { enum: ["info", "warning"] }, title: text, message: text, kind: { enum: ["search", "dag", "tasks"] } },
       },
     },
+  },
+})
+
+/** omo side panel `PanelChildStatus`이다(`src/task/surfaces.ts`). */
+export const TASK_CHILD_STATUSES = ["queued", "running", "resuming", "ending", "finished", "failed", "cancelled"] as const
+export type TaskChildStatus = (typeof TASK_CHILD_STATUSES)[number]
+
+/** sidebar task 기록 칸의 자식 하나이다(omo side panel `PanelChild`). 시각은 epoch 밀리초이다. */
+export type TaskChild = {
+  readonly id: string
+  readonly name: string
+  readonly category?: string
+  readonly model?: string
+  readonly status: TaskChildStatus
+  readonly parkedReason?: string
+  readonly host?: string
+  readonly startedAt: number
+  readonly finishedAt?: number
+  readonly turns?: number
+  readonly tokens?: number
+  readonly cost?: number
+}
+
+/** `/task-kill` 선택지 하나이다. `title`은 omo `killOption`의 문장이다. */
+export type TaskKillOption = { readonly taskId: string; readonly title: string }
+
+const number = { type: "number" } as const
+const sessionInput = { type: "object", required: ["sessionID"], properties: { sessionID: text } } as const
+const taskInput = { type: "object", required: ["sessionID", "taskId"], properties: { sessionID: text, taskId: text } } as const
+
+/**
+ * `/task-kill`과 sidebar의 task 기록 칸이 쓰는 RPC이다. 모든 메서드는 `sessionID` 세션의 자식만 다룬다.
+ * - `children`: 기록 칸의 자식(omo `panelChildrenFromRecords`).
+ * - `cancellable`, `cancel`: omo `/task-kill`의 선택지와 취소이다. `cancel`의 `text`는 TUI가 보이는 알림이다.
+ * - `output`: 자식 하나의 전체 기록(omo `readChildOutput`, `task_output` full과 같은 형식).
+ * - 사건 `changed`: 그 세션의 자식 기록이 바뀌었다. TUI는 `children`을 다시 부른다.
+ */
+export const taskRpc = Rpc.define({
+  id: "opencode-omo-plugin-task",
+  methods: {
+    children: {
+      input: sessionInput,
+      output: {
+        type: "object",
+        required: ["children"],
+        properties: {
+          children: {
+            type: "array",
+            items: {
+              type: "object",
+              required: ["id", "name", "status", "startedAt"],
+              properties: {
+                id: text, name: text, category: text, model: text, status: { enum: TASK_CHILD_STATUSES }, parkedReason: text,
+                host: text, startedAt: number, finishedAt: number, turns: number, tokens: number, cost: number,
+              },
+            },
+          },
+        },
+      },
+    },
+    cancellable: {
+      input: sessionInput,
+      output: {
+        type: "object",
+        required: ["tasks"],
+        properties: {
+          tasks: { type: "array", items: { type: "object", required: ["taskId", "title"], properties: { taskId: text, title: text } } },
+        },
+      },
+    },
+    cancel: {
+      input: taskInput,
+      output: { type: "object", required: ["text"], properties: { text } },
+    },
+    output: {
+      input: taskInput,
+      output: { type: "object", required: ["text", "truncated"], properties: { text, truncated: { type: "boolean" } } },
+    },
+  },
+  events: {
+    changed: { schema: sessionInput },
   },
 })
 

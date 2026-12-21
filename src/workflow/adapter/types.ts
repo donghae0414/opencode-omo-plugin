@@ -87,6 +87,8 @@ export type OpencodeTaskManagerDeps = {
   readonly holds: SessionHolds
   readonly hostPid?: number
   readonly now?: () => number
+  /** task 기록을 쓰거나 지운 뒤 그 기록의 부모 세션으로 부른다. TUI의 task 기록 칸이 이것으로 다시 읽는다(`src/task/surfaces.ts`). */
+  readonly recordChanged?: (parentSessionId: string) => void
   /** omo manager 옵션 `ownerProcesses`이다. 이전 호스트의 시작 도장을 읽는 view이다. 없으면 OS(`/proc`)에서 읽는다. */
   readonly ownerProcesses?: OwnerProcessView
 }

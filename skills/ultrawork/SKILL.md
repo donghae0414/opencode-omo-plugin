@@ -419,8 +419,9 @@ Delegate through the `task` tool: `prompt` plus exactly ONE of
 `plan-consultant`, `plan-reviewer` work with zero configuration);
 `run_in_background: true` for parallel waves, `load_skills` to arm a
 child with skills, `name` to track it. Read a child back with
-`task_output`, steer it with `task_send`, end it with `task_cancel`.
-Curated agents are read-only and in-process — they cannot write files.
+`task_output`, steer it with `task_send`, end it with `task_cancel`;
+`/tasks` lists what this session spawned. Curated agents are read-only
+and in-process — they cannot write files.
 
 # Child execution and transitions
 Every child prompt starts with `TASK: <imperative assignment>` and

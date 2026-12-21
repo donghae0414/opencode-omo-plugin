@@ -165,7 +165,10 @@ type Admission = Pick<TaskManager, "findOwnedTasks" | "selfResumeStopPending"> &
   readonly launch: (record: TaskRecord, ticket?: AdmissionTicket) => Promise<string | undefined>
 }
 
-const modelKey = (route: WorkflowNodeRoute) => route.model === undefined ? "default" : route.model.providerID + "/" + route.model.id
+/** 라우트가 모델을 정하지 않은(부모 세션 모델을 쓰는) 자식의 기록 `model`이자 모델 slot 키이다. 실제 모델 이름이 아니다. */
+export const DEFAULT_MODEL_KEY = "default"
+
+const modelKey = (route: WorkflowNodeRoute) => route.model === undefined ? DEFAULT_MODEL_KEY : route.model.providerID + "/" + route.model.id
 
 /** 라우트가 정한 자식의 task record를 만들어 저장한다. task id가 부딪히면 새 id로 다시 만든다. */
 function saveTaskRecord(deps: OpencodeTaskManagerDeps, store: TaskRecordStore, spec: ManagerStartSpec, route: WorkflowNodeRoute,

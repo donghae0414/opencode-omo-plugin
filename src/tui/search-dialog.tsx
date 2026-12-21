@@ -7,8 +7,30 @@ import { useTerminalDimensions } from "@opentui/solid"
 import type { Plugin } from "@opencode/plugin/tui"
 import { For, Show } from "solid-js"
 import type { Notice } from "../goal/notice.ts"
+import type { AgentRowColor } from "./agent-rows.ts"
 import { searchRows } from "./search.ts"
-import type { SearchTheme } from "./search.ts"
+import type { SearchRow, SearchTheme } from "./search.ts"
+
+/** 패널의 한 줄이다. `color`가 없으면 본문 색이다. task 카드는 omo side panel의 색 이름을 준다. */
+export type PanelRow = SearchRow & { readonly color?: AgentRowColor }
+
+export function rowColor<Color>(theme: SearchTheme<Color>, color: AgentRowColor | undefined): Color {
+  switch (color) {
+    case undefined:
+    case "text":
+      return theme.text.base
+    case "muted":
+      return theme.text.muted
+    case "dim":
+      return theme.text.faint
+    case "error":
+      return theme.text.feedback.error.base
+    case "accent":
+      return theme.text.action.primary.selected
+    default:
+      return color satisfies never
+  }
+}
 
 type Context = Plugin.Context
 
@@ -37,7 +59,7 @@ const HINTS = [
  * `/search` 결과 텍스트를 그대로 보이는 본문과 그 스크롤 키이다. 일치 표시 `**`는 omo 텍스트 그대로 보이고 따로 칠하지 않는다
  * (`search.ts` 참고). 닫는 키(Esc)는 host의 것이다.
  */
-export function SearchDialog(props: { readonly context: SearchDialogContext; readonly title: string; readonly message: string }) {
+export function SearchDialog(props: { readonly context: SearchDialogContext; readonly title: string; readonly rows: readonly PanelRow[] }) {
   const theme = props.context.theme.surface("dialog")
   const dimensions = useTerminalDimensions()
   let scroll: ScrollBoxRenderable | undefined
@@ -76,16 +98,16 @@ export function SearchDialog(props: { readonly context: SearchDialogContext; rea
       >
         {/* 오른쪽의 빈 열 하나가 텍스트와 스크롤 막대를 나눈다. */}
         <box paddingRight={1}>
-          <For each={searchRows(props.message)}>
+          <For each={props.rows}>
             {(row) => (
               <box flexDirection="row" minHeight={1}>
                 {/* 빈 텍스트도 한 열을 가진다. 그래서 줄 앞부분이 있을 때만 그린다. */}
                 <Show when={row.lead}>
-                  <text flexShrink={0} fg={theme.text.base}>
+                  <text flexShrink={0} fg={rowColor(theme, row.color)}>
                     {row.lead}
                   </text>
                 </Show>
-                <text flexGrow={1} wrapMode="word" fg={theme.text.base}>
+                <text flexGrow={1} wrapMode="word" fg={rowColor(theme, row.color)}>
                   {row.text}
                 </text>
               </box>
@@ -113,6 +135,11 @@ export function SearchDialog(props: { readonly context: SearchDialogContext; rea
  * host는 새 dialog를 늘 medium 크기로 연다. 그래서 크기는 연 뒤에 정한다.
  */
 export function showSearchDialog(context: SearchDialogContext, notice: Pick<Notice, "title" | "message">) {
-  context.ui.dialog.show(() => <SearchDialog context={context} title={notice.title} message={notice.message} />)
+  showPanel(context, notice.title, searchRows(notice.message))
+}
+
+/** 줄을 같은 스크롤 패널로 연다. task 카드(`src/tui/tasks.tsx`)도 이것을 쓴다. */
+export function showPanel(context: SearchDialogContext, title: string, rows: readonly PanelRow[]) {
+  context.ui.dialog.show(() => <SearchDialog context={context} title={title} rows={rows} />)
   context.ui.dialog.set({ size: "xlarge", centered: true })
 }

@@ -20,6 +20,7 @@ import { WORKFLOW_TOOL_NAME } from "./tool/dag-tool"
 import { registerDagCommand } from "./dag-commands"
 import { createWorkflowStatusFeed } from "./status-feed"
 import { registerTaskControlTools, registerTaskTool, TASK_TOOL_NAME } from "../task/register"
+import { registerTaskSurfaces } from "../task/surfaces"
 import { createTranscriptReader, createWorkflowSessionPort } from "./adapter/opencode-sessions"
 
 type Dependencies = {
@@ -34,6 +35,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
   const projectDir = ctx.location.directory
   let holdChanged = (_sessionID: string, _change: SessionHoldChange): void => undefined
   let runChanged = (_sessionID: string): void => undefined
+  let recordChanged = (_sessionID: string): void => undefined
   const stateDir = resolveStateDir({ project_dir: projectDir, task: settings.task })
   const holds = new SessionHolds(ctx.storage, (sessionID, change) => holdChanged(sessionID, change), deps.warn,
     pauseRecorded(stateDir))
@@ -74,6 +76,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
     resumeChildren: settings.task.resume_children,
     agents: settings.agents,
     warn: deps.warn,
+    recordChanged: (parentSessionId) => recordChanged(parentSessionId),
   })
   const logMessage = (message: string, context?: Readonly<Record<string, unknown>>) =>
     context === undefined ? message : `${message} ${JSON.stringify(context)}`
@@ -104,6 +107,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
   })
   let stopUserStop = (): void => undefined
   let status: ReturnType<typeof createWorkflowStatusFeed> | undefined
+  let surfaces: Awaited<ReturnType<typeof registerTaskSurfaces>> | undefined
   try {
     const rpc = await ctx.rpc.register(workflowRpc, {
       async status(input) {
@@ -136,12 +140,17 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
         return loadSkills(names, projectDir)
       },
     })
+    const readTranscript = createTranscriptReader(ctx.session)
     await registerTaskControlTools(ctx, {
-      manager: taskManager, lookup: taskManager.lookup, readTranscript: createTranscriptReader(ctx.session),
+      manager: taskManager, lookup: taskManager.lookup, readTranscript,
       disabled: settings.disabledTools, warn: deps.warn,
     })
+    // `/tasks`, `/task-kill`의 선택지와 취소, sidebar의 task 기록 칸이다. workflow 노드의 기록도 같은 저장소에 있으므로 omo처럼 같이 보인다.
+    surfaces = await registerTaskSurfaces(ctx, { manager: taskManager, readTranscript, notify: deps.notify, warn: deps.warn })
+    recordChanged = surfaces.changed
   } catch (error) {
     stopUserStop()
+    surfaces?.dispose()
     status?.dispose()
     runtime.dispose()
     taskManager.dispose()
@@ -154,6 +163,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
       await wake.drain()
       await holds.settled()
     } finally {
+      surfaces?.dispose()
       status?.dispose()
       runtime.dispose()
       taskManager.dispose()

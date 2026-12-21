@@ -61,7 +61,8 @@ const OMO_DIRECTIVE_LINES = [
   "queries, `task(...)` spawns",
   "Spawn independent `task(...)` children in the same",
   "Delegate through the `task` tool: `prompt` plus exactly ONE of",
-  "`task_output`, steer it with `task_send`, end it with `task_cancel`.",
+  "`task_output`, steer it with `task_send`, end it with `task_cancel`;",
+  "`/tasks` lists what this session spawned. Curated agents are read-only",
   "1. Spawn a reviewer child via `task` with",
 ]
 const OMO_MASS_ULW_LINE = "For fully independent workers, plain parallel `task` spawns are simpler."

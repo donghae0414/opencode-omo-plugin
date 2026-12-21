@@ -13,7 +13,7 @@ import { children, once, parentReported, reportOf, taskResults } from "./e113.ts
 // E124~E128은 P2 도구(task_send, task_output, task_cancel)와 task 자식의 재시작 복구를 실제 opencode serve에서 본다.
 // 판정은 모델의 답이 아니라 도구 결과, 세션 목록, 부모 기록의 보고, task 기록 파일로 한다.
 
-const call = (tool: string, args: Readonly<Record<string, unknown>>, then = "Then end your turn without any other tool call.") =>
+export const call = (tool: string, args: Readonly<Record<string, unknown>>, then = "Then end your turn without any other tool call.") =>
   `Call the ${tool} tool exactly once with these exact arguments: ${JSON.stringify(args)}. ${then}`
 
 const TASK_ID = /st_[0-9a-f]{8}/
@@ -43,7 +43,7 @@ export async function taskRecord(host: QaHost, id: string): Promise<Readonly<Rec
   throw new Error(`no task record for ${id}`)
 }
 
-const reports = (messages: readonly SessionMessageInfo[], childID: string) => messages.flatMap((message) =>
+export const reports = (messages: readonly SessionMessageInfo[], childID: string) => messages.flatMap((message) =>
   message.type === "synthetic" && message.text.includes(`<background-result kind="subagent" sessionID="${childID}"`) ? [message.text] : [])
 
 // E124: 실행 중인 자식에 task_send는 steer로 들어가고, 끝난 자식에 task_send는 같은 세션을 다시 살린다. 서버를 정상 종료로 다시 시작한 뒤에도

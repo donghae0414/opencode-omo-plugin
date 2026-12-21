@@ -26,7 +26,7 @@ function serverWithBuiltinGoal() {
   }
 }
 
-test("claims the sidebar content and the prompt footer status", async () => {
+test("claims the sidebar content, the prompt footer status and the task agents block", async () => {
   // given / when
   const { host } = await launch()
 
@@ -34,6 +34,7 @@ test("claims the sidebar content and the prompt footer status", async () => {
   expect(host.slots.map(({ render: _render, ...placement }) => placement)).toEqual([
     { append: "sidebar.content" },
     { append: "prompt.footer.status" },
+    { append: "sidebar.content" },
   ])
 })
 
@@ -67,6 +68,18 @@ test("shows a pushed /dag text as a dialog on the screen of its session", async 
 
   // when
   await host.publishRpc(todoRpc, "notice", { ...notice, variant: "info", title: "/dag", kind: "dag" })
+
+  // then
+  expect({ dialogs: host.dialogs.length, toasts: host.toasts }).toEqual({ dialogs: 1, toasts: [] })
+})
+
+test("shows a pushed /tasks list as a dialog on the screen of its session", async () => {
+  // given
+  const { host } = await launch()
+  host.navigate({ type: "session", sessionID: "s" })
+
+  // when
+  await host.publishRpc(todoRpc, "notice", { ...notice, variant: "info", title: "/tasks", kind: "tasks" })
 
   // then
   expect({ dialogs: host.dialogs.length, toasts: host.toasts }).toEqual({ dialogs: 1, toasts: [] })

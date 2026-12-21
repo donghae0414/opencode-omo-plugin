@@ -2,6 +2,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import type { Warn } from "./hooks.ts"
 import { createTodoFeed } from "./tui/feed.ts"
 import { TodoSidebar } from "./tui/sidebar.tsx"
+import { createTaskFeed, registerTaskKill, TaskAgents } from "./tui/tasks.tsx"
 import { createWorkflowFeed, WorkflowStatusLine } from "./tui/workflow-status.tsx"
 
 const warn: Warn = (error) => console.warn("opencode-omo-plugin: tui event handler failed", error)
@@ -22,9 +23,17 @@ export default Plugin.define({
       append: "prompt.footer.status",
       render: (props) => <WorkflowStatusLine feed={workflow} theme={context.theme} sessionID={props.sessionID} />,
     })
+    // omo side panel의 AGENTS 칸(이 세션의 task 자식)과 `/task-kill`이다.
+    const tasks = createTaskFeed(context, warn)
+    context.ui.slot({
+      append: "sidebar.content",
+      render: (props) => <TaskAgents feed={tasks} context={context} theme={context.theme} sessionID={props.sessionID} warn={warn} />,
+    })
+    registerTaskKill(context, tasks, warn)
     return () => {
       feed.dispose()
       workflow.dispose()
+      tasks.dispose()
     }
   },
 })
