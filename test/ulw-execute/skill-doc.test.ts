@@ -48,6 +48,7 @@ describe("documented Boulder sample", () => {
     const continuable = findContinuableBoulderWork(cwd, SESSION)
 
     // then
+    expect(boulder.works.w1.active_plan.startsWith(".opencode-omo/plans/")).toBe(true)
     expect(continuable?.work.work_id).toBe("w1")
     expect(continuable?.planPath).toBe(planPath)
     expect(continuable?.checklist.total).toBe(1)
