@@ -103,7 +103,8 @@ export async function setupTodo(ctx: TodoContext, options: SetupOptions = { boot
 type PluginOptions = Options & {
   readonly log?: Log
   /**
-   * 세션의 `task` 자식이나 workflow 노드가 아직 끝나지 않았는지 알린다. task 기록은 workflow가 만든다. 그래서 플러그인은 뒤에 연결한다.
+   * 이 세션의 자식 작업(손자를 포함한 task 기록과 workflow run)이 아직 끝나지 않았는지 알린다(`src/task/surfaces.ts` `hasLiveChildren`).
+   * task 기록과 workflow run은 workflow가 만든다. 그래서 플러그인은 뒤에 연결한다.
    * 없으면 언제나 자식이 없다.
    */
   readonly liveTasks?: (sessionID: string) => boolean
