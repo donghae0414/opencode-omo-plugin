@@ -20,7 +20,11 @@ type Envelope = {
   readonly error?: { readonly code: string; readonly message: string }
 }
 
-const ulw = (args: Readonly<Record<string, unknown>>) => onceTool("ulw_loop", args)
+// PR B부터 활성 계획이 있으면 턴이 끝날 때 ulw-loop 계속 진행이 들어온다. 이 시나리오들은 도구와 엔진을 보므로 모델이 그 요청에서
+// 계획을 바꾸지 않게 한다. 그러면 계속 진행은 같은 상태로 멈춘다(실측: 이 문장이 없으면 모델이 계획을 이어서 checkpoint했다).
+export const ON_CONTINUE_STOP = "If a later message asks you to continue the active ulw-loop run, end your turn without any tool call."
+const ulw = (args: Readonly<Record<string, unknown>>) =>
+  onceTool("ulw_loop", args, `Then end your turn without any other tool call. ${ON_CONTINUE_STOP}`)
 
 type ToolPart = { readonly name: string; readonly state: { readonly status: string; readonly input?: unknown; readonly content?: unknown } }
 
@@ -42,7 +46,7 @@ function envelopeOf(text: string): Envelope | undefined {
  * 둘 중 하나를 고른다(실측: 첫 E138 실행에서 모델이 `tools.ulw_loop(...)`를 부르는 프로그램을 썼고, 프로그램이 돌려준 값은 같은
  * envelope JSON이었다). 그래서 직접 호출의 결과와 `ulw_loop`를 부르는 `execute` 프로그램의 결과를 모두 읽는다.
  */
-async function envelopes(host: QaHost, session: Pick<Session, "sessionID">, label: string) {
+export async function envelopes(host: QaHost, session: Pick<Session, "sessionID">, label: string) {
   const parts = (await host.transcript(session, label)).flatMap((message) => message.type === "assistant"
     ? (message.content as readonly unknown[]).filter((part): part is ToolPart => typeof part === "object" && part !== null &&
       "type" in part && part.type === "tool")
@@ -65,7 +69,9 @@ const planDir = (host: QaHost, sessionID: string) => join(host.env.work, ".openc
 async function startPlan(host: QaHost, session: Session, brief: string) {
   await host.prompt(session, ulw({ operation: "create-goals", args: { brief } }))
   await host.prompt(session, ulw({ operation: "complete-goals" }))
-  const [created, started] = await envelopes(host, session, "start")
+  const results = await envelopes(host, session, "start")
+  const created = results.find((envelope) => envelope.operation === "create-goals")
+  const started = results.find((envelope) => envelope.operation === "complete-goals")
   check(created?.ok === true, `create-goals failed: ${JSON.stringify(created)}`)
   const goalId = started?.result?.goal?.id
   check(started?.ok === true && typeof goalId === "string", `complete-goals did not start a goal: ${JSON.stringify(started)}`)
@@ -80,7 +86,9 @@ export async function e138(host: QaHost) {
   await host.prompt(session, ulw({ operation: "create-goals", args: { brief: "- a\n- b" } }))
   await host.prompt(session, ulw({ operation: "status" }))
 
-  const [created, status] = await envelopes(host, session, "parent")
+  const results = await envelopes(host, session, "parent")
+  const created = results.find((envelope) => envelope.operation === "create-goals")
+  const status = results.find((envelope) => envelope.operation === "status")
   check(created?.ok === true && created.operation === "create-goals", `create-goals failed: ${JSON.stringify(created)}`)
   const goals = join(planDir(host, session.sessionID), "goals.json")
   check(existsSync(goals), `${goals} does not exist`)
@@ -101,7 +109,7 @@ export async function e139(host: QaHost) {
   const program = `await tools.ulw_loop(${JSON.stringify({ operation: "create-goals", args: { brief: "- codemode goal" } })})\n` +
     `return await tools.ulw_loop(${JSON.stringify({ operation: "status" })})`
   await host.prompt(session, `Use the execute tool exactly once with this program, unchanged:\n\n${program}\n\n` +
-    "After the execute call returns, end your turn.")
+    `After the execute call returns, end your turn. ${ON_CONTINUE_STOP}`)
   check(existsSync(join(planDir(host, session.sessionID), "goals.json")), "the ulw_loop calls did not create the session plan")
   const status = (await envelopes(host, session, "results")).filter((envelope) => envelope.operation === "status").at(-1)
   check(status?.ok === true && status.result?.binding?.sessionId === session.sessionID && Array.isArray(status.nextActions),
@@ -134,7 +142,7 @@ export async function e141(host: QaHost) {
     await host.prompt(session, ulw({ operation: "record-evidence", args: { goalId, criterionId, status: "pass", evidence: `E141 ${criterionId} proof` } }))
 
   await host.prompt(session, ulw({ operation: "checkpoint", args: { goalId, status: "complete", evidence: "E141 checkpoint proof" } }))
-  const checkpoint = (await envelopes(host, session, "checkpoint")).at(-1)
+  const checkpoint = (await envelopes(host, session, "checkpoint")).filter((envelope) => envelope.operation === "checkpoint").at(-1)
   check(checkpoint?.ok === true && checkpoint.operation === "checkpoint", `checkpoint failed: ${JSON.stringify(checkpoint)}`)
   const ledger = readFileSync(join(planDir(host, session.sessionID), "ledger.jsonl"), "utf8").trim().split("\n")
     .map((line) => JSON.parse(line) as { readonly kind?: string; readonly codexGoal?: { readonly goal?: Record<string, unknown> } })
@@ -204,7 +212,7 @@ export async function e143(host: QaHost) {
   await host.prompt(session, once({ category: "quick", run_in_background: false, prompt:
     `Call the ulw_loop tool exactly once with ${JSON.stringify({ operation: "status" })}. Then call the ulw_loop tool exactly once with ` +
     `${JSON.stringify({ operation: "create-goals", args: { brief: "- child goal" } })}. Then call the ulw_loop tool exactly once with ` +
-    `${JSON.stringify({ operation: "status" })}. Then reply with the single word E143-CHILD-DONE.` }))
+    `${JSON.stringify({ operation: "status" })}. Then reply with the single word E143-CHILD-DONE. ${ON_CONTINUE_STOP}` }))
   const [child] = await children(host, session.sessionID)
   check(child !== undefined, "the task call made no child session")
   const results = await envelopes(host, { sessionID: child.id }, "child")
