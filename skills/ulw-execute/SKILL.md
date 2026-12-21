@@ -6,7 +6,7 @@ argument-hint: "[plan-name] [--worktree <absolute-path>] [--make-pr] [--ship] [-
 
 # ulw-execute (draft)
 
-This is a draft. senpi's ulw-execute pairs with a continuation hook, Boulder state (`.omo/boulder.json`) and per-step
+This is a draft. senpi's ulw-execute pairs with a continuation hook, Boulder state (`.opencode-omo/boulder.json`) and per-step
 gates that this plugin does not ship yet. Until that port lands, execute a plan with the tools this plugin and opencode
 provide, as below.
 

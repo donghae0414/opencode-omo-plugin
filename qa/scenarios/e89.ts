@@ -85,7 +85,10 @@ export async function e89(host: QaHost) {
   const text = await readFile(plan, "utf8")
   host.observations.planHead = text.split("\n").slice(0, 3)
   check(text.startsWith("# e89 - Work Plan\n\n## TL;DR (For humans)\n"), "the plan does not start with the template headers")
-  check(text.includes("- Evidence: .opencode-omo/evidence/task-<N>-e89.<ext>"), "the plan does not carry the .opencode-omo/evidence path")
+  check(
+    text.includes("- Evidence: <attemptDir>/task-<N>-e89.<ext> (attemptDir = result.currentAttemptDir from ulw_loop({ operation: \"status\" })"),
+    "the plan does not carry the ulw-loop attemptDir evidence path",
+  )
   const allowed = await consultCall(host, session, "commandConsult")
   const kids = await children(host, session.sessionID)
   check(allowed.status === "completed" && kids.length === 1 && kids[0]?.agent === "plan-consultant",
