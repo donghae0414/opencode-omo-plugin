@@ -112,6 +112,7 @@ import { e138, e139, e140, e141, e142, e143 } from "./scenarios/e138.ts"
 import { e144, e145, e146, e147, e148, e150, e151 } from "./scenarios/e144.ts"
 import { E155_CONFIG, e152, e153, e154, e155 } from "./scenarios/e152.ts"
 import { E162_OPTIONS, e156, e157, e158, e159, e160, e161, e162 } from "./scenarios/e156.ts"
+import { e163, e164, e165 } from "./scenarios/e163.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
@@ -133,6 +134,7 @@ const scenarios = {
   E144: e144, E145: e145, E146: e146, E147: e147, E148: e148, E150: e150, E151: e151,
   E152: e152, E153: e153, E154: e154, E155: e155,
   E156: e156, E157: e157, E158: e158, E159: e159, E160: e160, E161: e161, E162: e162,
+  E163: e163, E164: e164, E165: e165,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12는 일부 시나리오만 실행한다. 기본값은 opt-in 시나리오를 뺀 모든 시나리오이다.
@@ -141,10 +143,10 @@ const OPT_IN: ReadonlySet<ID> = new Set(["E45", "E51"])
 // dream 시나리오는 분리된 자식 실행이나 idle 창을 기다리므로 기한을 더 길게 준다. E54는 추출 두 번, 셀 대기, goal, 재시작을 한 실행에서 한다.
 // E55는 facts 추출과 `/people --ask` 자식 턴을 한 실행에서 기다린다.
 // E68~E71은 큰 입력과 모델 압축을 여러 번 한다. E90은 두 세션에서 계획 세션이 승인 질문에 이를 때까지 기다린다.
-const LONG: ReadonlySet<ID> = new Set(["E46", "E47", "E48", "E49", "E50", "E51", "E52", "E54", "E55", "E68", "E69", "E70", "E71", "E72", "E74", "E75", "E77", "E78", "E90", "E95", "E97", "E99", "E103", "E104", "E105", "E106", "E108", "E109", "E110", "E111", "E112", "E113", "E116", "E118", "E119", "E122", "E123", "E124", "E125", "E126", "E127", "E128", "E129", "E131", "E132", "E133", "E134", "E136", "E137", "E141", "E142", "E143", "E144", "E145", "E146", "E147", "E148", "E150", "E151", "E152", "E153", "E154", "E155", "E156", "E157", "E158", "E159", "E160", "E161", "E162"])
+const LONG: ReadonlySet<ID> = new Set(["E46", "E47", "E48", "E49", "E50", "E51", "E52", "E54", "E55", "E68", "E69", "E70", "E71", "E72", "E74", "E75", "E77", "E78", "E90", "E95", "E97", "E99", "E103", "E104", "E105", "E106", "E108", "E109", "E110", "E111", "E112", "E113", "E116", "E118", "E119", "E122", "E123", "E124", "E125", "E126", "E127", "E128", "E129", "E131", "E132", "E133", "E134", "E136", "E137", "E141", "E142", "E143", "E144", "E145", "E146", "E147", "E148", "E150", "E151", "E152", "E153", "E154", "E155", "E156", "E157", "E158", "E159", "E160", "E161", "E162", "E163", "E164", "E165"])
 // E152는 실제 루프 전체(목표, 증거, 게이트 검토 자식, quality gate, goal 완료)를 모델이 한 번에 돈다. 그래서 기한을 25분으로 둔다.
-// 스위트 전체 기한(30분) 안에 들도록 E152는 따로 실행한다.
-const VERY_LONG: ReadonlySet<ID> = new Set(["E152"])
+// 스위트 전체 기한(30분) 안에 들도록 E152는 따로 실행한다. E163~E165는 ulw-execute 실행 전체(계획, worker, 검증, 계속 진행)를 돌므로 같다.
+const VERY_LONG: ReadonlySet<ID> = new Set(["E152", "E163", "E164", "E165"])
 const selected = (Object.keys(scenarios) as ID[])
   .filter(id => process.env.QA_SCENARIOS ? process.env.QA_SCENARIOS.split(",").includes(id) : !OPT_IN.has(id))
 type Attempt = {
