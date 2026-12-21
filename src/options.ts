@@ -31,6 +31,10 @@ export type Settings = {
   readonly ultrawork: boolean
   /** false이면 todo fan-out 리마인더만 끈다. omo의 `omo-senpi-todo-fanout-reminder-disabled` 플래그와 같다. */
   readonly todoFanoutReminder: boolean
+  /** false이면 ulw-loop 계속 진행과 상태 표시를 끈다. `ulw_loop` 도구는 남는다. omo의 `omo-senpi-ulw-loop-disabled` 플래그와 같다. */
+  readonly ulwLoop: boolean
+  /** omo `evidence.retention_days`이다. 세션 시작 때 이보다 오래된 `.omo/evidence/` 폴더를 지운다. 0이면 끈다. */
+  readonly evidenceRetentionDays: number
   /** category 이름별 설정이다. 설정이 없는 category는 키가 없다. */
   readonly categories: Readonly<Record<string, CategorySettings>>
   /** omo.json `exclude_models`이다. memory 모델 사다리의 모든 단에서 뺀다. */
@@ -633,6 +637,19 @@ function readCategories(value: unknown, report: (problem: string) => void): Reco
 }
 
 /** omo.json `exclude_models`이다. 모델 이름 목록이다. */
+const DEFAULT_EVIDENCE_RETENTION_DAYS = 30
+
+/**
+ * omo `resolveEvidenceRetentionDays`(`omo-config-core/src/schema/evidence.ts`)처럼 값이 없으면 30일이다. 정리는 파일을 지우므로 잘못된
+ * 값은 기본값으로 바꾸지 않고 보고한 뒤 정리를 끈다(omo는 읽기 실패 때 정리를 건너뜈다).
+ */
+function readEvidenceRetentionDays(value: unknown, report: (problem: string) => void): number {
+  if (value === undefined) return DEFAULT_EVIDENCE_RETENTION_DAYS
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) return value
+  report('option "evidence_retention_days" must be an integer of 0 or more; evidence retention is off')
+  return 0
+}
+
 function readExcludeModels(value: unknown, report: (problem: string) => void): string[] {
   if (value === undefined) return []
   if (isStringList(value)) return value
@@ -641,7 +658,7 @@ function readExcludeModels(value: unknown, report: (problem: string) => void): s
 }
 
 /**
- * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`, `todo_fanout_reminder`, `categories`, `exclude_models`, `memory`, `task`, `agents`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
+ * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`, `todo_fanout_reminder`, `ulw_loop`, `evidence_retention_days`, `categories`, `exclude_models`, `memory`, `task`, `agents`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
  */
 export function readSettings(options: PluginOptions | undefined, report: (problem: string) => void): Settings {
   const lsp = options?.lsp
@@ -663,11 +680,15 @@ export function readSettings(options: PluginOptions | undefined, report: (proble
   }
   const fanout = options?.todo_fanout_reminder
   if (fanout !== undefined && typeof fanout !== "boolean") report('option "todo_fanout_reminder" must be true or false')
+  const ulwLoop = options?.ulw_loop
+  if (ulwLoop !== undefined && typeof ulwLoop !== "boolean") report('option "ulw_loop" must be true or false')
   return {
     lsp: { enabled, diagnostics },
     disabledTools: new Set(disabledTools),
     ultrawork: readUltrawork(options?.keyword_detector, report),
     todoFanoutReminder: fanout !== false,
+    ulwLoop: ulwLoop !== false,
+    evidenceRetentionDays: readEvidenceRetentionDays(options?.evidence_retention_days, report),
     categories: readCategories(options?.categories, report),
     excludeModels: readExcludeModels(options?.exclude_models, report),
     memory: readMemory(options?.memory, report),

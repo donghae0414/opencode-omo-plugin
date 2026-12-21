@@ -35,6 +35,7 @@ import { createTodoReader } from "./todo/reader.ts"
 import { addTaskSection } from "./todo/system.ts"
 import { registerTodoTool } from "./todo/tool.ts"
 import { createUltraworkMarker, injectUltrawork } from "./ultrawork/inject.ts"
+import { registerUlwLoop } from "./ulw-loop/register.ts"
 
 import { registerWorkflow } from "./workflow/register.ts"
 import { TASK_TOOL_NAME } from "./task/register.ts"
@@ -125,6 +126,9 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
   await registerContinuation(ctx, { reader: todo.reader, store, notify: todo.notify, warn: options.warn, now: options.clock.now })
   builtin.arm()
   const settings = readSettings(ctx.options, (problem) => options.warn(new Error(problem)))
+  await registerUlwLoop(ctx, {
+    store, evidenceRetentionDays: settings.evidenceRetentionDays, now: options.clock.now, warn: options.warn, log: options.log ?? log,
+  })
   const lspTools = enabledLspTools(settings)
   const stopLsp = await registerLspTools(ctx, ctx.location.directory, lspTools, {
     postEdit: postEditDiagnosticsEnabled(settings), warn: options.warn,

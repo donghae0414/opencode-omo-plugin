@@ -70,7 +70,7 @@ async function fixture({ plugins = [] as object[], failCompat = false } = {}) {
 
 const tasks = (result: { readonly metadata?: unknown }) => (result.metadata as { readonly phases: TodoPhase[] }).phases
 
-test("registers the todo, three goal, four lsp, two facts record, memory, three ast-grep and the remote_research tools on the native tool list", async () => {
+test("registers the todo, three goal, ulw_loop, four lsp, two facts record, memory, three ast-grep and the remote_research tools on the native tool list", async () => {
   // given / when
   const host = await fixture()
 
@@ -78,6 +78,7 @@ test("registers the todo, three goal, four lsp, two facts record, memory, three 
   expect(host.tools().map(({ name, options }) => [name, options])).toEqual([
     ["todo", { codemode: false }], ["create_goal", { codemode: false }],
     ["update_goal", { codemode: false }], ["get_goal", { codemode: false }],
+    ["ulw_loop", undefined],
     ["lsp_diagnostics", undefined], ["lsp_goto_definition", undefined],
     ["lsp_find_references", undefined], ["lsp_symbols", undefined],
     ["record_fact", { codemode: false }], ["record_agreement", { codemode: false }],
