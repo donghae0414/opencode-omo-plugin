@@ -1,6 +1,8 @@
 // prompt footer의 ulw-loop 줄이다(N4). omo는 `ctx.ui.setStatus("ulw-loop", "⚡ <spinner> ultraworking")`로 편집기 아래 상태 줄에 보인다
 // (`omo-senpi/src/components/ulw-loop/footer-status.ts`). 여기서는 서버가 세션마다 `active`를 보내고(`src/ulw-loop/continuation.ts`),
 // TUI가 workflow 줄과 같은 slot(`prompt.footer.status`)에 그린다. spinner는 omo처럼 90ms마다 다음 칸을 그린다.
+// 이 slot의 항목은 한 행에 옆으로 놓인다(TUI 실측 E149). 이 줄은 짧으므로 opencode 내장 `/btw` 항목처럼 줄어들지 않게 한다
+// (`flexShrink={0}`). 긴 workflow 줄이 남은 너비에서 잘린다.
 import type { RGBA } from "@opentui/core"
 import type { Plugin } from "@opencode/plugin/tui"
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
@@ -115,8 +117,8 @@ export function UlwLoopStatusLine(props: {
   })
   return (
     <Show when={active()}>
-      <box flexShrink={1} minWidth={0}>
-        <text fg={props.theme.text.muted} wrapMode="none" truncate>
+      <box flexShrink={0}>
+        <text fg={props.theme.text.muted} wrapMode="none">
           {ulwLoopFooterLine(now())}
         </text>
       </box>
