@@ -175,8 +175,11 @@ type QaConfig = {
   readonly plugins?: readonly PluginEntry[]
   /** Extra top-level opencode.json keys, such as `agents`. */
   readonly config?: Readonly<Record<string, unknown>>
-  /** Environment variables for the OpenCode server that replace the inherited ones, such as `PATH`. */
-  readonly env?: Readonly<Record<string, string | undefined>>
+  /**
+   * Environment variables for the OpenCode server that replace the inherited ones, such as `PATH`.
+   * 함수이면 실행 루트(`root`, `work`, `home`)를 받아 값을 만든다. 실행 루트 아래의 경로를 값으로 줄 때 쓴다.
+   */
+  readonly env?: Readonly<Record<string, string | undefined>> | ((paths: { readonly root: string; readonly work: string; readonly home: string }) => Readonly<Record<string, string | undefined>>)
   /**
    * 모델을 부르지 않는 시나리오는 false로 둔다. 그러면 사용자의 로그인 정보를 읽지 않고 임시 서버에 옮기지 않는다.
    * 사용자 서비스가 없고 옛 auth.json의 수명이 끝난 때에도 그 시나리오를 실행할 수 있다.
@@ -214,7 +217,7 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
     OPENCODE_SERVER_PASSWORD: password,
     HOME: home,
     USERPROFILE: home,
-    ...override,
+    ...(typeof override === "function" ? override({ root, work, home }) : override),
     [marker]: runID,
   }
   const children = new Set<Pick<Bun.Subprocess, "kill" | "exited">>()

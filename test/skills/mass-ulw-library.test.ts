@@ -4,10 +4,12 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 // mass-ulw `references/library.md`가 싣는 조회 코드(셸 대체 명령과 Code Mode 프로그램)를 문서에서 꺼내 그대로 실행한다.
-// 저장 그래프는 `.opencode-omo/dags`에서만 찾는다. 실제 omo가 쓰는 `.omo/dags`는 읽지 않는다.
+// 저장 그래프는 `$OPENCODE_OMO_DAG_LIBRARY`의 폴더와 `.opencode-omo/dags`에서만 찾는다. 실제 omo가 쓰는 `$OMO_DAG_LIBRARY`와 `.omo/dags`는 읽지 않는다.
 const library = readFileSync(join(import.meta.dir, "../../skills/mass-ulw/references/library.md"), "utf8")
 const NAME = "nightly-audit"
 const DEFINITION = JSON.stringify({ key: NAME, nodes: [{ id: "a", prompt: "TASK: a. STOP WHEN: done." }] })
+
+type Env = Readonly<Record<string, string>>
 
 const roots: string[] = []
 afterEach(() => {
@@ -23,13 +25,14 @@ function workspace() {
     mkdirSync(join(base, ".omo", "dags"), { recursive: true })
     writeFileSync(join(base, ".omo", "dags", `${NAME}.json`), DEFINITION)
   }
-  const save = (base: string) => {
-    mkdirSync(join(base, ".opencode-omo", "dags"), { recursive: true })
-    const path = join(base, ".opencode-omo", "dags", `${NAME}.json`)
+  const store = (dir: string) => {
+    mkdirSync(dir, { recursive: true })
+    const path = join(dir, `${NAME}.json`)
     writeFileSync(path, DEFINITION)
     return path
   }
-  return { pwd, home, save }
+  const save = (base: string) => store(join(base, ".opencode-omo", "dags"))
+  return { root, pwd, home, store, save }
 }
 
 // "Running it" 절 아래의 첫 js 블록이다. 앞에 다른 js 블록이 생겨도 이 블록을 고른다. 절이나 블록이 없으면 테스트가 실패한다.
@@ -51,23 +54,28 @@ function shellLookup(): string {
   return program.slice(start, end + "done)".length).replaceAll("${name}", NAME)
 }
 
-async function runShellLookup(pwd: string, home: string): Promise<string> {
-  const child = Bun.spawn(["sh", "-c", shellLookup()], {
+async function sh(command: string, pwd: string, home: string, env: Env): Promise<string> {
+  const child = Bun.spawn(["sh", "-c", command], {
     cwd: pwd,
-    env: { PATH: process.env.PATH ?? "", HOME: home, PWD: pwd },
+    env: { PATH: process.env.PATH ?? "", HOME: home, PWD: pwd, ...env },
     stdout: "pipe",
   })
   const output = await new Response(child.stdout).text()
   expect(await child.exited).toBe(0)
-  return output.trim()
+  return output
 }
 
-async function runProgram(pwd: string, home: string) {
+async function runShellLookup(pwd: string, home: string, env: Env = {}): Promise<string> {
+  return (await sh(shellLookup(), pwd, home, env)).trim()
+}
+
+// `tools.shell`은 프로그램이 넘긴 명령을 실제 `sh`로 돌리고 `{ output }`을 돌려준다. `tools.read`는 없는 파일에 "File not found"로 실패한다.
+async function runProgram(pwd: string, home: string, env: Env = {}) {
   const program = runningProgram()
   const reads: string[] = []
-  const started: unknown[] = []
+  const started: { action: string; definition?: { key?: string } }[] = []
   const tools = {
-    shell: async () => ({ output: ["", pwd, home, "Linux"].join("\n") }),
+    shell: async ({ command }: { command: string }) => ({ output: await sh(command, pwd, home, env) }),
     read: async ({ path }: { path: string }) => {
       reads.push(path)
       try {
@@ -111,5 +119,29 @@ describe("mass-ulw saved graph lookup", () => {
     expect(found.error).toBeUndefined()
     expect(found.reads.some((path) => path.includes("/.omo/"))).toBe(false)
     expect(found.started).toHaveLength(2)
+  })
+
+  test("both lookups search $OPENCODE_OMO_DAG_LIBRARY first and ignore $OMO_DAG_LIBRARY", async () => {
+    const { root, pwd, home, store, save } = workspace()
+    const omoLibrary = join(root, "omo-library")
+    store(omoLibrary)
+    save(pwd)
+
+    // OMO_DAG_LIBRARY만 있으면 그 폴더는 조회 순서에 없다.
+    const omoOnly = { OMO_DAG_LIBRARY: omoLibrary }
+    expect(await runShellLookup(pwd, home, omoOnly)).toBe(join(pwd, ".opencode-omo", "dags", `${NAME}.json`))
+    const ignored = await runProgram(pwd, home, omoOnly)
+    expect(ignored.reads.some((path) => path.startsWith(omoLibrary))).toBe(false)
+
+    // 빈 항목과 없는 폴더는 건너뛰고, `:`로 나눈 다음 폴더의 정의가 `$PWD`의 정의보다 먼저 쓰인다.
+    const absent = join(root, "absent")
+    const library = join(root, "library")
+    const stored = store(library)
+    const env = { OPENCODE_OMO_DAG_LIBRARY: `${absent}::${library}`, OMO_DAG_LIBRARY: omoLibrary }
+    expect(await runShellLookup(pwd, home, env)).toBe(stored)
+    const found = await runProgram(pwd, home, env)
+    expect(found.error).toBeUndefined()
+    expect(found.reads).toEqual([join(absent, `${NAME}.json`), stored])
+    expect(found.started[0]?.definition?.key).toMatch(/^nightly-audit-\d{8}-\d{6}$/)
   })
 })

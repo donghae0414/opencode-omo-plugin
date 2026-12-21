@@ -6,7 +6,7 @@ Read this when the user wants to KEEP a dag definition and run it again later (s
 
 A stored definition is a plain dag definition JSON file named `<name>.json` in one of the library dirs. First hit wins:
 
-1. `$OMO_DAG_LIBRARY` (multiple dirs, separated by `:`, or by `;` on Windows so drive-letter paths survive)
+1. `$OPENCODE_OMO_DAG_LIBRARY` (multiple dirs, separated by `:`, or by `;` on Windows so drive-letter paths survive)
 2. `$PWD/.opencode-omo/dags`
 3. `$HOME/.opencode-omo/dags`
 
@@ -34,11 +34,11 @@ if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) throw new Error(`dag library: in
 const catalog = Object.keys(tools)
 if (!catalog.includes("read") || !catalog.includes("shell")) {
   throw new Error("dag library: this Code Mode has no tools.read or tools.shell (they need experimental.full_codemode). " +
-    `Run this with the shell tool (it needs a POSIX shell); it prints the first ${name}.json in the lookup order ($OMO_DAG_LIBRARY entries, then $PWD/.opencode-omo/dags, then $HOME/.opencode-omo/dags): ` +
-    `(set -f; case "$HOME$(uname -s 2>/dev/null)" in [A-Za-z]:*|*MINGW*|*MSYS*|*CYGWIN*) IFS=';' ;; *) IFS=: ;; esac; for d in $OMO_DAG_LIBRARY "$PWD/.opencode-omo/dags" "$HOME/.opencode-omo/dags"; do [ -n "$d" ] || continue; if [ -f "$d/${name}.json" ]; then echo "$d/${name}.json"; break; fi; done) ` +
+    `Run this with the shell tool (it needs a POSIX shell); it prints the first ${name}.json in the lookup order ($OPENCODE_OMO_DAG_LIBRARY entries, then $PWD/.opencode-omo/dags, then $HOME/.opencode-omo/dags): ` +
+    `(set -f; case "$HOME$(uname -s 2>/dev/null)" in [A-Za-z]:*|*MINGW*|*MSYS*|*CYGWIN*) IFS=';' ;; *) IFS=: ;; esac; for d in $OPENCODE_OMO_DAG_LIBRARY "$PWD/.opencode-omo/dags" "$HOME/.opencode-omo/dags"; do [ -n "$d" ] || continue; if [ -f "$d/${name}.json" ]; then echo "$d/${name}.json"; break; fi; done) ` +
     "Read only that file with the read tool, then use a program only for the key rotation, the placeholders and the workflow calls.")
 }
-const [library, pwd, home, os] = (await tools.shell({ command: 'printf "%s\\n" "$OMO_DAG_LIBRARY" "$PWD" "$HOME" "$(uname -s 2>/dev/null)"' })).output.split("\n")
+const [library, pwd, home, os] = (await tools.shell({ command: 'printf "%s\\n" "$OPENCODE_OMO_DAG_LIBRARY" "$PWD" "$HOME" "$(uname -s 2>/dev/null)"' })).output.split("\n")
 const separator = /^[A-Za-z]:/.test(home) || /MINGW|MSYS|CYGWIN/.test(os) ? ";" : ":"
 const dirs = library.split(separator).filter((dir) => dir !== "")
 if (pwd !== "") dirs.push(`${pwd}/.opencode-omo/dags`)

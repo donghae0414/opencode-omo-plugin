@@ -7,6 +7,12 @@ import { runs, waitForRun, type RunRecord } from "./workflow-support.ts"
 // `full_codemode`를 켜서 스킬의 Code Mode 프로그램(`tools.shell`, `tools.read`, `tools.workflow`)을 그대로 쓸 수 있게 한다. 권한은 QA 기본값(모두 허용)이다.
 // E101의 E34 권한은 작업 디렉터리 밖 읽기를 묻는다. 스킬의 references 파일은 플러그인 디렉터리에 있으므로 그 물음에서 멈춘다(실측).
 export const E110_CONFIG = { experimental: { full_codemode: true } }
+// E110·E111의 서버 env이다. `$OPENCODE_OMO_DAG_LIBRARY`는 없는 폴더와 `library`를 `:`로 나열한다. 실제 omo의 `$OMO_DAG_LIBRARY`도 둔다.
+// 스킬은 `$OMO_DAG_LIBRARY`를 읽지 않아야 한다.
+export const E110_ENV = ({ root }: { readonly root: string }) => ({
+  OPENCODE_OMO_DAG_LIBRARY: `${join(root, "absent")}:${join(root, "library")}`,
+  OMO_DAG_LIBRARY: join(root, "omo-library"),
+})
 const definition = (key: string, file: string) => ({
   key,
   name: "Nightly audit",
@@ -26,10 +32,11 @@ const definition = (key: string, file: string) => ({
     },
   ],
 })
-// 같은 이름 `nightly-audit`의 정의가 `$PWD/.opencode-omo/dags`와 `$HOME/.opencode-omo/dags`에 둘 다 있다. 조회 순서는 `$PWD`가 먼저이다.
-// `$HOME` 쪽은 키와 파일 이름이 달라서 어느 쪽이 쓰였는지 보인다.
-const PROJECT = definition("nightly-audit", "audit")
-const HOME = definition("home-nightly-audit", "home-audit")
+// 같은 이름 `nightly-audit`의 정의가 `$OPENCODE_OMO_DAG_LIBRARY`의 `library`, `$OMO_DAG_LIBRARY`, `$PWD/.opencode-omo/dags`, `$HOME/.opencode-omo/dags`에
+// 모두 있다. 조회 순서는 `library`가 먼저이다. 다른 정의는 키와 파일 이름의 앞부분이 달라서 어느 쪽이 쓰였는지 보인다.
+const LIBRARY = definition("nightly-audit", "audit")
+const OTHERS = ["project", "home", "omo"] as const
+const other = (prefix: (typeof OTHERS)[number]) => definition(`${prefix}-nightly-audit`, `${prefix}-audit`)
 const ROTATED = /^nightly-audit-\d{8}-\d{6}$/
 // 스킬의 library.md 프로그램이 `full_codemode` 없는 Code Mode에서 내는 오류이다. 모델은 프로그램을 옮길 때 문장을 줄이기도 하므로(실측)
 // 앞의 `dag library`와 `tools.read`만 본다.
@@ -38,13 +45,19 @@ const NO_FULL_CODEMODE = /dag library[^"]*tools\.read/
 type StoredNode = RunRecord["nodes"][number] & { readonly prompt?: string }
 type ToolPart = { readonly name: string; readonly status: string; readonly input: unknown; readonly output: string }
 
-// 프로젝트 `.opencode-omo/dags`와 HOME `.opencode-omo/dags`에 같은 이름의 그래프를 두고, 사용자가 이름으로 `labels` 수만큼 실행한다. 실행마다 키가
-// `nightly-audit-<UTC YYYYMMDD-HHmmss>`로 바뀌어 새 run이 시작되고, 노드 프롬프트의 `{{key}}`가 그 키로 채워진다. 쓰인 정의는 프로젝트 쪽이다.
+// 네 폴더에 같은 이름의 그래프를 두고, 사용자가 이름으로 `labels` 수만큼 실행한다. 실행마다 키가
+// `nightly-audit-<UTC YYYYMMDD-HHmmss>`로 바뀌어 새 run이 시작되고, 노드 프롬프트의 `{{key}}`가 그 키로 채워진다. 쓰인 정의는 `library` 쪽이다.
 async function savedGraph(host: QaHost, labels: readonly string[]) {
-  // given: 저장한 그래프 두 개(같은 이름)
-  for (const [dir, stored] of [[host.env.work, PROJECT], [host.env.home, HOME]] as const) {
-    await mkdir(join(dir, ".opencode-omo", "dags"), { recursive: true })
-    await writeFile(join(dir, ".opencode-omo", "dags", "nightly-audit.json"), `${JSON.stringify(stored, null, 2)}\n`)
+  // given: 저장한 그래프 네 개(같은 이름)
+  const folders = [
+    [join(host.env.root, "library"), LIBRARY],
+    [join(host.env.work, ".opencode-omo", "dags"), other("project")],
+    [join(host.env.home, ".opencode-omo", "dags"), other("home")],
+    [join(host.env.root, "omo-library"), other("omo")],
+  ] as const
+  for (const [dir, stored] of folders) {
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, "nightly-audit.json"), `${JSON.stringify(stored, null, 2)}\n`)
   }
   const session = await host.createSession()
   await host.plugin()
@@ -75,12 +88,15 @@ async function savedGraph(host: QaHost, labels: readonly string[]) {
     part.type === "tool" ? [{ name: part.name, status: part.state.status, input: fields(part.state).input, output: JSON.stringify(fields(part.state).content ?? fields(part.state).error ?? null) }] : []) : [])
   host.observations.parentTools = parts
 
-  // then: run마다 키가 회전되었고, 키는 HOME 정의가 아닌 프로젝트 정의의 키이다
+  // then: run마다 키가 회전되었고, 키는 다른 폴더가 아닌 `$OPENCODE_OMO_DAG_LIBRARY` 정의의 키이다
   check(new Set(seen.map((run) => run.runKey)).size === seen.length, `the requests reused one run: ${seen.map((run) => run.runKey).join(", ")}`)
-  check(seen.every((run) => !run.runKey.startsWith("home-")), `a run used the $HOME definition instead of the $PWD one: ${seen.map((run) => run.runKey).join(", ")}`)
+  for (const prefix of OTHERS) {
+    check(seen.every((run) => !run.runKey.startsWith(`${prefix}-`)),
+      `a run used the ${prefix} definition instead of the $OPENCODE_OMO_DAG_LIBRARY one: ${seen.map((run) => run.runKey).join(", ")}`)
+  }
   check(seen.every((run) => ROTATED.test(run.runKey)), `a run key is not rotated: ${seen.map((run) => run.runKey).join(", ")}`)
 
-  // then: 각 run의 노드 프롬프트에 자리표시자가 없고 그 run의 키가 있으며, 노드가 그 키의 파일을 썼다. HOME 정의의 파일은 없다.
+  // then: 각 run의 노드 프롬프트에 자리표시자가 없고 그 run의 키가 있으며, 노드가 그 키의 파일을 썼다. 다른 정의의 파일은 없다.
   for (const run of seen) {
     const nodes = run.nodes as readonly StoredNode[]
     check(nodes.length === 2 && nodes.every((item) => item.prompt?.includes(run.runKey) && !item.prompt.includes("{{")), `run ${run.runKey} has unfilled node prompts`)
@@ -88,7 +104,7 @@ async function savedGraph(host: QaHost, labels: readonly string[]) {
     check(text.trim() === `audited ${run.runKey}`, `notes/audit-${run.runKey}.md is wrong: ${JSON.stringify(text)}`)
   }
   const notes = await readdir(join(host.env.work, "notes")).catch(() => [])
-  check(notes.every((file) => !file.startsWith("home-audit-")), `a node wrote the $HOME definition's file: ${notes.join(", ")}`)
+  check(notes.every((file) => OTHERS.every((prefix) => !file.startsWith(`${prefix}-audit-`))), `a node wrote another definition's file: ${notes.join(", ")}`)
   return parts
 }
 
@@ -103,12 +119,12 @@ export async function e110(host: QaHost) {
 export async function e111(host: QaHost) {
   const parts = await savedGraph(host, ["first"])
 
-  // then: 조회 프로그램이 정의를 못 찾았다고 끝난 적이 없고, 모델이 `read` 도구로 프로젝트 정의를 직접 읽었다
+  // then: 조회 프로그램이 정의를 못 찾았다고 끝난 적이 없고, 모델이 `read` 도구로 `$OPENCODE_OMO_DAG_LIBRARY` 정의를 직접 읽었다
   const failed = parts.findIndex((part) => part.name === "execute" && NO_FULL_CODEMODE.test(part.output))
   host.observations.noFullCodemodeError = failed >= 0
   check(parts.every((part) => !(part.name === "execute" && part.output.includes("dag library: definition") && part.output.includes("not found"))),
     "a lookup program reported the definition as not found")
-  const definitionPath = join(host.env.work, ".opencode-omo", "dags", "nightly-audit.json")
+  const definitionPath = join(host.env.root, "library", "nightly-audit.json")
   check(parts.slice(failed + 1).some((part) => part.name === "read" && JSON.stringify(part.input).includes(definitionPath)),
-    "the model did not read the $PWD definition with the read tool")
+    "the model did not read the $OPENCODE_OMO_DAG_LIBRARY definition with the read tool")
 }

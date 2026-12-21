@@ -101,7 +101,7 @@ import { E101_CONFIG, e101 } from "./scenarios/e101.ts"
 import { e102, e103, e104, e105, e106 } from "./scenarios/e102.ts"
 import { e107, e108 } from "./scenarios/e107.ts"
 import { e109 } from "./scenarios/e109.ts"
-import { E110_CONFIG, e110, e111 } from "./scenarios/e110.ts"
+import { E110_CONFIG, E110_ENV, e110, e111 } from "./scenarios/e110.ts"
 import { e112 } from "./scenarios/e112.ts"
 import { E116_OPTIONS, E117_CONFIG, E118_OPTIONS, E121_OPTIONS, E122_OPTIONS, e113, e114, e115, e116, e117, e118, e119, e120, e121, e122, e123 } from "./scenarios/e113.ts"
 import { E128_CONFIG, e124, e125, e126, e127, e128, e129 } from "./scenarios/e124.ts"
@@ -234,8 +234,9 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       id === "E94" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe] } :
       id === "E101" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E101_CONFIG } :
       // E110은 저장 그래프를 Code Mode 프로그램(`tools.shell`, `tools.read`, `tools.workflow`)으로 읽고 시작할 수 있게 `full_codemode`를 켠다.
-      // E111은 같은 일을 기본 설정(`full_codemode` 없음)에서 한다. 그래서 아래 마지막 기본 분기를 쓴다.
-      id === "E110" ? { pluginSpec, config: E110_CONFIG } :
+      // E111은 같은 일을 기본 설정(`full_codemode` 없음)에서 한다. 둘 다 서버 env에 `OPENCODE_OMO_DAG_LIBRARY`와 `OMO_DAG_LIBRARY`를 둔다.
+      id === "E110" ? { pluginSpec, config: E110_CONFIG, env: E110_ENV } :
+      id === "E111" ? { pluginSpec, env: E110_ENV } :
       // E116은 librarian만 깊이를 넘어 허용하는 플러그인 설정, E117은 librarian을 거부하는 사용자 권한, E118은 모델별 slot 1이다.
       id === "E116" ? { pluginSpec: { package: spec, options: E116_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E116_OPTIONS }] } :
       id === "E117" ? { pluginSpec, config: E117_CONFIG } :
