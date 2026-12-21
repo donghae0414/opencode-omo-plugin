@@ -33,9 +33,9 @@ export async function toolRunning(host: QaHost, childID: string) {
   check(running === true, "the child never started its shell call")
 }
 
-/** 이 플러그인의 task 기록 파일이다(`<home>/.omo/agent/projects/<key>/senpi-task/tasks/<id>.json`). */
+/** 이 플러그인의 task 기록 파일이다(`<home>/.opencode-omo/agent/projects/<key>/senpi-task/tasks/<id>.json`). */
 export async function taskRecord(host: QaHost, id: string): Promise<Readonly<Record<string, unknown>>> {
-  const projects = join(host.env.home, ".omo", "agent", "projects")
+  const projects = join(host.env.home, ".opencode-omo", "agent", "projects")
   for (const key of await readdir(projects).catch(() => [] as string[])) {
     const text = await readFile(join(projects, key, "senpi-task", "tasks", `${id}.json`), "utf8").catch(() => undefined)
     if (text !== undefined) return JSON.parse(text) as Readonly<Record<string, unknown>>

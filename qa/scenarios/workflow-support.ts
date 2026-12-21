@@ -6,7 +6,7 @@ import type { QaHost, Session } from "../lib/e2e-host.ts"
 import { decodePausedNodes } from "../../src/workflow/engine/dag/paused-node-encoding.ts"
 
 // E92~E101의 공통 도우미이다. run 상태는 모델의 답이 아니라 디스크의 workflow 저장소에서 읽는다.
-// 저장소 위치는 omo 규칙의 기본값이다(결정 Q5): 프로젝트 `.omo/senpi-task`에 기록이 없으면 `~/.omo/agent/projects/<key>/senpi-task`이다.
+// 저장소 위치는 omo 규칙의 기본값에서 폴더만 바꾼 것이다(결정 Q5): 프로젝트 `.opencode-omo/senpi-task`에 기록이 없으면 `~/.opencode-omo/agent/projects/<key>/senpi-task`이다.
 // QA 서버의 HOME은 실행 루트 아래이므로 그 아래에서 찾는다.
 
 export type WorkflowNodeSpec = {
@@ -52,9 +52,9 @@ export function waitText(runId: string) {
   return `Call the workflow tool exactly once with action "wait", run_id ${JSON.stringify(runId)} and detach false. Then end your turn without any other tool call.`
 }
 
-/** `~/.omo/agent/projects/<key>/senpi-task/dag`이다. 아직 없으면 undefined이다. */
+/** `~/.opencode-omo/agent/projects/<key>/senpi-task/dag`이다. 아직 없으면 undefined이다. */
 export async function dagRoot(host: QaHost): Promise<string | undefined> {
-  const projects = join(host.env.home, ".omo", "agent", "projects")
+  const projects = join(host.env.home, ".opencode-omo", "agent", "projects")
   const keys = await readdir(projects).catch(() => [] as string[])
   for (const key of keys) {
     const root = join(projects, key, "senpi-task", "dag")

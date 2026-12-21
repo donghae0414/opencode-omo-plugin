@@ -1,5 +1,8 @@
 // omo packages/senpi-task/src/store/project-state-directory.ts (oh-my-openagent 26b30fd7af)에서 workflow 엔진과 그 테스트가 쓰는 선언만 옮겼다.
 // 옮긴 선언의 본문은 바꾸지 않았다. 쓰지 않는 선언과 인터페이스 멤버는 옮기지 않았다.
+// 수정(오너 결정): 실제 omo와 기록이 섞이지 않게 폴더를 바꾸었다. agent 폴더는 `~/.omo/agent` 대신 `~/.opencode-omo/agent`이고,
+// omo의 `OMO_CODING_AGENT_DIR`, `SENPI_CODING_AGENT_DIR`, `PI_CODING_AGENT_DIR`는 읽지 않는다. 프로젝트 안 저장소는
+// `<project>/.omo/<name>` 대신 `<project>/.opencode-omo/<name>`이다.
 import { createHash } from "node:crypto"
 import { existsSync, lstatSync, readdirSync, realpathSync, writeFileSync } from "node:fs"
 // 원본 import: "@oh-my-opencode/utils/home-directory". 이 플러그인 안의 같은 코드 복사본을 가리키게 바꾸었다.
@@ -21,14 +24,8 @@ export interface ProjectStateDirectoryOptions {
 // expunged, but the store must not move: sessions that already resolved it keep writing there.
 export const IN_PROJECT_STORE_MARKER = ".in-project"
 
-const AGENT_DIR_ENV_NAMES = ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"] as const
-
 function agentDirectory(env: AgentDirEnv): string {
-  for (const name of AGENT_DIR_ENV_NAMES) {
-    const configured = env[name]?.trim()
-    if (configured) return resolve(configured)
-  }
-  return join(env.HOME ?? env.USERPROFILE ?? userHomeDir(), ".omo", "agent")
+  return join(env.HOME ?? env.USERPROFILE ?? userHomeDir(), ".opencode-omo", "agent")
 }
 
 // Keyed by the real path: a project reached through a symlink (or macOS /var vs /private/var) must
