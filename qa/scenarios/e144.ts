@@ -2,6 +2,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { SessionMessageInfo } from "@opencode/client"
+import { CONTINUATION_KIND as EXECUTE_KIND } from "../../src/ulw-execute/continuation.ts"
 import { CONTINUATION_KIND, STEERING_REMINDER } from "../../src/ulw-loop/continuation.ts"
 import { createAgentToolkit } from "../../src/ulw-loop/engine/sdk.js"
 import { check, tools } from "../lib/e2e-host.ts"
@@ -281,6 +282,8 @@ export async function e148(host: QaHost) {
 }
 
 // E150: 이 세션에 계속할 Boulder 작업이 있으면 ulw-loop 계속 진행을 넣지 않는다(C10). Boulder 파일은 `.opencode-omo/boulder.json`이다.
+// 그 idle은 ulw-execute 계속 진행이 맡는다(E156~E162). 모델이 그 지시문에서 계획을 실행하면 턴이 길어져 기한을 넘을 수 있다(실측:
+// 첫 시도가 transport 기한 초과). 그래서 도구 없이 답하게 하고, ulw-execute 계속 진행이 한 번 들어왔는지도 본다.
 export async function e150(host: QaHost) {
   const session = await host.createSession()
   await host.plugin()
@@ -293,9 +296,13 @@ export async function e150(host: QaHost) {
       status: "active", started_at: new Date().toISOString(), updated_at: new Date().toISOString() } },
   }))
 
-  await host.prompt(session, `Reply with the single word E150-OK and use no tools. ${ON_CONTINUE_STATUS}`)
-  const { list } = await kinds(host, session, "transcript")
+  await host.prompt(session, `Reply with the single word E150-OK and use no tools. ${ON_CONTINUE_STATUS} ` +
+    "Whenever a message asks you to continue the ulw-execute work plan, do not read or change any file and use no tools: " +
+    "reply with the single word CONTINUED and end your turn.")
+  const { messages, list } = await kinds(host, session, "transcript")
   check(!list.includes("ulw"), `ulw-loop continued over Boulder work: ${JSON.stringify(list)}`)
+  check(messages.filter((message) => message.type === "synthetic" && message.metadata?.kind === EXECUTE_KIND).length === 1,
+    `the ulw-execute continuation did not arrive exactly once: ${JSON.stringify(list)}`)
   check((await skipReasons(host, "skips")).some((item) => item.reason === "boulder-continuation-active"), "no boulder-continuation-active skip was logged")
 }
 

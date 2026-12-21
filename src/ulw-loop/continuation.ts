@@ -231,7 +231,7 @@ export function createUlwLoopFooter(deps: {
 }
 
 /** 세션이 실행 중이다. 실행을 시작하면 `time.busy`, 끝나면 `time.idle`을 기록한다(`src/memory/session-input-watch.ts`의 `idleProbe`와 같은 규칙). */
-function running(time: { readonly busy?: number; readonly idle?: number }) {
+export function running(time: { readonly busy?: number; readonly idle?: number }) {
   return time.busy !== undefined && (time.idle === undefined || time.busy > time.idle)
 }
 

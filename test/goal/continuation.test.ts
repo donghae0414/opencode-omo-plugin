@@ -310,8 +310,8 @@ for (const gate of ["context", "synthetic"] as const) test(`pause racing idle wh
   const h = await fixture(s => ({ ...s, [gate]: gate === "context"
     ? async (a: Parameters<Session["context"]>[0]) => { await wait(); return s.context(a) }
     : async (a: Parameters<Session["synthetic"]>[0]) => { await wait(); return s.synthetic(a) } }))
-  // goal 계속 처리, comment-checker 턴 기록 정리, ulw-loop 계속 진행, memory facts 큐, idle 압축이다.
-  expect(h.hooks("experimental.idle")).toBe(5)
+  // goal 계속 처리, comment-checker 턴 기록 정리, ulw-execute 계속 진행, ulw-loop 계속 진행, memory facts 큐, idle 압축이다.
+  expect(h.hooks("experimental.idle")).toBe(6)
   // when
   armed = true
   const idle = h.idle()

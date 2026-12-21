@@ -1007,6 +1007,31 @@ omo 원본 `573e7885f6`의 `packages/omo-senpi/src/components/ulw-loop/`(아래 
 | 테스트 `footer-status.test.ts` | `test/ulw-loop/footer.test.ts` | adapted | 서버의 `active` 판단(goal과 계획 둘 다, 도구 결과로 시작, 둘 중 하나가 끝나면 끔)과 TUI의 따라가기, spinner 주기를 본다. |
 | 테스트 `footer-status.realfs.test.ts`, `goal-json-cache.test.ts`, `run-completion.test.ts` | 없음 | skipped | goal 파일과 그 캐시는 없다(goal은 플러그인 저장소). 실행 완료 기록은 옮기지 않았다(Q2). |
 
+## ulw-execute 계속 진행
+
+omo 원본 `573e7885f6`의 `packages/omo-senpi/src/components/ulw-execute-continuation/`(`index.ts`, `boulder-eligibility.ts`, `agent-end-eligibility.ts`, `run-completion.ts`와 테스트)와 `packages/boulder-state/src/storage/stale-work.ts`를 비교한다. 이 커밋부터 omo dev `1e2c5449b0`까지 senpi가 쓰는 ulw-execute 파일은 바뀌지 않았다. Boulder 읽기 경로(`findContinuableBoulderWork`)는 위 "ulw-loop 계속 진행·상태 표시" 절에서 옮긴 것을 그대로 쓴다. 스킬 원문은 이 절의 범위가 아니다.
+
+| omo 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| `boulder-state` `reconcileStaleWorks`: 6시간 활동이 없는 세션의 `active` 작업을 `paused`로 바꿈 | 없음 | skipped | senpi 세션 기록 파일(`.jsonl`)의 시간으로 판단한다. opencode에는 그 파일이 없다. 계속 진행 판단은 `active`와 `paused`를 같게 보므로 결과가 같다. |
+| `index.ts`: `agent_end`에서 기록하고 `agent_settled`에서 판단 | `src/ulw-execute/continuation.ts` | adapted | opencode에는 두 이벤트가 없다. 세션이 쉬기 직전의 `experimental.idle` 훅에서 바로 판단한다. ulw-loop 계속 진행과 같은 시점이다. |
+| `agent-end-eligibility.ts` `readAgentEndOutcome`: 중단, 재시도, refusal, 끝나지 않은 도구 턴에서는 넣지 않음 | 없음 | skipped | opencode의 `experimental.idle` 훅은 중단과 실패 뒤에 돌지 않는다. ulw-loop 계속 진행 절의 같은 행과 같다. |
+| 넣는 방법: idle-injection coordinator(`source: "boulder-continuation"`, `customType: "omo-senpi:ulw-execute-continuation"`, `display: false`) 또는 hidden followUp | `src/ulw-execute/continuation.ts` | adapted | opencode `session.synthetic` 메시지(`metadata.kind: "ulw-execute-continuation"`)로 넣는다. 메시지는 대화에 보인다. opencode synthetic 메시지에는 숨김 옵션이 없다(ulw-loop와 같은 결정). |
+| goal 계속 진행과 같은 세션 | `src/ulw-execute/continuation.ts`, `src/server.ts` | adapted | omo처럼 따로 넣는다(ulw-loop 오너 결정 Q1). senpi builtin goal은 Boulder를 보지 않는다. 플러그인 goal도 보지 않는다. 그래서 goal이 active이면 같은 idle에 goal 계속 진행과 ulw-execute 계속 진행이 이 순서로 따로 들어간다(E2E E160). |
+| coordinator 우선순위(`boulder-continuation` 3이 `ulw-continuation` 4보다 먼저) | `src/ulw-loop/continuation.ts` | adapted | 이 세션에 계속할 Boulder 작업이 있으면 ulw-loop 계속 진행은 넣지 않는다(이유 `boulder-continuation-active`, E2E E160). omo ulw-loop의 같은 검사가 이미 있다. 그래서 같은 idle에 둘 다 들어가지 않는다. |
+| 연속 계속 진행 상한 8, 같은 서명(`work_id:updated_at:완료/전체`) 건너뜀, 계속할 작업이 없으면 서명 지움, 사용자 입력이 둘을 초기화 | `src/ulw-execute/continuation.ts` | adapted | 수와 규칙이 같다(E2E E158). omo는 이 상태를 컴포넌트 하나에 둔다. 이 플러그인은 서버 하나가 여러 세션을 돌리므로 세션별 메모리 Map에 두고 세션을 지우면 지운다. |
+| 판단 중에 온 사용자 입력 | `src/ulw-execute/continuation.ts` | adapted | omo의 `agent_settled` 처리기는 동기라 판단 중에 입력이 끼어들 수 없다. 이 플러그인의 idle 처리기는 세션을 읽는 `await`가 있다. 그래서 사용자 프롬프트마다 세대를 올리고, 읽기 뒤에 세대가 바뀌었으면 넣지 않는다(이유 `stale-epoch`). 이름과 방법은 omo dev `317a82c6de`가 ulw-loop에 넣은 보호와 같다. |
+| `task` 자식과 coordinator로 합침 | `src/ulw-execute/continuation.ts`, `src/task/surfaces.ts` `hasLiveChildren` | adapted | opencode는 이 플러그인의 자식을 idle 훅의 `background`에 넣지 않는다. 그래서 이 세션의 자식 작업이 끝나지 않았으면 넣지 않는다(이유 `task-children-running`, E2E E161). 자식이 끝나면 opencode 코어가 부모를 깨우고 다음 idle에서 다시 판단한다. 기다린 idle은 상한과 서명을 쓰지 않는다. |
+| `input` 이벤트: 사용자 입력이고 `streamingBehavior`가 있으면 계속할 작업이 있을 때 `<omo-senpi-ulw-execute>` 리마인더를 붙임 | `src/ulw-execute/continuation.ts` | adapted | 세션의 `time.busy`가 있고 `time.idle`이 없거나 더 이르면 실행 중으로 본다(ulw-loop N3, E2E E159). `prompt` 훅은 사용자 프롬프트에서만 돈다. 그래서 `source: "extension"` 검사가 없다. 리마인더의 `.omo/boulder.json`은 `.opencode-omo/boulder.json`이다. 다른 문장과 태그는 원문 그대로이다. 이 훅은 ultrawork 표시 훅 뒤, ulw-loop 훅 앞에 등록한다(omo 컴포넌트 순서). |
+| `renderDirective`: `<omo-senpi-ulw-execute-continuation>` 블록 | `src/ulw-execute/continuation.ts` | adapted | 세 곳만 바꾸었다. ``via Senpi's `task` tool`` -> ``via the `task` tool``, Boulder·ledger 경로와 ``syncs `.omo/` state back``의 `.omo/` -> `.opencode-omo/`, 세션 id `senpi:<id>` -> `opencode:<id>`. 다른 줄은 원문 그대로이다(E2E E156). Codex 전용 `directive.md`는 옮기지 않았다. |
+| 세션 id와 cwd가 없으면 건너뜀(`missing-context`) | 없음 | skipped | opencode 훅은 언제나 sessionID를 주고, cwd는 그 세션의 `location.directory`이다. |
+| `run-completion.ts`: 이 세션이 본 작업이 끝나면 `pi.lifecycle.markRunCompleted({ runId: "ulw-execute:<work_id>" })` | 없음 | skipped | ulw-loop 오너 결정 Q2와 같다. opencode 플러그인 API에는 실행 완료를 받는 곳이 없다. 작업이 끝나면 계속 진행이 멈출 뿐이다(E2E E157의 `completed`). |
+| 컴포넌트 끄기 플래그 `omo-senpi-ulw-execute-continuation-disabled` | `src/options.ts`, `src/server.ts` | adapted | 플러그인 옵션 `ulw_execute`(기본 true)이다. false이면 계속 진행과 steering 리마인더를 끈다(E2E E162). |
+| logger의 "skipped" 이유 | `src/ulw-execute/continuation.ts` | adapted | 같은 이유 이름(`continuation-cap-reached`, `not-continuable`, `stale-signature`)을 opencode 서버 로그에 `omo-senpi ulw-execute-continuation skipped {...}`로 쓴다. 더한 이유는 `task-children-running`, `stale-epoch`이다. `terminal-outcome`, `missing-context`는 위 행 때문에 없다. |
+| Codex 전용 부분: `directive.md`의 `<ulw-execute-blocked-external>` 표지, Stop 훅 CLI, SessionStart 증거 정리 훅, `multi_agent_v1`, lazycodex worker tier | 없음 | skipped | omo-codex만 쓴다. senpi는 쓰지 않는다. 증거 정리는 이 플러그인이 #45에서 따로 한다. |
+| 테스트 `index.test.ts`(Boulder 없음, 잘못된 JSON, completed, 다른 harness, active·paused 넣음, 남은 0개면 final gate, delivery mode 문장, 같은 서명, 상한 8, 사용자 입력으로 초기화, steering) | `test/ulw-execute/continuation.test.ts` | adapted | 같은 경우를 opencode `prompt`·`experimental.idle` 훅으로 본다. 다른 opencode 세션 키, checkbox 0개, idle 때의 프롬프트, task 자식, `stale-epoch`, goal과 따로 넣기, `ulw_execute: false`, 계속할 수 없던 작업이 같은 서명으로 돌아올 때 다시 넣기 경우를 더했다. |
+| 테스트 `index.test.ts`의 extension 입력·세션 관리자 없음 경우, `terminal-outcome.test.ts`, `hidden-delivery.test.ts`, `run-completion.test.ts` | 없음 | skipped | opencode에 그 경로가 없다(위 행의 `source` 검사, `missing-context`, 종료 결과 검사, 숨김 전달, 실행 완료 기록). |
+
 ## ulw-loop 스킬
 
 omo 원본 `573e7885f6`의 `packages/omo-senpi/skills/ulw-loop/`(`SKILL.md`, `references/full-workflow.md`, `references/define-goal.md`)와 비교한다. 세 파일은 아래 표의 줄을 빼고 원문 그대로이다. 바꾼 줄은 원문과 함께 표에 있다. 도구 이름은 Ultrawork 절에서 정한 대응을 쓴다(`eval` 셀 -> Code Mode `execute`, `ask_user_question` -> `question`). SDK 호출은 오너 결정 L1에 따라 `ulw_loop` 도구 호출이다(위 "ulw-loop 엔진" 절).
