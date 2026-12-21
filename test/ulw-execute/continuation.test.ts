@@ -7,7 +7,7 @@
 // - "extension-sourced input"과 "missing session manager" 경우는 옮기지 않았다. opencode `prompt` 훅은 사용자 프롬프트에서만 돌고
 //   (synthetic 메시지는 지나지 않는다), 훅은 언제나 sessionID를 준다.
 // - opencode에만 있는 경우를 더했다: 끝나지 않은 task 자식, 세션을 읽는 동안 온 사용자 프롬프트(세대 검사), `ulw_execute` 옵션,
-//   goal 계속 진행과 따로 넣기.
+//   goal 계속 진행과 따로 넣기, 계속할 수 없던 작업이 같은 서명으로 돌아올 때 다시 넣기.
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -160,6 +160,20 @@ test("#given zero remaining tasks but total > 0 #when the session goes idle #the
   expect(content).toContain("Run the Final Verification Wave and mark the boulder work completed.")
 })
 
+test("#given active work #when directive renders #then it instructs honoring the recorded PR delivery mode", async () => {
+  writePlan("## TODOs\n- [ ] 1. Task one\n")
+  writeBoulder()
+  const f = await register()
+
+  await f.idle()
+
+  expect(f.continuations()).toHaveLength(1)
+  const content = f.continuations()[0]?.text ?? ""
+  expect(content).toContain("--make-pr")
+  expect(content).toContain("--ship")
+  expect(content).toContain("delivery mode")
+})
+
 test("#given paused work #when the session goes idle #then the continuation directive is injected", async () => {
   writePlan("## TODOs\n- [ ] 1. Task one\n")
   writeBoulder({ status: "paused" })
@@ -181,6 +195,21 @@ test("#given an identical boulder signature twice #when the idle repeats #then t
 
   expect(f.continuations()).toHaveLength(1)
   expect(f.logs).toContain(skipped("stale-signature"))
+})
+
+test("#given work that stopped being continuable #when it comes back with the same signature #then it is injected again", async () => {
+  writePlan("## TODOs\n- [ ] 1. Task one\n")
+  writeBoulder()
+  const f = await register()
+
+  await f.idle()
+  writeBoulder({ status: "completed" })
+  await f.idle()
+  writeBoulder()
+  await f.idle()
+
+  expect(f.continuations()).toHaveLength(2)
+  expect(f.logs).toContain(skipped("not-continuable"))
 })
 
 test("#given 9 consecutive idles with a changing signature #when the cap is 8 #then only 8 continuations are injected", async () => {
