@@ -14,7 +14,8 @@ import type { TaskLookup } from "../workflow/engine/steering/scope-resolver"
 import { runTaskSend, TASK_SEND_DESCRIPTION, TASK_SEND_TOOL_NAME, TaskSendParams, type TaskSendInput } from "./send"
 import { forgetStatusReads, runTaskOutput, TASK_OUTPUT_DESCRIPTION, TASK_OUTPUT_TOOL_NAME, TaskOutputParams, type TaskOutputInput,
   type TranscriptReader } from "./output"
-import { runTaskCancel, TASK_CANCEL_DESCRIPTION, TASK_CANCEL_TOOL_NAME, TaskCancelParams, type TaskCancelInput } from "./cancel"
+import { CORE_CANCEL_TOOL_NAME, coreCancelRefusal, runTaskCancel, TASK_CANCEL_DESCRIPTION, TASK_CANCEL_TOOL_NAME, TaskCancelParams,
+  type TaskCancelInput } from "./cancel"
 
 export const TASK_TOOL_NAME = "task"
 
@@ -116,5 +117,11 @@ export async function registerTaskControlTools(ctx: Pick<Plugin.Context, "tool" 
         return { content: text, output: details, metadata: details }
       },
     })
+  })
+  // task 자식은 task 기록을 거쳐서만 멈춘다. 훅이 던진 오류는 그 호출만 실패시키고 모델에 도구 오류로 보인다(E2E E137).
+  await ctx.tool.hook("execute.before", (event) => {
+    if (event.tool !== CORE_CANCEL_TOOL_NAME) return
+    const refusal = coreCancelRefusal(deps.lookup, event.input)
+    if (refusal !== undefined) throw new Error(refusal)
   })
 }

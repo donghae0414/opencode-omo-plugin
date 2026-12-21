@@ -21,9 +21,6 @@ import { registerLoopGuard } from "./loop-guard/hook.ts"
 import { registerMemory } from "./memory/register.ts"
 import { isMemoryReflectionChild, reflectionPersonaPath, registerReflectionChild } from "./memory/reflection-child.ts"
 import { enabledLspTools, postEditDiagnosticsEnabled, registerLspTools, removeDisabledTools } from "./lsp/register.ts"
-
-/** 플러그인의 task 도구들이 대신하는 opencode 코어 도구이다(`core/src/tool/plugin/subagent.ts`, `cancel.ts`). */
-export const CORE_DELEGATION_TOOLS = ["subagent", "cancel"] as const
 import { readSettings } from "./options.ts"
 import { registerPlanAgents } from "./plan-agents/register.ts"
 import { registerPlanGate } from "./plan-gate/register.ts"
@@ -40,6 +37,10 @@ import { registerTodoTool } from "./todo/tool.ts"
 import { createUltraworkMarker, injectUltrawork } from "./ultrawork/inject.ts"
 
 import { registerWorkflow } from "./workflow/register.ts"
+import { TASK_TOOL_NAME } from "./task/register.ts"
+
+/** 플러그인의 `task` 도구가 대신하는 opencode 코어 도구이다(`core/src/tool/plugin/subagent.ts`). */
+const CORE_SUBAGENT_TOOL = "subagent"
 
 const warn: Warn = (error) => console.warn("opencode-omo-plugin: hook or notification failed", error)
 const log: Log = (message) => console.info(`opencode-omo-plugin: ${message}`)
@@ -165,9 +166,12 @@ export async function setupPlugin(host: PluginContext, options: Options & { read
     await registerRemoteResearchTool(ctx.tool, ctx.location.directory)
     await hideRemoteResearch(ctx.agent)
   }
-  // omo처럼 위임 도구는 플러그인의 `task`, `task_send`, `task_output`, `task_cancel`이다(오너 결정 Q1). 그래서 같은 일을 하는 opencode 코어
-  // `subagent`와 `cancel`을 지운다. 코어 도구는 이 플러그인보다 먼저 등록되므로 같은 transform으로 지울 수 있다(E2E E130).
-  await removeDisabledTools(ctx.tool, new Set([...settings.disabledTools, ...CORE_DELEGATION_TOOLS]))
+  // omo처럼 자식을 시작하는 도구는 플러그인의 `task`이다(오너 결정 Q1). 그래서 같은 일을 하는 opencode 코어 `subagent`를 지운다. 코어 도구는
+  // 이 플러그인보다 먼저 등록되므로 같은 transform으로 지울 수 있다(E2E E130). `disabled_tools`가 `task`를 끄면 `task`를 등록하지 않으므로
+  // 코어 `subagent`를 남긴다(E2E E135). 코어 `cancel`은 남긴다. 모델은 그것으로 자기 백그라운드 작업을 멈춘다(E2E E136). task 자식
+  // 세션을 가리키는 코어 `cancel`은 `src/task/cancel.ts`의 훅이 거부한다(E2E E137).
+  const removed = settings.disabledTools.has(TASK_TOOL_NAME) ? [] : [CORE_SUBAGENT_TOOL]
+  await removeDisabledTools(ctx.tool, new Set([...settings.disabledTools, ...removed]))
   // omo 원본 압축 정책이다. 결정적 축소는 다른 모든 `context` 훅이 바꾼 메시지를 보도록 마지막에 등록한다.
   const compaction = await registerCompaction(ctx, { warn: options.warn, log: options.log ?? log, now: options.clock.now })
   await ctx.session.hook("context", safeHook(options.warn, compaction.reduceContext))

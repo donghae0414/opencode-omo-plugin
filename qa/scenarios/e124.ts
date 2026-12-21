@@ -18,7 +18,7 @@ const call = (tool: string, args: Readonly<Record<string, unknown>>, then = "The
 
 const TASK_ID = /st_[0-9a-f]{8}/
 
-async function spawnedTaskId(host: QaHost, session: Session) {
+export async function spawnedTaskId(host: QaHost, session: Session) {
   const [started] = await taskResults(host, session, "spawn")
   const id = started?.text.match(TASK_ID)?.[0]
   check(id !== undefined, `the task result has no task id: ${JSON.stringify(started)}`)
@@ -26,7 +26,7 @@ async function spawnedTaskId(host: QaHost, session: Session) {
 }
 
 /** 자식 기록에 실행 중인 도구 호출이 생길 때까지 기다린다(쉘 `sleep` 중인 자식). */
-async function toolRunning(host: QaHost, childID: string) {
+export async function toolRunning(host: QaHost, childID: string) {
   const running = await until(async () => (await host.transcript({ sessionID: childID }, "childRunning")).some((message) =>
     message.type === "assistant" && message.content.some((part) => part.type === "tool" && part.state.status === "running")) || undefined,
   180_000, host.options.signal)
@@ -34,7 +34,7 @@ async function toolRunning(host: QaHost, childID: string) {
 }
 
 /** 이 플러그인의 task 기록 파일이다(`<home>/.omo/agent/projects/<key>/senpi-task/tasks/<id>.json`). */
-async function taskRecord(host: QaHost, id: string): Promise<Readonly<Record<string, unknown>>> {
+export async function taskRecord(host: QaHost, id: string): Promise<Readonly<Record<string, unknown>>> {
   const projects = join(host.env.home, ".omo", "agent", "projects")
   for (const key of await readdir(projects).catch(() => [] as string[])) {
     const text = await readFile(join(projects, key, "senpi-task", "tasks", `${id}.json`), "utf8").catch(() => undefined)

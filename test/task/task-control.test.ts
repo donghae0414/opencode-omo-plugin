@@ -163,6 +163,28 @@ test("#given a status already read #when the parent's compaction fails, then end
   expect(await read()).toBe(status)
 })
 
+// opencode 코어 `cancel`의 입력은 `{ ids: string[] }`이고 job id와 부른 세션의 자식 세션 id를 받는다(core/src/tool/plugin/cancel.ts).
+// `execute.before` 훅이 던진 오류는 그 호출만 실패시키고 자식은 계속 돈다(qa E137).
+test("#given a running task child #when core cancel names its session #then the hook refuses with task_cancel, and other ids pass", async () => {
+  const setup = fixture()
+  const id = await spawn(setup, "work")
+  const child = setup.manager.get(id)?.child_session_id
+  if (child === undefined) throw new Error("the task child has no session")
+  const host = createFakeServerContext()
+  await registerTaskControlTools(host.context, {
+    manager: setup.manager, lookup: setup.manager.lookup, readTranscript: async () => [], disabled: new Set(), warn: (error) => { throw error },
+  })
+  const cancel = (tool: string, ids: readonly string[]) =>
+    host.fireTool("execute.before", { tool, sessionID: "parent", callID: "call", input: { ids } } as never)
+
+  await expect(cancel("cancel", ["cm_job", child])).rejects.toThrow(
+    `${child} is the session of task ${id}. Cancel it with task_cancel({ task_id: "${id}" }).\n` +
+    "cancel does not stop task children, and nothing in this call was cancelled. Pass any other ids in a new cancel call.")
+  await expect(cancel("cancel", ["cm_job", "ses_other"])).resolves.toBeUndefined()
+  await expect(cancel("task_cancel", [child])).resolves.toBeUndefined()
+  expect(setup.manager.get(id)?.status).toBe("running")
+})
+
 test("#given a plan-reviewer child #when task_send while running and after it finished #then omo's one-shot text both times", async () => {
   const setup = fixture()
   const id = await spawn(setup, ".omo/plans/p.md", { subagent_type: "plan-reviewer" })

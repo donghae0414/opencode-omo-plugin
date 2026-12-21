@@ -6,31 +6,32 @@ import { check } from "../lib/e2e-host.ts"
 import type { QaHost } from "../lib/e2e-host.ts"
 import { children, once, parentReported, reportOf, taskResults } from "./e113.ts"
 
-// E130·E131은 코어 `subagent`·`cancel`을 끈 P3를 실제 opencode serve에서 본다.
+// E130·E131은 코어 `subagent`를 끄고 코어 `cancel`은 남긴 P3를 실제 opencode serve에서 본다.
 
 // opencode 코어 `cancel`은 `full_codemode` 실험 플래그가 켜져 있을 때만 등록된다(core/src/tool/plugin/cancel.ts). 그래서 플래그를 켠다.
 export const E130_CONFIG = { experimental: { full_codemode: true } }
 
 const AGENTS_LINE = "- subagent_type invokes a loaded agent directly. Available agents: "
 const CATEGORY_HEAD = "- category routes to the category worker. Available categories:\n"
-const CORE_TOOLS = ["subagent", "cancel"]
 const TASK_TOOLS = ["task", "task_send", "task_output", "task_cancel"]
 
-// E130: 도구 목록과 모델 요청에 코어 `subagent`·`cancel`이 없고, `task` 설명 끝에 omo의 에이전트 줄, plan 두 줄, category 목록이 있다.
+// E130: 도구 목록과 모델 요청에 코어 `subagent`가 없고 코어 `cancel`은 있고, `task` 설명 끝에 omo의 에이전트 줄, plan 두 줄, category 목록이 있다.
 export async function e130(host: QaHost) {
   const session = await host.createSession()
   await host.plugin()
   await host.plugin(host.env.work, "qa-tool-probe")
 
   const names = await host.toolNames("registeredTools")
-  check(CORE_TOOLS.every((name) => !names.includes(name)), `a core delegation tool is still registered: ${names.join(", ")}`)
+  check(!names.includes("subagent"), `core subagent is still registered: ${names.join(", ")}`)
+  check(names.includes("cancel"), `core cancel is not registered: ${names.join(", ")}`)
   check(TASK_TOOLS.every((name) => names.includes(name)), `a task tool is missing: ${names.join(", ")}`)
 
   await host.prompt(session, "Reply with the single word E130-OK and call no tools.")
   const request = (await host.contexts(session, "parentRequests")).find((item) => item.task !== undefined)
   check(request !== undefined, "no parent request carried the task tool")
   host.observations.requestTools = request.tools
-  check(CORE_TOOLS.every((name) => !request.tools.includes(name)), `the model request still offers a core delegation tool: ${request.tools.join(", ")}`)
+  check(!request.tools.includes("subagent") && request.tools.includes("cancel"),
+    `the model request does not offer cancel without subagent: ${request.tools.join(", ")}`)
   const description = request.task!
   host.observations.taskDescription = description
 
