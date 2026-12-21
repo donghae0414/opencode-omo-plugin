@@ -19,7 +19,8 @@ export function statusNextActions(plan: UlwLoopPlan, surface: UlwLoopToolkitSurf
 				: `${goal.id} is review_blocked: capture the reviewer verdict with \`omo-agent-toolkit ulw-loop record-review-blockers --goal-id ${goal.id} --title "<title>" --objective "<objective>" --evidence "<verdict>" --codex-goal-json '<get_goal json>'\`.`,
 		);
 	if (plan.evidenceLayoutVersion !== 2 || active === undefined)
-		actions.push("plan is evidence-layout v1; artifacts go under .omo/evidence/");
+		// 수정(오너 결정): 원본은 `.omo/evidence/`이다. 플러그인이 프로젝트에 쓰는 파일은 모두 `.opencode-omo/` 아래에 둔다.
+		actions.push("plan is evidence-layout v1; artifacts go under .opencode-omo/evidence/");
 	return actions;
 }
 

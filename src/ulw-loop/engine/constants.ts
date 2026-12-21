@@ -1,4 +1,5 @@
-export const ULW_LOOP_DIR = ".omo/ulw-loop";
+// 수정(오너 결정): 원본은 `.omo/ulw-loop`이다. 실제 omo와 파일이 섞이지 않게 플러그인이 프로젝트에 쓰는 파일은 모두 `.opencode-omo/` 아래에 둔다.
+export const ULW_LOOP_DIR = ".opencode-omo/ulw-loop";
 export const ULW_LOOP_BRIEF = "brief.md";
 export const ULW_LOOP_GOALS = "goals.json";
 export const ULW_LOOP_LEDGER = "ledger.jsonl";

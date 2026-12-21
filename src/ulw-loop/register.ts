@@ -7,7 +7,7 @@ import { ULW_LOOP_TOOL_NAME, runUlwLoop } from "./toolkit.ts"
 
 // omo는 모델이 JS eval 셀에서 SDK(`agentToolkit.<method>(args)`)를 부른다. opencode Code Mode에는 플러그인이 모듈을 더할 곳이 없다. 그래서
 // 같은 작업을 도구 하나로 둔다(오너 결정 L1). 도구는 Code Mode `execute` 안에서도 부를 수 있다.
-const DESCRIPTION = `Run one ulw-loop operation on this session's plan (\`.omo/ulw-loop/<sessionID>/\`) and return the envelope { ok, operation, result, nextActions, warnings? }; a failure returns { ok: false, operation, error: { code, message } }.
+const DESCRIPTION = `Run one ulw-loop operation on this session's plan (\`.opencode-omo/ulw-loop/<sessionID>/\`) and return the envelope { ok, operation, result, nextActions, warnings? }; a failure returns { ok: false, operation, error: { code, message } }.
 Operations: ${ULW_LOOP_OPERATIONS.join(", ")}. Call { operation: "help" } for every operation's argument fields.
 The plan binds to the calling session and its directory. checkpoint and record-review-blockers take the driver goal snapshot from this session's goal (get_goal) unless args.codexGoalJson is given.`
 
@@ -15,7 +15,7 @@ type Context = Pick<Plugin.Context, "tool" | "event"> & { readonly session: Pick
 
 export type UlwLoopDeps = {
   readonly store: Pick<GoalStore, "get">
-  /** 세션 시작 때 이보다 오래된 `.omo/evidence/` 폴더를 지운다. 0이면 지우지 않는다. */
+  /** 세션 시작 때 이보다 오래된 `.opencode-omo/evidence/` 폴더를 지운다. 0이면 지우지 않는다. */
   readonly evidenceRetentionDays: number
   readonly now: () => number
   readonly warn: Warn

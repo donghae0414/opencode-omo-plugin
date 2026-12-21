@@ -47,9 +47,9 @@ function makePlan(overrides: Partial<UlwLoopPlan> = {}): UlwLoopPlan {
 		version: 1,
 		createdAt: NOW,
 		updatedAt: NOW,
-		briefPath: ".omo/ulw-loop/brief.md",
-		goalsPath: ".omo/ulw-loop/goals.json",
-		ledgerPath: ".omo/ulw-loop/ledger.jsonl",
+		briefPath: ".opencode-omo/ulw-loop/brief.md",
+		goalsPath: ".opencode-omo/ulw-loop/goals.json",
+		ledgerPath: ".opencode-omo/ulw-loop/ledger.jsonl",
 		goals: [],
 		...overrides,
 	};
@@ -353,10 +353,10 @@ describe("firstUnresolvedCriterion", () => {
 });
 
 describe("ULW_LOOP_AGGREGATE_CODEX_OBJECTIVE", () => {
-	it("references the .omo/ulw-loop path and excludes the legacy workspace", () => {
+	it("references the .opencode-omo/ulw-loop path and excludes the legacy workspace", () => {
 		const legacyWorkspace = [".", "om", "x"].join("");
 
-		expect(ULW_LOOP_AGGREGATE_CODEX_OBJECTIVE).toContain(".omo/ulw-loop");
+		expect(ULW_LOOP_AGGREGATE_CODEX_OBJECTIVE).toContain(".opencode-omo/ulw-loop");
 		expect(ULW_LOOP_AGGREGATE_CODEX_OBJECTIVE).not.toContain(legacyWorkspace);
 	});
 });

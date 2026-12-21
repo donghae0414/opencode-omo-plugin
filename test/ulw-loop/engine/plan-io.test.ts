@@ -30,7 +30,7 @@ import { barrier } from "./fixtures/barrier.js";
 
 const NOW = "2026-05-23T00:00:00.000Z";
 const STABLE_OBJECTIVE =
-	"Complete the durable ulw-loop plan in .omo/ulw-loop/goals.json, including later accepted/appended stories, under the original brief constraints; use .omo/ulw-loop/ledger.jsonl as the audit trail.";
+	"Complete the durable ulw-loop plan in .opencode-omo/ulw-loop/goals.json, including later accepted/appended stories, under the original brief constraints; use .opencode-omo/ulw-loop/ledger.jsonl as the audit trail.";
 
 function makeGoal(overrides: Partial<UlwLoopItem> = {}): UlwLoopItem {
 	return {
@@ -51,9 +51,9 @@ function makePlan(overrides: Partial<UlwLoopPlan> = {}): UlwLoopPlan {
 		version: 1,
 		createdAt: NOW,
 		updatedAt: NOW,
-		briefPath: ".omo/ulw-loop/brief.md",
-		goalsPath: ".omo/ulw-loop/goals.json",
-		ledgerPath: ".omo/ulw-loop/ledger.jsonl",
+		briefPath: ".opencode-omo/ulw-loop/brief.md",
+		goalsPath: ".opencode-omo/ulw-loop/goals.json",
+		ledgerPath: ".opencode-omo/ulw-loop/ledger.jsonl",
 		codexGoalMode: "aggregate",
 		codexObjective: STABLE_OBJECTIVE,
 		codexObjectiveAliases: [],
@@ -156,7 +156,7 @@ describe("readUlwLoopPlan", () => {
 
 	it("migrates legacy aggregate objective in memory and folds its audit into the enclosing commit", async () => {
 		// given
-		const legacyObjective = "Complete all ulw-loop stories in .omo/ulw-loop/goals.json: G001 Build auth service";
+		const legacyObjective = "Complete all ulw-loop stories in .opencode-omo/ulw-loop/goals.json: G001 Build auth service";
 		await writeRawPlan(repoRoot, makePlan({ codexObjective: legacyObjective }));
 
 		// when: read inside the mutation lock, the way every mutating command does
@@ -181,7 +181,7 @@ describe("readUlwLoopPlan", () => {
 
 	it("readUlwLoopPlan migrates a legacy aggregate plan in memory outside the mutation lock without writing", async () => {
 		// given: the same legacy plan, but the read is not wrapped in withUlwLoopMutationLock
-		const legacyObjective = "Complete all ulw-loop stories in .omo/ulw-loop/goals.json: G001 Build auth service";
+		const legacyObjective = "Complete all ulw-loop stories in .opencode-omo/ulw-loop/goals.json: G001 Build auth service";
 		await writeRawPlan(repoRoot, makePlan({ codexObjective: legacyObjective }));
 
 		// when
@@ -562,13 +562,13 @@ describe("evidence in the user's repository (#10799)", () => {
 		return execFileSync("git", ["-C", repoRoot, ...args], { encoding: "utf8", windowsHide: true });
 	}
 
-	it("keeps evidence written after the first plan write out of git status, and leaves tracked .omo files tracked", async () => {
+	it("keeps evidence written after the first plan write out of git status, and leaves tracked .opencode-omo files tracked", async () => {
 		// given
 		const repoRoot = await makeRepo();
 		git(repoRoot, "init", "-q");
-		await mkdir(join(repoRoot, ".omo", "rules"), { recursive: true });
-		await writeFile(join(repoRoot, ".omo", "rules", "team.md"), "rule\n", "utf8");
-		git(repoRoot, "add", ".omo/rules/team.md");
+		await mkdir(join(repoRoot, ".opencode-omo", "rules"), { recursive: true });
+		await writeFile(join(repoRoot, ".opencode-omo", "rules", "team.md"), "rule\n", "utf8");
+		git(repoRoot, "add", ".opencode-omo/rules/team.md");
 
 		// when
 		await withUlwLoopMutationLock(repoRoot, { sessionId: "s1" }, () =>
@@ -580,8 +580,8 @@ describe("evidence in the user's repository (#10799)", () => {
 
 		// then
 		const status = git(repoRoot, "status", "--porcelain", "--untracked-files=all").split("\n");
-		expect(status.filter((line) => line.includes(".omo/evidence"))).toEqual([]);
-		expect(git(repoRoot, "ls-files", ".omo/rules")).toBe(".omo/rules/team.md\n");
+		expect(status.filter((line) => line.includes(".opencode-omo/evidence"))).toEqual([]);
+		expect(git(repoRoot, "ls-files", ".opencode-omo/rules")).toBe(".opencode-omo/rules/team.md\n");
 	});
 
 	it.each(["file", "symlink"] as const)(
@@ -592,8 +592,8 @@ describe("evidence in the user's repository (#10799)", () => {
 			onTestFinished(() => rm(fixture, { recursive: true, force: true }));
 			const repoRoot = join(fixture, "repo");
 			const outside = join(fixture, "outside");
-			const evidence = join(repoRoot, ".omo", "evidence");
-			await mkdir(join(repoRoot, ".omo"), { recursive: true });
+			const evidence = join(repoRoot, ".opencode-omo", "evidence");
+			await mkdir(join(repoRoot, ".opencode-omo"), { recursive: true });
 			if (kind === "file") {
 				await writeFile(evidence, "user data\n");
 			} else {
@@ -620,7 +620,7 @@ describe("evidence in the user's repository (#10799)", () => {
 				expect(await readlink(evidence)).toBe(outside);
 				expect(await readdir(outside)).toEqual([]);
 			}
-			expect(diagnostic).toMatch(/\[ulw-loop\].*\.omo\/evidence\/\.gitignore/);
+			expect(diagnostic).toMatch(/\[ulw-loop\].*\.opencode-omo\/evidence\/\.gitignore/);
 		},
 	);
 
@@ -628,7 +628,7 @@ describe("evidence in the user's repository (#10799)", () => {
 		// given
 		const repoRoot = await makeRepo();
 		onTestFinished(() => rm(repoRoot, { recursive: true, force: true }));
-		const evidence = join(repoRoot, ".omo", "evidence");
+		const evidence = join(repoRoot, ".opencode-omo", "evidence");
 		const ignorePath = join(evidence, ".gitignore");
 		const custom = Buffer.from("# user rules\r\n*.log\r\n!important.log");
 		await mkdir(evidence, { recursive: true });

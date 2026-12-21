@@ -19,9 +19,9 @@ let repoRoot: string;
 
 beforeEach(async () => {
 	repoRoot = await mkdtemp(join(tmpdir(), "ulw-cross-process-"));
-	await mkdir(join(repoRoot, ".omo", "ulw-loop", "s1"), { recursive: true });
-	await writeFile(join(repoRoot, ".omo", "ulw-loop", "s1", "goals.json"), `${JSON.stringify(plan(), null, 2)}\n`);
-	await writeFile(join(repoRoot, ".omo", "ulw-loop", "s1", "ledger.jsonl"), "");
+	await mkdir(join(repoRoot, ".opencode-omo", "ulw-loop", "s1"), { recursive: true });
+	await writeFile(join(repoRoot, ".opencode-omo", "ulw-loop", "s1", "goals.json"), `${JSON.stringify(plan(), null, 2)}\n`);
+	await writeFile(join(repoRoot, ".opencode-omo", "ulw-loop", "s1", "ledger.jsonl"), "");
 });
 
 afterEach(async () => {
@@ -34,9 +34,9 @@ function plan(): UlwLoopPlan {
 		evidenceLayoutVersion: 2,
 		createdAt: NOW,
 		updatedAt: NOW,
-		briefPath: ".omo/ulw-loop/s1/brief.md",
-		goalsPath: ".omo/ulw-loop/s1/goals.json",
-		ledgerPath: ".omo/ulw-loop/s1/ledger.jsonl",
+		briefPath: ".opencode-omo/ulw-loop/s1/brief.md",
+		goalsPath: ".opencode-omo/ulw-loop/s1/goals.json",
+		ledgerPath: ".opencode-omo/ulw-loop/s1/ledger.jsonl",
 		codexGoalMode: "aggregate",
 		activeGoalId: "G001",
 		goals: [
@@ -71,11 +71,11 @@ async function recordInSeparateProcess(criterionId: string): Promise<void> {
 }
 
 async function readPlanFile(): Promise<UlwLoopPlan> {
-	return JSON.parse(await readFile(join(repoRoot, ".omo", "ulw-loop", "s1", "goals.json"), "utf8"));
+	return JSON.parse(await readFile(join(repoRoot, ".opencode-omo", "ulw-loop", "s1", "goals.json"), "utf8"));
 }
 
 async function readLedgerKinds(): Promise<readonly string[]> {
-	const raw = await readFile(join(repoRoot, ".omo", "ulw-loop", "s1", "ledger.jsonl"), "utf8");
+	const raw = await readFile(join(repoRoot, ".opencode-omo", "ulw-loop", "s1", "ledger.jsonl"), "utf8");
 	return raw
 		.split("\n")
 		.filter((line) => line.trim().length > 0)

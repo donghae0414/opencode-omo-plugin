@@ -6,7 +6,7 @@ import { CLI_TEST_SESSION_ID } from "./cli-session.js";
 
 // v2 evidence layout: artifacts must live inside the goal's current attempt dir
 export function qaDirFor(goalId: string, attempt = 1, sessionId = CLI_TEST_SESSION_ID): string {
-	return `.omo/evidence/ulw/${sessionId}/${goalId}/a${attempt}`;
+	return `.opencode-omo/evidence/ulw/${sessionId}/${goalId}/a${attempt}`;
 }
 
 export const QA_DIR = qaDirFor("G001-finished");

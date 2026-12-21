@@ -33,7 +33,7 @@ export type Settings = {
   readonly todoFanoutReminder: boolean
   /** false이면 ulw-loop 계속 진행과 상태 표시를 끈다. `ulw_loop` 도구는 남는다. omo의 `omo-senpi-ulw-loop-disabled` 플래그와 같다. */
   readonly ulwLoop: boolean
-  /** omo `evidence.retention_days`이다. 세션 시작 때 이보다 오래된 `.omo/evidence/` 폴더를 지운다. 0이면 끈다. */
+  /** omo `evidence.retention_days`이다. 세션 시작 때 이보다 오래된 `.opencode-omo/evidence/` 폴더를 지운다. 0이면 끈다. */
   readonly evidenceRetentionDays: number
   /** category 이름별 설정이다. 설정이 없는 category는 키가 없다. */
   readonly categories: Readonly<Record<string, CategorySettings>>

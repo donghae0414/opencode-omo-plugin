@@ -4,7 +4,9 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { hasCode } from "./plan-log.js";
 
 const DAY_MS = 86_400_000;
-const EVIDENCE_PATH = [".omo", "evidence"] as const;
+// 수정(오너 결정): 원본은 `.omo/evidence`이다. 플러그인이 프로젝트에 쓰는 파일은 모두 `.opencode-omo/` 아래에 둔다. 그래서
+// 프로젝트의 `.omo/evidence`(omo의 증거)는 정리하지 않는다. 홈 디렉터리의 `.opencode-omo`는 이 플러그인의 홈 폴더이다.
+const EVIDENCE_PATH = [".opencode-omo", "evidence"] as const;
 // ulw-loop writes every session under one shared folder, so each session folder ages on its own.
 const SESSION_GROUPS: ReadonlySet<string> = new Set(["ulw"]);
 

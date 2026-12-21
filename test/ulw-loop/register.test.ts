@@ -53,21 +53,21 @@ async function fixture(evidenceRetentionDays = 30) {
   return { host, store, call, logs, warnings, startSession }
 }
 
-const ledgerOf = (sessionID = "s") => readFileSync(join(cwd, ".omo", "ulw-loop", sessionID, "ledger.jsonl"), "utf8")
+const ledgerOf = (sessionID = "s") => readFileSync(join(cwd, ".opencode-omo", "ulw-loop", sessionID, "ledger.jsonl"), "utf8")
   .trim().split("\n").map((line) => JSON.parse(line))
 
 describe("ulw_loop tool", () => {
   test("#given no plan #when status runs #then it returns a failure envelope without writes", async () => {
     const { call } = await fixture()
     expect(await call("status")).toMatchObject({ ok: false, operation: "status", error: { code: "ULW_LOOP_PLAN_MISSING" } })
-    expect(existsSync(join(cwd, ".omo", "ulw-loop"))).toBe(false)
+    expect(existsSync(join(cwd, ".opencode-omo", "ulw-loop"))).toBe(false)
   })
 
   test("#given two sessions #when each creates goals #then each plan binds to its own session id and directory", async () => {
     const { call } = await fixture()
     expect((await call("create-goals", { brief: "- alpha goal" })).ok).toBe(true)
     expect((await call("create-goals", { brief: "- beta goal" }, "t")).ok).toBe(true)
-    for (const id of ["s", "t"]) expect(existsSync(join(cwd, ".omo", "ulw-loop", id, "goals.json"))).toBe(true)
+    for (const id of ["s", "t"]) expect(existsSync(join(cwd, ".opencode-omo", "ulw-loop", id, "goals.json"))).toBe(true)
     expect(await call("status", undefined, "t")).toMatchObject({
       ok: true, operation: "status", result: { binding: { cwd, sessionId: "t", goalStoreKey: "goal:t" } },
     })
@@ -130,7 +130,7 @@ describe("ulw_loop tool", () => {
 })
 
 function evidenceFolder(root: string, name: string, days: number) {
-  const dir = join(root, ".omo", "evidence", name)
+  const dir = join(root, ".opencode-omo", "evidence", name)
   mkdirSync(dir, { recursive: true })
   const at = new Date(NOW - days * DAY_MS)
   writeFileSync(join(dir, "capture.txt"), "x\n")
@@ -147,15 +147,15 @@ describe("evidence retention", () => {
     await startSession("s")
     expect(existsSync(old)).toBe(false)
     expect(existsSync(recent)).toBe(true)
-    expect(logs).toEqual(["evidence retention removed expired folders (30 days): .omo/evidence/20261001-old"])
+    expect(logs).toEqual(["evidence retention removed expired folders (30 days): .opencode-omo/evidence/20261001-old"])
   })
 
   test("#given a linked folder #when a session starts #then the link is judged by its own time and its target stays", async () => {
     const target = mkdtempSync(join(tmpdir(), "ulw-loop-target-"))
     try {
       writeFileSync(join(target, "keep.txt"), "x\n")
-      mkdirSync(join(cwd, ".omo", "evidence"), { recursive: true })
-      symlinkSync(target, join(cwd, ".omo", "evidence", "linked"))
+      mkdirSync(join(cwd, ".opencode-omo", "evidence"), { recursive: true })
+      symlinkSync(target, join(cwd, ".opencode-omo", "evidence", "linked"))
       const { startSession } = await fixture(30)
       await startSession("s")
       expect(existsSync(join(target, "keep.txt"))).toBe(true)
@@ -172,7 +172,7 @@ describe("evidence retention", () => {
     expect(logs).toEqual([])
   })
 
-  test("#given a session started in the home directory #when it starts #then the home .omo/evidence is left untouched", async () => {
+  test("#given a session started in the home directory #when it starts #then the home .opencode-omo/evidence is left untouched", async () => {
     const homeEvidence = evidenceFolder(home, "20250101-expired", 400)
     const { startSession, logs } = await fixture(30)
     await startSession("s", home)

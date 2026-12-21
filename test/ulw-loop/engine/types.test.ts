@@ -15,7 +15,7 @@ import {
 describe("ulw-loop domain constants", () => {
 	describe("when checking workspace paths", () => {
 		it("then ULW_LOOP_DIR points to the omo workspace", () => {
-			expect(ULW_LOOP_DIR).toBe(".omo/ulw-loop");
+			expect(ULW_LOOP_DIR).toBe(".opencode-omo/ulw-loop");
 		});
 
 		it("then artifact filenames are stable", () => {

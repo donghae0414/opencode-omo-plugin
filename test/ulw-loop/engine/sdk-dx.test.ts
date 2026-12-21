@@ -172,7 +172,7 @@ describe("recordEvidence binds artifacts", () => {
 		if (!recorded.ok) return;
 		expect(recorded.result.criterion.artifacts).toEqual(["evidence/gate.log", outside]);
 		expect(recorded.result.ledgerEntry.artifacts).toEqual(["evidence/gate.log", outside]);
-		const ledger = (await readFile(join(cwd, ".omo", "ulw-loop", "dx-artifacts", "ledger.jsonl"), "utf8"))
+		const ledger = (await readFile(join(cwd, ".opencode-omo", "ulw-loop", "dx-artifacts", "ledger.jsonl"), "utf8"))
 			.trim()
 			.split("\n");
 		expect(ledger.at(-1)).toContain('"artifacts":["evidence/gate.log"');
@@ -205,14 +205,14 @@ describe("status() exposes a stable evidence root", () => {
 		const { toolkit } = await fixture("dx-evidence-root");
 		const before = await toolkit.status();
 		expect(before.ok).toBe(true);
-		if (before.ok) expect(before.result.evidenceRoot).toBe(".omo/evidence/ulw/dx-evidence-root");
+		if (before.ok) expect(before.result.evidenceRoot).toBe(".opencode-omo/evidence/ulw/dx-evidence-root");
 		await toolkit.completeGoals({});
 		const after = await toolkit.status();
 		expect(after.ok).toBe(true);
 		if (after.ok) {
-			expect(after.result.evidenceRoot).toBe(".omo/evidence/ulw/dx-evidence-root");
+			expect(after.result.evidenceRoot).toBe(".opencode-omo/evidence/ulw/dx-evidence-root");
 			expect(after.result.currentAttemptDir).toMatch(
-				/^\.omo\/evidence\/ulw\/dx-evidence-root\/G001-alpha-goal\/a\d+$/,
+				/^\.opencode-omo\/evidence\/ulw\/dx-evidence-root\/G001-alpha-goal\/a\d+$/,
 			);
 		}
 	});

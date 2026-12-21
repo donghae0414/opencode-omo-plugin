@@ -89,7 +89,8 @@ export function repoRelative(absolutePath: string, repoRoot: string): string {
 // long lanes that span goals have one stable place to write artifacts.
 export function ulwLoopEvidenceRoot(scope?: UlwLoopScope): string {
 	const sessionId = normalizeUlwLoopSessionId(scope?.sessionId);
-	return sessionId === null ? ".omo/evidence" : `.omo/evidence/ulw/${sessionId}`;
+	// 수정(오너 결정): 원본은 `.omo/evidence`이다. 플러그인이 프로젝트에 쓰는 파일은 모두 `.opencode-omo/` 아래에 둔다.
+	return sessionId === null ? ".opencode-omo/evidence" : `.opencode-omo/evidence/ulw/${sessionId}`;
 }
 
 // Both the status --json emitter and the checkpoint enforcement resolve the attempt dir through
@@ -99,12 +100,13 @@ export function ulwLoopAttemptEvidenceDir(goalId: string, attempt: number, scope
 	const sessionId = normalizeUlwLoopSessionId(scope?.sessionId);
 	if (sessionId === null) {
 		throw new UlwLoopError(
-			`Evidence for ${goalId} attempt ${attempt} needs a session scope; pass --session-id <id> so the attempt directory lives under .omo/evidence/ulw/<id>/.`,
+			`Evidence for ${goalId} attempt ${attempt} needs a session scope; pass --session-id <id> so the attempt directory lives under .opencode-omo/evidence/ulw/<id>/.`,
 			"ULW_LOOP_SESSION_SCOPE_REQUIRED",
 			{ details: { goalId, attempt } },
 		);
 	}
-	return `.omo/evidence/ulw/${sessionId}/${goalId}/a${attempt}`;
+	// 수정(오너 결정): 원본은 `.omo/evidence/ulw/...`이다(위 메시지도 같다).
+	return `.opencode-omo/evidence/ulw/${sessionId}/${goalId}/a${attempt}`;
 }
 
 interface AttemptPathApi {

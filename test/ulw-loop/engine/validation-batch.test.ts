@@ -68,6 +68,6 @@ describe("createUlwLoopPlan validation batches", () => {
 			validationBatchesJson: file,
 		});
 
-		expect(JSON.parse(await readFile(join(root, ".omo/ulw-loop/goals.json"), "utf8"))).toHaveProperty("validationBatches", plan.validationBatches);
+		expect(JSON.parse(await readFile(join(root, ".opencode-omo/ulw-loop/goals.json"), "utf8"))).toHaveProperty("validationBatches", plan.validationBatches);
 	});
 });

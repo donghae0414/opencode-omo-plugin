@@ -39,7 +39,7 @@ function evidenceFolder(relative: string, days: number, files: Record<string, nu
 beforeEach(() => {
 	sandbox = mkdtempSync(join(tmpdir(), "ulw-evidence-retention-"));
 	repoRoot = join(sandbox, "repo");
-	evidenceRoot = join(repoRoot, ".omo", "evidence");
+	evidenceRoot = join(repoRoot, ".opencode-omo", "evidence");
 	mkdirSync(evidenceRoot, { recursive: true });
 	writeFileSync(join(evidenceRoot, ".gitignore"), "*\n");
 });
@@ -58,7 +58,7 @@ describe("sweepExpiredEvidence", () => {
 
 		// then
 		expect(existsSync(old)).toBe(false);
-		expect(result.removed).toEqual([".omo/evidence/20261001-old-change"]);
+		expect(result.removed).toEqual([".opencode-omo/evidence/20261001-old-change"]);
 		expect(result.failed).toEqual([]);
 		expect(existsSync(join(evidenceRoot, ".gitignore"))).toBe(true);
 	});
@@ -91,7 +91,7 @@ describe("sweepExpiredEvidence", () => {
 		expect(existsSync(join(evidenceRoot, "ulw", "stale-session"))).toBe(false);
 		expect(existsSync(stale)).toBe(false);
 		expect(existsSync(live)).toBe(true);
-		expect(result.removed).toEqual([".omo/evidence/ulw/stale-session"]);
+		expect(result.removed).toEqual([".opencode-omo/evidence/ulw/stale-session"]);
 	});
 
 	it("never follows or deletes through a symlink that points outside the evidence root", () => {
@@ -117,10 +117,10 @@ describe("sweepExpiredEvidence", () => {
 		expect(existsSync(join(outside, "precious.txt"))).toBe(true);
 		expect(existsSync(topLink)).toBe(true);
 		expect(existsSync(holder)).toBe(false);
-		expect(result.removed).toEqual([".omo/evidence/20260901-holder"]);
+		expect(result.removed).toEqual([".opencode-omo/evidence/20260901-holder"]);
 	});
 
-	it("leaves everything alone when .omo/evidence itself is a symlink", () => {
+	it("leaves everything alone when .opencode-omo/evidence itself is a symlink", () => {
 		// given
 		const outside = join(sandbox, "elsewhere");
 		mkdirSync(join(outside, "20260101-foreign"), { recursive: true });
@@ -150,7 +150,7 @@ describe("sweepExpiredEvidence", () => {
 		expect(result).toEqual({ removed: [], failed: [] });
 	});
 
-	it("never sweeps the home directory, whose .omo is the OmO home rather than a project's", () => {
+	it("never sweeps the home directory, whose .opencode-omo is the OmO home rather than a project's", () => {
 		// given
 		const ancient = evidenceFolder("20200101-ancient", 2000);
 
@@ -203,12 +203,12 @@ describe("sweepExpiredEvidence", () => {
 
 		// then
 		expect(existsSync(old)).toBe(false);
-		expect(result.removed).toEqual([".omo/evidence/20261001-old-change"]);
+		expect(result.removed).toEqual([".opencode-omo/evidence/20261001-old-change"]);
 	});
 
-	it("does nothing in a project without .omo/evidence", () => {
+	it("does nothing in a project without .opencode-omo/evidence", () => {
 		// given
-		rmSync(join(repoRoot, ".omo"), { recursive: true });
+		rmSync(join(repoRoot, ".opencode-omo"), { recursive: true });
 
 		// when / then
 		expect(sweepExpiredEvidence(repoRoot, { retentionDays: 30, now: NOW })).toEqual({ removed: [], failed: [] });

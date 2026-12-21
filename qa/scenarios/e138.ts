@@ -6,7 +6,7 @@ import { until } from "./e36.ts"
 import { children, once, onceTool } from "./e113.ts"
 
 // E138~E143은 ulw-loop 엔진과 `ulw_loop` 도구(PR A)를 실제 opencode serve에서 본다. 모델이 도구를 정확히 한 번 부르도록 인자를 JSON으로
-// 준다. 판정은 모델의 답이 아니라 도구 결과(envelope JSON), `.omo/ulw-loop/` 파일, 세션 목록으로 한다.
+// 준다. 판정은 모델의 답이 아니라 도구 결과(envelope JSON), `.opencode-omo/ulw-loop/` 파일, 세션 목록으로 한다.
 
 type Envelope = {
   readonly ok: boolean
@@ -59,7 +59,7 @@ async function envelopes(host: QaHost, session: Pick<Session, "sessionID">, labe
   return found.map((item) => item.envelope)
 }
 
-const planDir = (host: QaHost, sessionID: string) => join(host.env.work, ".omo", "ulw-loop", sessionID)
+const planDir = (host: QaHost, sessionID: string) => join(host.env.work, ".opencode-omo", "ulw-loop", sessionID)
 
 /** 계획을 만들고 첫 목표를 시작한다. 시작한 목표의 id를 돌려준다. */
 async function startPlan(host: QaHost, session: Session, brief: string) {
@@ -72,7 +72,7 @@ async function startPlan(host: QaHost, session: Session, brief: string) {
   return goalId
 }
 
-// E138: 모델이 `ulw_loop`로 create-goals와 status를 부른다. 계획은 `.omo/ulw-loop/<sessionID>/goals.json`에 있고 status의 binding은 그 세션이다.
+// E138: 모델이 `ulw_loop`로 create-goals와 status를 부른다. 계획은 `.opencode-omo/ulw-loop/<sessionID>/goals.json`에 있고 status의 binding은 그 세션이다.
 export async function e138(host: QaHost) {
   const session = await host.createSession()
   await host.plugin()
@@ -136,7 +136,7 @@ export async function e140(host: QaHost) {
   const goalId = await startPlan(host, session, "- a\n- b")
 
   await host.prompt(session, ulw({ operation: "record-evidence", args: {
-    goalId, criterionId: "C001", status: "pass", evidence: "E140 proof", artifacts: [".omo/evidence/e140/missing.txt"],
+    goalId, criterionId: "C001", status: "pass", evidence: "E140 proof", artifacts: [".opencode-omo/evidence/e140/missing.txt"],
   } }))
   const recorded = (await envelopes(host, session, "record")).at(-1)
   check(recorded?.ok === false && recorded.operation === "record-evidence" && recorded.error?.code === "ULW_LOOP_EVIDENCE_ARTIFACT_MISSING",
@@ -168,10 +168,10 @@ export async function e141(host: QaHost) {
 
 const DAY_MS = 86_400_000
 
-// E142: 31일 지난 `.omo/evidence/old/`는 세션 시작 때 지워진다. 링크 폴더와 그 대상은 남는다. `evidence_retention_days: 0`이면 남는다.
+// E142: 31일 지난 `.opencode-omo/evidence/old/`는 세션 시작 때 지워진다. 링크 폴더와 그 대상은 남는다. `evidence_retention_days: 0`이면 남는다.
 // 단계마다 opencode.json의 플러그인 옵션을 바꾸고 서버를 다시 시작한다(E84와 같은 방법).
 export async function e142(host: QaHost) {
-  const evidence = join(host.env.work, ".omo", "evidence")
+  const evidence = join(host.env.work, ".opencode-omo", "evidence")
   const old = join(evidence, "old")
   const recent = join(evidence, "recent")
   const target = join(host.env.root, "e142-link-target")

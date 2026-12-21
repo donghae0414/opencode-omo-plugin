@@ -2,7 +2,7 @@
   "version": 1,
   "createdAt": "2026-05-23T00:00:00.000Z",
   "codexGoalMode": "aggregate",
-  "codexObjective": "Complete the durable ulw-loop plan in .omo/ulw-loop/goals.json...",
+  "codexObjective": "Complete the durable ulw-loop plan in .opencode-omo/ulw-loop/goals.json...",
   "codexObjectiveAliases": [],
   "goals": [
     {

@@ -110,7 +110,8 @@ export async function checkpointTemplate(
 	if (goalId !== undefined && active === undefined)
 		throw new UlwLoopError(`Unknown ulw-loop id: ${goalId}.`, "ULW_LOOP_GOAL_NOT_FOUND", { details: { goalId } });
 	const hasAttempt = plan.evidenceLayoutVersion === 2 && active !== undefined;
-	const attemptDir = hasAttempt ? ulwLoopAttemptEvidenceDir(active.id, active.attempt, scope) : ".omo/evidence";
+	// 수정(오너 결정): 원본은 `.omo/evidence`이다(아래 v1 안내 문장도 같다). 플러그인이 프로젝트에 쓰는 파일은 모두 `.opencode-omo/` 아래에 둔다.
+	const attemptDir = hasAttempt ? ulwLoopAttemptEvidenceDir(active.id, active.attempt, scope) : ".opencode-omo/evidence";
 	const guidance = [
 		"codex-goal-json requires goal.objective to equal the plan's codexObjective verbatim; do not paraphrase it.",
 		"Fill every <replace:...> value with plausible non-empty evidence and use real, non-empty artifact files.",
@@ -121,7 +122,7 @@ export async function checkpointTemplate(
 					"Self-review defaults: manualQa.by and gateReview.by are main-session. Alternatives: manualQa.by accepts lazycodex-qa-executor; gateReview.by accepts lazycodex-gate-reviewer, category:deep, category:unspecified-high, or category:unspecified-low. Optional codeReview.by accepts lazycodex-code-reviewer or main-session.",
 				]
 			: []),
-		...(hasAttempt ? [] : ["This plan is evidence-layout v1; artifacts go under .omo/evidence/."]),
+		...(hasAttempt ? [] : ["This plan is evidence-layout v1; artifacts go under .opencode-omo/evidence/."]),
 	].join(" ");
 	return {
 		qualityGateTemplate: gateTemplate(surface, attemptDir),

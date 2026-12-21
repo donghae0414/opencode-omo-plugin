@@ -24,7 +24,7 @@ async function bootstrapRepo(plan: UlwLoopPlan): Promise<string> {
 }
 
 async function readLastLedgerEntry(repo: string): Promise<UlwLoopLedgerEntry> {
-	const lines = (await readFile(join(repo, ".omo/ulw-loop/ledger.jsonl"), "utf8")).trim().split("\n");
+	const lines = (await readFile(join(repo, ".opencode-omo/ulw-loop/ledger.jsonl"), "utf8")).trim().split("\n");
 	const last = lines.at(-1);
 	if (last === undefined) throw new Error("expected ledger entry");
 	return JSON.parse(last);
@@ -71,11 +71,11 @@ function makePlan(overrides: Partial<UlwLoopPlan> = {}): UlwLoopPlan {
 		version: 1,
 		createdAt: NOW,
 		updatedAt: NOW,
-		briefPath: ".omo/ulw-loop/brief.md",
-		goalsPath: ".omo/ulw-loop/goals.json",
-		ledgerPath: ".omo/ulw-loop/ledger.jsonl",
+		briefPath: ".opencode-omo/ulw-loop/brief.md",
+		goalsPath: ".opencode-omo/ulw-loop/goals.json",
+		ledgerPath: ".opencode-omo/ulw-loop/ledger.jsonl",
 		codexGoalMode: "aggregate",
-		codexObjective: "Complete the durable ulw-loop plan in .omo/ulw-loop/goals.json",
+		codexObjective: "Complete the durable ulw-loop plan in .opencode-omo/ulw-loop/goals.json",
 		codexObjectiveAliases: [],
 		goals: [makeGoal()],
 		...overrides,

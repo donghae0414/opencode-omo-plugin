@@ -14,7 +14,7 @@ const children: ChildProcess[] = [];
 
 beforeEach(async () => {
 	workDir = await mkdtemp(join(tmpdir(), "ulw-state-lock-"));
-	lockPath = join(workDir, ".omo", "ulw-loop", "s1", ".state.lock");
+	lockPath = join(workDir, ".opencode-omo", "ulw-loop", "s1", ".state.lock");
 });
 
 afterEach(async () => {
@@ -107,7 +107,7 @@ function manualClock() {
 describe("#given lease-based ownership", () => {
 	it("#when (1) a live owner's lease expired #then an async waiter reclaims it", async () => {
 		const clock = manualClock();
-		mkdirSync(join(workDir, ".omo", "ulw-loop", "s1"), { recursive: true });
+		mkdirSync(join(workDir, ".opencode-omo", "ulw-loop", "s1"), { recursive: true });
 		await writeFile(
 			lockPath,
 			JSON.stringify({
@@ -207,7 +207,7 @@ describe("withStateLock", () => {
 	describe("#given a lock left behind by a process that is gone", () => {
 		it("#when acquiring #then the stale lock is reclaimed immediately", async () => {
 			const deadPid = await spawnExitedProcess();
-			mkdirSync(join(workDir, ".omo", "ulw-loop", "s1"), { recursive: true });
+			mkdirSync(join(workDir, ".opencode-omo", "ulw-loop", "s1"), { recursive: true });
 			await writeFile(
 				lockPath,
 				JSON.stringify({ pid: deadPid, createdAt: new Date().toISOString(), token: "gone" }),
@@ -219,7 +219,7 @@ describe("withStateLock", () => {
 		});
 
 		it("#when a legacy record without a token is young #then it is treated as mid-write and waited on, not stolen", async () => {
-			mkdirSync(join(workDir, ".omo", "ulw-loop", "s1"), { recursive: true });
+			mkdirSync(join(workDir, ".opencode-omo", "ulw-loop", "s1"), { recursive: true });
 			await writeFile(lockPath, JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString() }));
 
 			const attempt = withStateLock(lockPath, async () => "unreachable", { timeoutMs: 150, staleMs: 60_000 });
@@ -264,7 +264,7 @@ describe("withStateLock", () => {
 		});
 
 		it("#when the record is unreadable but older than staleMs #then it is reclaimed", async () => {
-			mkdirSync(join(workDir, ".omo", "ulw-loop", "s1"), { recursive: true });
+			mkdirSync(join(workDir, ".opencode-omo", "ulw-loop", "s1"), { recursive: true });
 			await writeFile(lockPath, "not json");
 			const twoMinutesAgo = new Date(Date.now() - 120_000);
 			await utimes(lockPath, twoMinutesAgo, twoMinutesAgo);

@@ -60,9 +60,9 @@ function plan(overrides: Partial<UlwLoopPlan> = {}): UlwLoopPlan {
 		version: 1,
 		createdAt: NOW,
 		updatedAt: NOW,
-		briefPath: ".omo/ulw-loop/brief.md",
-		goalsPath: ".omo/ulw-loop/goals.json",
-		ledgerPath: ".omo/ulw-loop/ledger.jsonl",
+		briefPath: ".opencode-omo/ulw-loop/brief.md",
+		goalsPath: ".opencode-omo/ulw-loop/goals.json",
+		ledgerPath: ".opencode-omo/ulw-loop/ledger.jsonl",
 		goals: [
 			goal(),
 			goal({ id: "G002", title: "Rate limit", objective: "Throttle login" }),

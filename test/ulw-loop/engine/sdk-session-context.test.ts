@@ -79,7 +79,7 @@ describe("agent toolkit session context", () => {
 			expect(() => createAgentToolkit({ cwd, sessionId: "../../x", surface: "omo-senpi" })).toThrowError(
 				expect.objectContaining({ code: "ULW_LOOP_SESSION_ID_INVALID" }),
 			);
-			expect(existsSync(join(cwd, ".omo", "ulw-loop"))).toBe(false);
+			expect(existsSync(join(cwd, ".opencode-omo", "ulw-loop"))).toBe(false);
 		});
 	});
 
