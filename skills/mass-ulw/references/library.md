@@ -35,7 +35,7 @@ const catalog = Object.keys(tools)
 if (!catalog.includes("read") || !catalog.includes("shell")) {
   throw new Error("dag library: this Code Mode has no tools.read or tools.shell (they need experimental.full_codemode). " +
     `Run this with the shell tool (it needs a POSIX shell); it prints the first ${name}.json in the lookup order ($OPENCODE_OMO_DAG_LIBRARY entries, then $PWD/.opencode-omo/dags, then $HOME/.opencode-omo/dags): ` +
-    `(set -f; case "$HOME$(uname -s 2>/dev/null)" in [A-Za-z]:*|*MINGW*|*MSYS*|*CYGWIN*) IFS=';' ;; *) IFS=: ;; esac; for d in $OPENCODE_OMO_DAG_LIBRARY "$PWD/.opencode-omo/dags" "$HOME/.opencode-omo/dags"; do [ -n "$d" ] || continue; if [ -f "$d/${name}.json" ]; then echo "$d/${name}.json"; break; fi; done) ` +
+    `(set -f; case "$HOME$(uname -s 2>/dev/null)" in [A-Za-z]:*|*MINGW*|*MSYS*|*CYGWIN*) IFS=';' ;; *) IFS=: ;; esac; for d in $(printf '%s' "$OPENCODE_OMO_DAG_LIBRARY") "$PWD/.opencode-omo/dags" "$HOME/.opencode-omo/dags"; do [ -n "$d" ] || continue; if [ -f "$d/${name}.json" ]; then echo "$d/${name}.json"; break; fi; done) ` +
     "Read only that file with the read tool, then use a program only for the key rotation, the placeholders and the workflow calls.")
 }
 const [library, pwd, home, os] = (await tools.shell({ command: 'printf "%s\\n" "$OPENCODE_OMO_DAG_LIBRARY" "$PWD" "$HOME" "$(uname -s 2>/dev/null)"' })).output.split("\n")

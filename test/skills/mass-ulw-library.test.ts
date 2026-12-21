@@ -54,8 +54,8 @@ function shellLookup(): string {
   return program.slice(start, end + "done)".length).replaceAll("${name}", NAME)
 }
 
-async function sh(command: string, pwd: string, home: string, env: Env): Promise<string> {
-  const child = Bun.spawn(["sh", "-c", command], {
+async function sh(command: string, pwd: string, home: string, env: Env, shell = "sh"): Promise<string> {
+  const child = Bun.spawn([shell, "-c", command], {
     cwd: pwd,
     env: { PATH: process.env.PATH ?? "", HOME: home, PWD: pwd, ...env },
     stdout: "pipe",
@@ -65,8 +65,14 @@ async function sh(command: string, pwd: string, home: string, env: Env): Promise
   return output
 }
 
+// opencode `shell` 도구는 사용자의 `$SHELL`로 명령을 돌린다. zsh는 따옴표 없는 `$VAR`를 IFS로 나누지 않는다(E111 실측).
+// 그래서 설치된 셸마다 같은 결과를 내야 한다.
+const SHELLS = ["sh", "bash", "zsh"].filter((shell) => Bun.which(shell) !== null)
+
 async function runShellLookup(pwd: string, home: string, env: Env = {}): Promise<string> {
-  return (await sh(shellLookup(), pwd, home, env)).trim()
+  const found = await Promise.all(SHELLS.map(async (shell) => (await sh(shellLookup(), pwd, home, env, shell)).trim()))
+  expect(new Set(found).size).toBe(1)
+  return found[0] ?? ""
 }
 
 // `tools.shell`은 프로그램이 넘긴 명령을 실제 `sh`로 돌리고 `{ output }`을 돌려준다. `tools.read`는 없는 파일에 "File not found"로 실패한다.
