@@ -17,6 +17,8 @@ import { taskRpc } from "../rpc"
 import type { TaskChild, TaskChildStatus, TaskKillOption } from "../rpc"
 import { DEFAULT_MODEL_KEY } from "../workflow/adapter/admission"
 import type { OpencodeTaskManager } from "../workflow/adapter/types"
+import { isTerminalDagRunStatus } from "../workflow/engine/dag/types"
+import { TERMINAL_STATUSES } from "../workflow/engine/lifecycle/context"
 import type { TaskRecord } from "../workflow/engine/state"
 import { renderTranscript, type TranscriptReader } from "./output"
 import { formatTaskModel, formatTaskRow, recoveryPresentation, taskIdentityLabel } from "./status-line"
@@ -99,17 +101,25 @@ export async function cancelChosenTask(manager: Pick<TaskSurfaceManager, "cancel
   return outcome.kind === "not_found" ? outcome.reason : `Cancelled ${taskId}.`
 }
 
-// 아직 끝나지 않은 자식이다. 끝나면 opencode 코어가 부모를 `<background-result>`로 깨운다(실측 S2).
-const LIVE_STATUSES: ReadonlySet<string> = new Set(["running", "pending"])
-
 /**
- * 이 세션이 시작한 `task` 자식이나 workflow 노드가 아직 돌거나 기다린다. opencode는 플러그인이 만든 자식을 `experimental.idle`의
- * `background`에 넣지 않는다(실측 S2: 자식이 도는 동안 `background: []`). 그래서 ulw-loop 계속 진행(N6)과 goal 계속 진행·todo
- * backstop(F1)은 이 기록으로 자식을 기다린다.
+ * 이 세션의 자식 작업이 아직 끝나지 않았다. omo의 `wake_source_state` "children" 원천 두 개와 같은 범위이다.
+ * - task 기록(omo `resumption-channel-emitter.ts`): `parent-session` 범위(부모나 루트가 이 세션, 그래서 손자도 포함)에서 끝나지 않은
+ *   기록(`pending`, `running`, `paused`)이다. omo는 백그라운드로 시작한 기록(`notify_on_terminal`)만 센다. 이 어댑터는 그 값을 언제나
+ *   false로 둔다(오너 결정 Q2). 부모 턴이 끝나면 foreground 자식은 취소된다(`src/task/execute.ts`). 그래서 부모가 쉬는 동안 남은 기록은
+ *   모두 백그라운드 자식이나 workflow 노드이다.
+ * - workflow run(omo `dag-wake-source.ts`): 이 세션의 run 중 `completed`, `failed`, `cancelled`가 아닌 run이다(멈춘 run도 센다).
+ * opencode는 플러그인이 만든 자식을 `experimental.idle`의 `background`에 넣지 않는다(실측 S2: 자식이 도는 동안 `background: []`).
+ * 그래서 ulw-loop 계속 진행(N6)과 goal 계속 진행·todo backstop(F1)은 이 판단으로 자식을 기다린다. `task` 자식이 끝나면 opencode
+ * 코어가 부모를 `<background-result>`로 깨운다. workflow 노드는 parentID 없는 내부 세션이므로 코어가 깨우지 않는다. run이 끝나거나
+ * 멈추면 DAG wake(`src/workflow/runtime/dag-wake.ts`)의 synthetic 메시지가 부모를 깨운다.
  */
-export function hasLiveChildren(manager: Pick<TaskSurfaceManager, "list">, sessionId: string): boolean {
-  return manager.list({ scope: "parent-session", session_id: sessionId })
-    .some((entry) => entry.record.parent_session_id === sessionId && LIVE_STATUSES.has(entry.record.status))
+export function hasLiveChildren(
+  manager: Pick<TaskSurfaceManager, "list">,
+  runs: { readonly list: (parentSessionId: string) => readonly { readonly status: string }[] },
+  sessionId: string,
+): boolean {
+  return manager.list({ scope: "parent-session", session_id: sessionId }).some((entry) => !TERMINAL_STATUSES.has(entry.record.status))
+    || runs.list(sessionId).some((run) => !isTerminalDagRunStatus(run.status))
 }
 
 /** 이 세션의 자식만이다(omo `panelChildrenFromRecords`). 루트 세션이 같은 손자는 넣지 않는다. */

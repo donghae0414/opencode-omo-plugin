@@ -16,7 +16,7 @@ type Context = Pick<Plugin.Context, "storage" | "event" | "tool"> & Partial<Pick
 }
 type Deps = { readonly store: GoalStore; readonly reader: TodoReader; readonly notify: ReturnType<typeof createNotifier>;
   readonly warn: Warn; readonly now: () => number
-  /** 이 세션의 `task` 자식이나 workflow 노드가 아직 끝나지 않았다(`src/task/surfaces.ts` `hasLiveChildren`). */
+  /** 이 세션의 자식 작업(손자를 포함한 task 기록과 workflow run)이 아직 끝나지 않았다(`src/task/surfaces.ts` `hasLiveChildren`). */
   readonly liveTasks: (sessionID: string) => boolean }
 const CAP = "continuation cap reached"
 const NO_PROGRESS = "no progress across repeated automatic continuations (no new tool result, todo change, or new message)"
@@ -125,8 +125,9 @@ export async function registerContinuation(ctx: Context, { store, reader, warn, 
       const info = await ctx.session.get({ sessionID })
       if (!isUserTopLevelSession(info)) return
       if (expected?.status === "active" && expected.boot !== currentBoot()) return await stop(sessionID, expected, { status: "paused", reason: RESTART })
-      // opencode는 플러그인이 만든 `task` 자식을 `background`에 넣지 않는다(실측 S2). 그래서 task 기록으로도 기다린다(F1).
-      // 자식이 끝나면 opencode 코어가 부모를 `<background-result>`로 깨우고 이 훅이 다시 돈다.
+      // opencode는 플러그인이 만든 자식을 `background`에 넣지 않는다(실측 S2). 그래서 task 기록과 workflow run으로도 기다린다(F1).
+      // `task` 자식이 끝나면 opencode 코어가 부모를 `<background-result>`로 깨운다. workflow 노드는 parentID 없는 내부 세션이다.
+      // run이 끝나거나 멈추면 DAG wake의 synthetic 메시지가 부모를 깨운다. 그때 이 훅이 다시 돈다.
       if (deferred(sessionID, background)) return
       const messages = await ctx.session.context({ sessionID })
       const { phases } = await reader.read(sessionID)

@@ -80,7 +80,6 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
     warn: deps.warn,
     recordChanged: (parentSessionId) => recordChanged(parentSessionId),
   })
-  deps.tasksReady((sessionID) => hasLiveChildren(taskManager, sessionID))
   const logMessage = (message: string, context?: Readonly<Record<string, unknown>>) =>
     context === undefined ? message : `${message} ${JSON.stringify(context)}`
   const runPause = createEngineRunPause({
@@ -108,6 +107,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
       error: (message, context) => { void deps.warn(new Error(logMessage(message, context))) },
     },
   })
+  deps.tasksReady((sessionID) => hasLiveChildren(taskManager, runtime.manager, sessionID))
   let stopUserStop = (): void => undefined
   let status: ReturnType<typeof createWorkflowStatusFeed> | undefined
   let surfaces: Awaited<ReturnType<typeof registerTaskSurfaces>> | undefined
