@@ -104,7 +104,7 @@ export function resolveProjectStateDirectory(
     hasRecords = holdsRecords,
     markAdopted = markInProjectStoreAdopted,
   } = options
-  const inProject = join(resolve(projectDir), ".omo", name)
+  const inProject = join(resolve(projectDir), ".opencode-omo", name)
   if (exists(inProject) && hasRecords(inProject)) {
     markAdopted(inProject)
     return inProject

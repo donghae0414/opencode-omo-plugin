@@ -4,9 +4,9 @@
 // 출처: code-yeongyu/oh-my-openagent 커밋 5579848571의 packages/senpi-task/src/tools/task/plan-review-contract.ts와
 // packages/senpi-task/src/agents/interaction-policy.ts의 계약 부분을 옮겼다. 경로 규칙, 대상 순서, 표준 문장, 거부 메시지는 원문 그대로이다.
 //
-// plan-reviewer의 프롬프트 계약이다. 호출자가 무엇을 요청해도 자식은 .omo/plans/*.md 경로 하나를 가진 표준 문장 하나만 받는다.
+// plan-reviewer의 프롬프트 계약이다. 호출자가 무엇을 요청해도 자식은 .opencode-omo/plans/*.md 경로 하나를 가진 표준 문장 하나만 받는다.
 // 대상 순서:
-// - 호출자 프롬프트의 명시 경로 하나가 대상이다. 세션이 기록한 계획이거나, 프로젝트 .omo/plans 바로 아래의 있는 파일이어야 한다.
+// - 호출자 프롬프트의 명시 경로 하나가 대상이다. 세션이 기록한 계획이거나, 프로젝트 .opencode-omo/plans 바로 아래의 있는 파일이어야 한다.
 //   다른 경로는 거부한다. 명시 경로를 다른 계획으로 바꾸지 않는다.
 // - 명시 경로가 둘 이상이면 거부한다. 계약은 계획 하나만 검토한다.
 // - 명시 경로가 없으면 세션에서 가장 많이 건드린 계획(횟수 내림차순, 같으면 최근 순)을 쓴다. 기록한 계획도 없으면 거부한다.
@@ -17,10 +17,10 @@ import type { PlanArtifactReference, SkillInvocationState } from "./guard.ts"
 
 export const PLAN_REVIEWER = "plan-reviewer"
 
-const PLAN_PATH_GLOBAL = /[^\s"'`()\[\]]*\.omo[\\/]plans[\\/][^\s"'`()\[\]/\\]+\.md/gi
+const PLAN_PATH_GLOBAL = /[^\s"'`()\[\]]*\.opencode-omo[\\/]plans[\\/][^\s"'`()\[\]/\\]+\.md/gi
 
 export const PLAN_REVIEW_DENY_MESSAGE =
-  "plan-reviewer requires exactly one .omo/plans/*.md path: include the plan path in the prompt, or touch the plan file in this session first."
+  "plan-reviewer requires exactly one .opencode-omo/plans/*.md path: include the plan path in the prompt, or touch the plan file in this session first."
 
 export function extractPlanPaths(text: string): readonly string[] {
   const paths = new Set<string>()
@@ -36,7 +36,7 @@ export function resolvePlanReviewTarget(callerPrompt: string, state: SkillInvoca
   if (explicit.length > 1) {
     return {
       kind: "deny",
-      message: `plan-reviewer reviews exactly one plan, but the prompt names ${explicit.length}: ${explicit.join(", ")}. Pass a single .omo/plans/*.md path.`,
+      message: `plan-reviewer reviews exactly one plan, but the prompt names ${explicit.length}: ${explicit.join(", ")}. Pass a single .opencode-omo/plans/*.md path.`,
     }
   }
   const only = explicit[0]
@@ -48,7 +48,7 @@ export function resolvePlanReviewTarget(callerPrompt: string, state: SkillInvoca
 }
 
 // 호출자의 경로 문자열은 자식에게 그대로 가지 않는다. 같은 파일로 풀리는, 세션이 기록한 계획 경로이거나
-// 부모가 프로젝트의 실제 .omo/plans 디렉터리인 있는 파일의 실제 경로만 간다. `..`, 심볼릭 링크 탈출, 프로젝트 밖 경로는 거부한다.
+// 부모가 프로젝트의 실제 .opencode-omo/plans 디렉터리인 있는 파일의 실제 경로만 간다. `..`, 심볼릭 링크 탈출, 프로젝트 밖 경로는 거부한다.
 function resolveExplicitPlan(candidate: string, references: readonly PlanArtifactReference[], cwd: string): PlanReviewTarget {
   const wanted = resolve(cwd, candidate)
   const wantedReal = realPath(wanted)
@@ -57,7 +57,7 @@ function resolveExplicitPlan(candidate: string, references: readonly PlanArtifac
     return recordedPath === wanted || (wantedReal !== undefined && realPath(recordedPath) === wantedReal)
   })
   if (recorded !== undefined) return { kind: "path", path: recorded.path }
-  const projectPlans = realPath(resolve(cwd, ".omo", "plans"))
+  const projectPlans = realPath(resolve(cwd, ".opencode-omo", "plans"))
   if (wantedReal !== undefined && projectPlans !== undefined && dirname(wantedReal) === projectPlans && isFile(wantedReal)) {
     return { kind: "path", path: wantedReal }
   }
@@ -65,7 +65,7 @@ function resolveExplicitPlan(candidate: string, references: readonly PlanArtifac
   return {
     kind: "deny",
     message:
-      `plan-reviewer cannot review ${shown}: it is not an existing plan file directly inside this project's .omo/plans ` +
+      `plan-reviewer cannot review ${shown}: it is not an existing plan file directly inside this project's .opencode-omo/plans ` +
       `directory and no plan touched in this session resolves to it. Pass the path of an existing plan.`,
   }
 }

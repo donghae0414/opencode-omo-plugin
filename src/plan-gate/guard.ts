@@ -33,7 +33,7 @@ export type PlanArtifactReference = {
  * 세션 하나의 스킬 호출 상태이다.
  * - `hasInvoked`: 모든 호출 경로(스킬 로드, SKILL.md 읽기, 사용자 스킬 첨부)를 본다. 금지 조건에만 쓴다.
  * - `hasUserRequested`: 사용자 입력만 본다. 모델이 만들 수 없다. 필요 조건은 이 값만 채운다.
- * - `hasPlanArtifact`: 이 세션에서 `.omo/plans/*.md` 파일(어느 루트이든)을 건드렸는지 알려 준다.
+ * - `hasPlanArtifact`: 이 세션에서 `.opencode-omo/plans/*.md` 파일(어느 루트이든)을 건드렸는지 알려 준다.
  * - `planArtifactReferences`: 경로별 횟수이다. 횟수 내림차순, 같으면 최근 순이다. plan-reviewer 계약이 경로 없는 호출의 계획을 고를 때만 쓴다.
  *   ulw-execute는 이 값으로 계획을 고르지 않는다.
  */
@@ -91,7 +91,7 @@ export function evaluateInvocationGuard(agentName: string, state: SkillInvocatio
     return {
       kind: "deny",
       message:
-        `Agent "${agentName}" is plan-gated: no plan artifact (.omo/plans/*.md) was touched in this session, so there is no ` +
+        `Agent "${agentName}" is plan-gated: no plan artifact (.opencode-omo/plans/*.md) was touched in this session, so there is no ` +
         `plan to review yet. Complete the ${condition.requiresSkills.join(", ")} workflow so it produces a plan file, then retry.`,
     }
   }

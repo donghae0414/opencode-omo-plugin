@@ -30,24 +30,24 @@ export function buildDraft(slug, intent, { reviewRequired = false } = {}) {
       : "Record any default you adopt instead of asking, so the user can veto it at the gate."
   const reviewState = reviewRequired
     ? `review_required: true
-plan_path: .omo/plans/${slug}.md
+plan_path: .opencode-omo/plans/${slug}.md
 plan_sha256: null
 review_round_id: null
 review_round_limit: 5
-pending-action: write and review .omo/plans/${slug}.md
+pending-action: write and review .opencode-omo/plans/${slug}.md
 review:
   plan_reviewer:
     status: pending
     workspace_root: null
     runtime_home: null
-    target: .omo/plans/${slug}.md
+    target: .opencode-omo/plans/${slug}.md
     round_id: null
     plan_sha256: null
     launch_id: null
     session: null
     result: null`
     : `review_required: false
-pending-action: write .omo/plans/${slug}.md`
+pending-action: write .opencode-omo/plans/${slug}.md`
   return `---
 slug: ${slug}
 status: drafting
@@ -134,7 +134,7 @@ Your next move: <fill - e.g. approve, or run a high-accuracy review>. Full execu
 ## Verification strategy
 > Zero human intervention - all verification is agent-executed.
 - Test decision: <TDD | tests-after | none> + framework
-- Evidence: .omo/evidence/task-<N>-${slug}.<ext>
+- Evidence: .opencode-omo/evidence/task-<N>-${slug}.<ext>
 
 ## Execution strategy
 ### Parallel execution waves

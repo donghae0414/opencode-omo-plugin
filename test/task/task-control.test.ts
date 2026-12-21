@@ -187,14 +187,14 @@ test("#given a running task child #when core cancel names its session #then the 
 
 test("#given a plan-reviewer child #when task_send while running and after it finished #then omo's one-shot text both times", async () => {
   const setup = fixture()
-  const id = await spawn(setup, ".omo/plans/p.md", { subagent_type: "plan-reviewer" })
+  const id = await spawn(setup, ".opencode-omo/plans/p.md", { subagent_type: "plan-reviewer" })
   const reminder = AGENT_INTERACTION_POLICIES["plan-reviewer"].sendDenialReminder
 
   expect((await runTaskSend(setup.manager, { to: id, message: "more" }, "parent")).text).toBe(reminder)
-  setup.sessions.settle(".omo/plans/p.md", completed("review"))
+  setup.sessions.settle(".opencode-omo/plans/p.md", completed("review"))
   await setup.manager.waitFor(id)
   expect((await runTaskSend(setup.manager, { to: id, message: "more" }, "parent")).details).toMatchObject({ kind: "one_shot_agent" })
-  expect(setup.sessions.child(".omo/plans/p.md").prompts).toHaveLength(1)
+  expect(setup.sessions.child(".opencode-omo/plans/p.md").prompts).toHaveLength(1)
 })
 
 test("#given a child of another session #when task_send without and with all_scope #then not found with the hint, then delivered", async () => {

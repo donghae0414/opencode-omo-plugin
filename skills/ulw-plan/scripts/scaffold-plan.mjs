@@ -14,7 +14,7 @@
 // Destructive overwrite is reserved behind --reset, and --reset refuses to discard
 // a hand-edited file unless --force is also passed.
 //
-// WRITE BOUNDARY: the planner's Write/Edit tools are gated to .omo/*.md but Bash is not, so this script self-guards its writes to the .omo/ tree.
+// WRITE BOUNDARY: the planner's Write/Edit tools are gated to .opencode-omo/*.md but Bash is not, so this script self-guards its writes to the .opencode-omo/ tree.
 
 import { lstat, mkdir, writeFile, readFile, realpath } from "node:fs/promises"
 import { dirname, join, relative, resolve, isAbsolute } from "node:path"
@@ -55,15 +55,15 @@ export function parseArgs(argv) {
   return { slug, intent, reset, force, draftOnly, reviewRequired }
 }
 
-// WRITE BOUNDARY: the planner's Write/Edit tools are gated to .omo/*.md but Bash is not, so this script self-guards its writes to the .omo/ tree.
+// WRITE BOUNDARY: the planner's Write/Edit tools are gated to .opencode-omo/*.md but Bash is not, so this script self-guards its writes to the .opencode-omo/ tree.
 export function resolveSafeOmoPath(cwd, relPath) {
   const resolved = resolve(cwd, relPath)
   const rel = relative(cwd, resolved)
   if (rel.startsWith("..") || isAbsolute(rel)) {
     throw new Error(`refused: path escapes the workspace root: ${relPath}`)
   }
-  if (!/(^|[/\\])\.omo([/\\]|$)/i.test(rel)) {
-    throw new Error(`refused: ulw-plan may only write under .omo/: ${relPath}`)
+  if (!/(^|[/\\])\.opencode-omo([/\\]|$)/i.test(rel)) {
+    throw new Error(`refused: ulw-plan may only write under .opencode-omo/: ${relPath}`)
   }
   if (!resolved.toLowerCase().endsWith(".md")) {
     throw new Error(`refused: ulw-plan may only write .md files: ${relPath}`)
@@ -104,15 +104,15 @@ async function mkdirWithoutSymlinks(dir, stopAt) {
 async function assertSafeWriteParent(cwd, target) {
   const workspaceReal = await realpath(cwd)
   const workspaceRoot = resolve(cwd)
-  const omoRoot = resolve(cwd, ".omo")
+  const omoRoot = resolve(cwd, ".opencode-omo")
   const parent = dirname(target)
   assertContainedPath(workspaceRoot, parent, `refused: path escapes the workspace root: ${target}`)
-  assertContainedPath(omoRoot, parent, `refused: ulw-plan may only write under .omo/: ${target}`)
+  assertContainedPath(omoRoot, parent, `refused: ulw-plan may only write under .opencode-omo/: ${target}`)
   await mkdirWithoutSymlinks(parent, workspaceRoot)
   const omoReal = await realpath(omoRoot)
   const parentReal = await realpath(parent)
   assertContainedPath(workspaceReal, parentReal, `refused: path escapes the workspace root through symlinks: ${target}`)
-  assertContainedPath(omoReal, parentReal, `refused: ulw-plan may only write under .omo/ through real paths: ${target}`)
+  assertContainedPath(omoReal, parentReal, `refused: ulw-plan may only write under .opencode-omo/ through real paths: ${target}`)
 }
 
 async function assertSafeWriteTarget(target) {
@@ -160,10 +160,10 @@ export async function scaffold(
   cwd,
   { slug, intent, reset = false, force = false, draftOnly = false, reviewRequired = false },
 ) {
-  const draftRel = join(".omo", "drafts", `${slug}.md`)
+  const draftRel = join(".opencode-omo", "drafts", `${slug}.md`)
   const draft = await writeGuarded(cwd, draftRel, buildDraft(slug, intent, { reviewRequired }), { reset, force })
   if (draftOnly) return [draft]
-  const planRel = join(".omo", "plans", `${slug}.md`)
+  const planRel = join(".opencode-omo", "plans", `${slug}.md`)
   const plan = await writeGuarded(cwd, planRel, buildPlanSkeleton(slug, intent), { reset, force })
   return [draft, plan]
 }

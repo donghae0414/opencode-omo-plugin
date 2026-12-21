@@ -53,9 +53,9 @@ describe("evaluateInvocationGuard", () => {
     expect(denial("plan-reviewer", stateOf({ invoked: ["ulw-plan"], artifact: true }))).toContain("no such request was made")
   })
 
-  test("a user request without a plan file is denied and names .omo/plans", () => {
+  test("a user request without a plan file is denied and names .opencode-omo/plans", () => {
     const message = denial("plan-consultant", stateOf({ requested: ["ulw-plan"] }))
-    expect(message).toContain("no plan artifact (.omo/plans/*.md) was touched in this session")
+    expect(message).toContain("no plan artifact (.opencode-omo/plans/*.md) was touched in this session")
   })
 
   test("a user request and a plan file allow the spawn", () => {

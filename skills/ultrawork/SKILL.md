@@ -128,7 +128,7 @@ At task end, after owned processes exit, remove only owned directories, includin
 When a ulw-loop pointer or the ulw-execute skill accompanies this
 directive, that contract supersedes bootstrap sections 1-3: its state
 owns the goal and is the notepad (the loop's goals and ledger, or
-Boulder plus `.omo/ulw-execute/ledger.jsonl`), and its checklist is
+Boulder plus `.opencode-omo/ulw-execute/ledger.jsonl`), and its checklist is
 the plan. Its own final gate replaces the Verification gate below, and
 under ulw-execute its orchestrator rule also governs the Execution
 loop: dispatched workers do the CHANGE and RUN steps (QA included),
@@ -252,7 +252,7 @@ steps.
 
 ## 3. Write the plan to a file, then register ULTRA-DETAILED todos via `todo`
 For any multi-step work, write the ordered plan to a file FIRST —
-`.omo/plans/<slug>.md` for a standalone plan, the notepad's `## Plan`
+`.opencode-omo/plans/<slug>.md` for a standalone plan, the notepad's `## Plan`
 section otherwise — THEN mirror every atomic step into the todo list.
 The todo list is the live cursor over the written plan, never a
 substitute for it: the file holds the thinking, the list tracks the
@@ -498,7 +498,7 @@ body style, and typical commit size. Default to Conventional Commits
 (`<type>(<scope>): <imperative>` — feat / fix / refactor / test / docs /
 chore / build / ci / perf) only where history shows no stronger local
 convention. If a plan file exists, final commit footer:
-`Plan: .omo/plans/<slug>.md`. Skip committing only when the user forbade
+`Plan: .opencode-omo/plans/<slug>.md`. Skip committing only when the user forbade
 commits this session — then stage + draft the message instead.
 
 # Constraints

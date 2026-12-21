@@ -33,11 +33,11 @@ afterEach(() => {
 function tempProject(): string {
   const directory = fs.mkdtempSync(join(tmpdir(), "senpi-dag-store-"))
   cleanupRoots.push(directory)
-  const dagRoot = join(directory, ".omo", "senpi-task", "dag")
+  const dagRoot = join(directory, ".opencode-omo", "senpi-task", "dag")
   for (const name of ["keys", "runs", "events", "results", "locks"]) {
     fs.mkdirSync(join(dagRoot, name), { recursive: true })
   }
-  fs.writeFileSync(join(directory, ".omo", "senpi-task", ".in-project"), "")
+  fs.writeFileSync(join(directory, ".opencode-omo", "senpi-task", ".in-project"), "")
   return directory
 }
 
