@@ -1,5 +1,7 @@
 import type { PluginOptions } from "@opencode/plugin"
 import { CATEGORIES } from "./category/definitions.ts"
+import { resolveSkillAlias } from "./skills/register.ts"
+import type { SkillFilter } from "./skills/register.ts"
 import { DAG_SETTINGS_DEFAULTS } from "./workflow/engine/dag/types"
 import type { DagSettings } from "./workflow/engine/dag/types"
 
@@ -27,6 +29,8 @@ export type CategorySettings = {
 export type Settings = {
   readonly lsp: { readonly enabled: boolean; readonly diagnostics: boolean }
   readonly disabledTools: ReadonlySet<string>
+  /** omo `disabled_skills`와 `enabled_skills`이다. 별칭을 푼 이름이다. */
+  readonly skills: SkillFilter
   /** false이면 ultrawork 키워드가 지시문을 넣지 않는다. */
   readonly ultrawork: boolean
   /** false이면 todo fan-out 리마인더만 끈다. omo의 `omo-senpi-todo-fanout-reminder-disabled` 플래그와 같다. */
@@ -662,7 +666,28 @@ function readExcludeModels(value: unknown, report: (problem: string) => void): s
 }
 
 /**
- * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `keyword_detector`, `todo_fanout_reminder`, `ulw_loop`, `ulw_execute`, `evidence_retention_days`, `categories`, `exclude_models`, `memory`, `task`, `agents`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
+ * omo `collectDisabledSkills`·`collectEnabledSkills`(`omo-config-core/src/loader/disabled-skills.ts`)와 `readSkillAllowList`
+ * (`omo-senpi/src/components/bundled-skills/contributed-skill.ts`)이다. 빈 이름은 무시하고 앞뒤 공백을 지운다. 허용 목록은
+ * `enabled_skills`에서 `disabled_skills`를 뺀 목록이다. 플러그인 옵션은 객체 하나이므로 omo의 층 합집합·교집합은 없다.
+ */
+function readSkillFilter(options: PluginOptions | undefined, report: (problem: string) => void): SkillFilter {
+  const names = (key: "disabled_skills" | "enabled_skills") => {
+    const value = options?.[key]
+    if (value === undefined) return undefined
+    if (isStringList(value)) return value.map((name) => name.trim()).filter((name) => name !== "").map(resolveSkillAlias)
+    report(`option "${key}" must be an array of skill names like ["review-work"]`)
+    return undefined
+  }
+  const disabled = new Set(names("disabled_skills"))
+  const enabled = names("enabled_skills")
+  return {
+    disabled,
+    ...(enabled === undefined ? {} : { allowed: new Set(enabled.filter((name) => !disabled.has(name))) }),
+  }
+}
+
+/**
+ * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `disabled_skills`, `enabled_skills`, `keyword_detector`, `todo_fanout_reminder`, `ulw_loop`, `ulw_execute`, `evidence_retention_days`, `categories`, `exclude_models`, `memory`, `task`, `agents`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
  */
 export function readSettings(options: PluginOptions | undefined, report: (problem: string) => void): Settings {
   const lsp = options?.lsp
@@ -691,6 +716,7 @@ export function readSettings(options: PluginOptions | undefined, report: (proble
   return {
     lsp: { enabled, diagnostics },
     disabledTools: new Set(disabledTools),
+    skills: readSkillFilter(options, report),
     ultrawork: readUltrawork(options?.keyword_detector, report),
     todoFanoutReminder: fanout !== false,
     ulwLoop: ulwLoop !== false,

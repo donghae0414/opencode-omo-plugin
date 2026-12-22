@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import type { Plugin } from "@opencode/plugin"
+import { safeHook } from "../hooks.ts"
 
 type SkillEditor = Parameters<Parameters<Plugin.Context["skill"]["transform"]>[0]>[0]
 type SkillInfo = Parameters<SkillEditor["add"]>[0]
@@ -31,9 +32,70 @@ export function readBundledSkill(id: string): SkillInfo {
   } as SkillInfo
 }
 
-export async function registerBundledSkills(skill: Pick<Plugin.Context["skill"], "transform">) {
-  const skills = BUNDLED_SKILLS.map(readBundledSkill)
+/**
+ * omo `disabled_skills`와 `enabled_skills`이다. `disabled`는 플러그인 번들 스킬만 숨긴다. `allowed`(`enabled_skills`에서
+ * `disabled_skills`를 뺀 목록)가 있으면 출처와 관계없이 모든 스킬 중 이 목록의 스킬만 남긴다(senpi `allowedSkills`).
+ */
+export type SkillFilter = {
+  readonly disabled: ReadonlySet<string>
+  readonly allowed?: ReadonlySet<string>
+}
+
+// omo `skills-loader-core/src/features/opencode-skill-loader/skill-name-aliases.ts`의 표이다. 이름을 바꾼 스킬의 옛 이름이다.
+const SKILL_NAME_ALIASES: ReadonlyMap<string, string> = new Map([["git-master", "git"]])
+
+export function resolveSkillAlias(name: string): string {
+  return SKILL_NAME_ALIASES.get(name) ?? name
+}
+
+/** omo `bundled-skills/index.ts`처럼 `disabled_skills`에 있거나 허용 목록 밖의 번들 스킬은 등록하지 않는다. */
+export function bundledSkillListed(filter: SkillFilter, id: string): boolean {
+  return !filter.disabled.has(id) && (filter.allowed === undefined || filter.allowed.has(id))
+}
+
+export async function registerBundledSkills(skill: Pick<Plugin.Context["skill"], "transform">, filter: SkillFilter) {
+  const skills = BUNDLED_SKILLS.filter((id) => bundledSkillListed(filter, id)).map(readBundledSkill)
   await skill.transform((editor) => {
     for (const info of skills) editor.add(info)
   })
+}
+
+type AllowListContext = {
+  readonly skill: Pick<Plugin.Context["skill"], "transform" | "list">
+  readonly event: Pick<Plugin.Context["event"], "subscribe">
+  readonly location: { readonly directory: string }
+}
+
+/**
+ * senpi `allowedSkills`처럼 `enabled_skills`가 있으면 출처와 관계없이 허용 목록 밖의 스킬을 목록에서 뺀다. 돌려주는 함수는 뺀
+ * 스킬이다. omo의 task 스킬 로더는 스킬 폴더를 직접 찾으므로(`senpi-task/src/tools/task/skills.ts`) `load_skills`는 이 스킬도
+ * 싣는다.
+ *
+ * opencode는 등록 순서대로 모든 transform을 다시 적용해서 목록을 만든다(`core/src/state.ts`). 사용자·프로젝트 스킬과 MCP 스킬은
+ * 이 플러그인 뒤에서 들어온다(`core/src/plugin/internal.ts`의 `post`). 플러그인마다 편집기를 따로 감싸므로
+ * (`core/src/plugin/host.ts`의 `skill`) 뒤의 `add`를 가로채지 못한다. 그래서 목록이 바뀔 때(`skill.updated`) 허용 목록 밖의
+ * 스킬이 남아 있으면 지우는 transform을 다시 등록해서 마지막에 둔다.
+ */
+export async function registerSkillAllowList(ctx: AllowListContext, filter: SkillFilter, warn: (error: unknown) => void) {
+  const allowed = filter.allowed
+  if (allowed === undefined) return () => []
+  let hidden: SkillInfo[] = []
+  const remove = (editor: SkillEditor) => {
+    hidden = editor.list().filter((info) => !allowed.has(info.id)) as SkillInfo[]
+    for (const info of hidden) editor.remove(info.id)
+  }
+  let registration = await ctx.skill.transform(remove)
+  const events = ctx.event.subscribe({ types: ["skill.updated"] })
+  const moveLast = async () => {
+    const listed = await ctx.skill.list({ location: { directory: ctx.location.directory } })
+    if (listed.data.every((info) => allowed.has(info.id))) return
+    const previous = registration
+    registration = await ctx.skill.transform(remove)
+    await previous.dispose()
+  }
+  void safeHook(warn, async () => {
+    await moveLast()
+    for await (const _ of events) await moveLast()
+  })()
+  return () => hidden
 }

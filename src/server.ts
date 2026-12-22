@@ -27,7 +27,7 @@ import { registerPlanGate } from "./plan-gate/register.ts"
 import { todoRpc } from "./rpc.ts"
 import type { TodoSnapshot } from "./rpc.ts"
 import { registerSkillCommands } from "./skills/command.ts"
-import { registerBundledSkills } from "./skills/register.ts"
+import { registerBundledSkills, registerSkillAllowList } from "./skills/register.ts"
 import { registerTodoCommand } from "./todo/command.ts"
 import { registerTodoFanoutReminder } from "./todo/fanout-reminder.ts"
 import { registerFirstTurnReminder } from "./todo/first-turn.ts"
@@ -64,7 +64,7 @@ type TodoContext = Omit<Parameters<typeof createTodoReader>[0], "session"> & Pic
   readonly command: Pick<Plugin.Context["command"], "transform">
 }
 type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick<Plugin.Context, "options">> & {
-  readonly skill: Pick<Plugin.Context["skill"], "transform">
+  readonly skill: Pick<Plugin.Context["skill"], "transform" | "list">
   readonly agent: Pick<Plugin.Context["agent"], "transform" | "list">
   readonly permission: Pick<Plugin.Context["permission"], "assert" | "hook">
   readonly location: { readonly directory: string }
@@ -174,8 +174,9 @@ export async function setupPlugin(host: PluginContext, options: PluginOptions = 
   await registerGateReviewerAgent(ctx, lspNames, settings.categories)
   await registerPlanAgents(ctx, lspNames, research)
   await registerCategoryAgents(ctx, settings.categories, options.warn)
-  await registerBundledSkills(ctx.skill)
-  await registerSkillCommands(ctx.command, ctx.session)
+  await registerBundledSkills(ctx.skill, settings.skills)
+  const hiddenSkills = await registerSkillAllowList(ctx, settings.skills, options.warn)
+  await registerSkillCommands(ctx.command, ctx.session, settings.skills)
   if (settings.ultrawork) {
     await ctx.session.hook("prompt", safeHook(options.warn, createUltraworkMarker(ctx.session)))
     await ctx.session.hook("context", safeHook(options.warn, injectUltrawork))
@@ -208,7 +209,7 @@ export async function setupPlugin(host: PluginContext, options: PluginOptions = 
     await memory?.stop()
     await stopLsp?.()
   }
-  return { ...todo, store, stopLsp, stop, planGate, settings }
+  return { ...todo, store, stopLsp, stop, planGate, settings, hiddenSkills }
 }
 
 export default Plugin.define({
@@ -219,9 +220,9 @@ export default Plugin.define({
     const persona = reflectionPersonaPath(process.env)
     if (persona !== undefined) return registerReflectionChild(ctx, persona)
     let liveTasks = (_sessionID: string) => false
-    const { settings, planGate, stop, notify } = await setupPlugin(ctx, { boot: currentBoot(), warn, clock, liveTasks: (sessionID) => liveTasks(sessionID) })
+    const { settings, planGate, stop, notify, hiddenSkills } = await setupPlugin(ctx, { boot: currentBoot(), warn, clock, liveTasks: (sessionID) => liveTasks(sessionID) })
     return startWorkflow(stop, () => registerWorkflow(ctx, settings, {
-      planStateFor: planGate.stateFor, warn, log, notify, tasksReady: (live) => { liveTasks = live },
+      planStateFor: planGate.stateFor, warn, log, notify, tasksReady: (live) => { liveTasks = live }, hiddenSkills,
     }))
   },
 })
