@@ -107,8 +107,9 @@ function planChecked(host: QaHost, work: Work) {
 }
 
 // E163: 최상위 checkbox 하나짜리 계획과 `/ulw-execute e163`. 모델이 Boulder 파일에 이 세션의 작업을 쓰고, worker를 `task`로 보내고,
-// gate-reviewer가 검증하고, checkbox를 [x]로 바꾸고, ledger에 `adversarial-verify`와 `task-completed`를 쓰고, 작업을 completed로 닫는다.
-// 기본 프로필의 체크박스별 게이트 기록 중 `adversarial-verify`만 본다. `done-claim`은 모델 준수가 흔들려서 판정에 넣지 않는다.
+// gate-reviewer가 검증하고, checkbox를 [x]로 바꾸고, ledger에 `task-completed`를 쓰고, 작업을 completed로 닫는다.
+// 검증은 gate-reviewer 자식으로 본다. 게이트 기록의 ledger 이벤트 이름은 보지 않는다. 스킬은 그 이름을 정하지 않고(`DoneClaim`,
+// `AdversarialVerify`는 JSON 객체 이름이다), 실측에서 모델은 실행마다 다른 이름을 썼다.
 export async function e163(host: QaHost) {
   await firstCommit(host)
   writePlan(host, "e163")
@@ -123,13 +124,14 @@ export async function e163(host: QaHost) {
   check(agents.length >= 1, "the orchestrator dispatched no task child")
   check(agents.includes("gate-reviewer"), `no gate-reviewer child verified the work: ${JSON.stringify(agents)}`)
   const events = ledger(host).map((entry) => entry.event)
-  check(events.includes("adversarial-verify"), `the ledger has no adversarial-verify entry: ${JSON.stringify(events)}`)
   check(events.includes("task-completed"), `the ledger has no task-completed entry: ${JSON.stringify(events)}`)
 }
 
 // E164: E163과 같지만 `--light`. light의 핵심만 본다: `run-start`에 `"profile": "light"`가 있고, `final-verification`이 있고, 체크박스별
 // 게이트 기록(`done-claim`, `adversarial-verify`)이 없다. 다른 기록(`task-completed` 등)은 보지 않는다. 원문의 Completion 절과 Phase 2
 // 문장은 light 예외 없이 ledger 기록을 지시하므로 "두 종류만" 판정은 원문이 정하지 않는다.
+// 부정 검사의 한계: 스킬은 게이트 기록의 이벤트 이름을 정하지 않는다. 이 검사는 위의 두 이름만 잡는다. light 실행이 게이트 기록을 다른
+// 이름(예: `verifier-verdict`)으로 쓰면 잡지 못한다. 그래서 이 검사만으로 "light는 체크박스별 게이트를 건너뛴다"를 보장하지 않는다.
 export async function e164(host: QaHost) {
   await firstCommit(host)
   writePlan(host, "e164")
