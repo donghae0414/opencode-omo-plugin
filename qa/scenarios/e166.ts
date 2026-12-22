@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { SessionMessageInfo } from "@opencode/client"
 import { running } from "../../src/ulw-loop/continuation.ts"
@@ -13,8 +13,9 @@ import { children, firstUserText } from "./e113.ts"
 const QUIET = "Nobody will answer questions in this run: do not call the question tool. Review the last commit in place, " +
   "in this working directory (no pull request, no extra worktree)."
 
-// 스킬 Phase 4의 보고서 형식 줄이다. 실측(E166 첫 실행): 모델은 `## Overall Verdict: PASSED`로 답했고 `REVIEW PASSED`는 쓰지 않았다.
-const VERDICT = /Overall Verdict:\s*(PASSED|FAILED|INCONCLUSIVE)/
+// 스킬의 판정 형식을 모두 받는다. Phase 4 보고서 틀의 `Overall Verdict: PASSED`(실측: E166 첫 실행의 모델은 이 형식으로 답했다),
+// Phase 1의 `REVIEW FAILED`, verdict_logic의 `REVIEW PASSED` / `REVIEW FAILED - criteria not met`이다. 굵은 글씨 표시(`**`)도 받는다.
+const VERDICT = /(?:Overall Verdict:|REVIEW)[\s*]*(PASSED|FAILED|INCONCLUSIVE)/
 
 /** 멈춤 상태가 이만큼 이어지면 더 바뀔 것이 없다고 본다. 자식이 끝난 뒤 opencode가 부모를 깨우기 전의 짧은 idle을 실패로 보지 않게 한다. */
 const STALL_MS = 30_000
@@ -95,7 +96,7 @@ export async function e166(host: QaHost) {
 }
 
 // E167: 커밋한 작업이 목표를 어긴다(hello.txt가 goodbye). 스킬의 Phase 1대로 QA matrix에 FAIL 행이 있으면 gate reviewer를 시작하지
-// 않고 보고서의 `Overall Verdict: FAILED`로 끝낸다.
+// 않고 FAILED 판정으로 끝낸다. 사용자가 "Do not fix anything"이라고 했으므로 끝에 hello.txt는 커밋한 내용 그대로이어야 한다.
 export async function e167(host: QaHost) {
   await commitWork(host, "goodbye\n")
   const session = await host.createSession()
@@ -105,4 +106,7 @@ export async function e167(host: QaHost) {
 
   check(!kids.some((child) => child.agent === "gate-reviewer"), `a gate-reviewer started although manual QA failed: ${JSON.stringify(kids.map((child) => child.agent))}`)
   check(VERDICT.exec(answer)?.[1] === "FAILED", "the final verdict is not FAILED")
+  const hello = readFileSync(join(host.env.work, "hello.txt"), "utf8")
+  host.observations.hello = hello
+  check(hello === "goodbye\n", `hello.txt changed although the user said not to fix anything: ${JSON.stringify(hello)}`)
 }
