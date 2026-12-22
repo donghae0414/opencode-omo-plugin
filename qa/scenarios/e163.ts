@@ -6,6 +6,7 @@ import { check } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
 import { until } from "./e36.ts"
 import { children, taskResults } from "./e113.ts"
+import { skipReasons } from "./e156.ts"
 
 // E163~E165는 ulw-execute 스킬 원문(ulw-execute 이식 PR B)을 실제 opencode serve에서 본다. 모델이 스킬대로 Boulder 파일, 계획
 // checkbox, ledger를 쓰고, PR A의 계속 진행 훅이 그 Boulder 파일로 다음 턴을 넣는다. 판정은 모델의 답이 아니라 `.opencode-omo/`
@@ -60,16 +61,26 @@ function writePlan(host: QaHost, name: string) {
 const STALL_MS = 30_000
 
 /**
- * 세션이 쉬고, task 자식이 돌지 않고, 이 세션의 계속할 Boulder 작업이 없다. 이때 ulw-execute 계속 진행 훅은 다음 턴을 넣지 않고
- * (`src/ulw-execute/continuation.ts`의 `not-continuable`) 코어도 부모를 깨우지 않는다.
+ * 계속할 Boulder 작업이 있어도 계속 진행 훅이 다음 턴을 넣지 않는 이유이다(`src/ulw-execute/continuation.ts`). `continuation-cap-reached`는
+ * 사용자 프롬프트가 올 때까지, `stale-signature`는 모델이 Boulder나 계획을 바꿀 때까지 이어진다. QA는 사용자 프롬프트를 더 보내지 않고,
+ * 부모가 쉬고 자식이 돌지 않으면 아무도 그 파일을 바꾸지 않는다. 서버 로그의 건너뜀 줄에는 sessionID가 없다. 그래도 이 두 이유는
+ * 계속할 작업이 있거나 계속 진행을 받은 세션(이 시나리오의 부모)에서만 난다. 실측: task 자식의 idle은 `not-continuable`로만 남았다.
+ */
+const HOLD_REASONS: ReadonlySet<string> = new Set(["continuation-cap-reached", "stale-signature"])
+
+/**
+ * 세션이 쉬고, task 자식이 돌지 않고, 계속 진행이 오지 않는다. 계속 진행이 오지 않는 경우는 두 가지이다. 이 세션의 계속할 Boulder 작업이
+ * 없거나(`not-continuable`), 훅이 작업이 있는데도 `HOLD_REASONS`로 건너뛰었다. 코어도 부모를 깨우지 않는다.
+ * 직계 자식만 본다. 기본 `task.max_depth`(1)에서는 자식의 `task`가 거부되므로 손자 task가 없다.
  */
 async function stalled(host: QaHost, session: Session) {
   const [info, kids] = await Promise.all([
     host.client.session.get({ sessionID: session.sessionID }, host.options),
     children(host, session.sessionID),
   ])
-  return !running(info.time) && !kids.some((child) => running(child.time)) &&
-    findContinuableBoulderWork(host.env.work, session.sessionID) === null
+  if (running(info.time) || kids.some((child) => running(child.time))) return false
+  if (findContinuableBoulderWork(host.env.work, session.sessionID) === null) return true
+  return (await skipReasons(host, "continuationSkips")).some((item) => HOLD_REASONS.has(item.reason))
 }
 
 /**
