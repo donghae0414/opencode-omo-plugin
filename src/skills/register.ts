@@ -75,6 +75,10 @@ type AllowListContext = {
  * 이 플러그인 뒤에서 들어온다(`core/src/plugin/internal.ts`의 `post`). 플러그인마다 편집기를 따로 감싸므로
  * (`core/src/plugin/host.ts`의 `skill`) 뒤의 `add`를 가로채지 못한다. 그래서 목록이 바뀔 때(`skill.updated`) 허용 목록 밖의
  * 스킬이 남아 있으면 지우는 transform을 다시 등록해서 마지막에 둔다.
+ *
+ * opencode는 플러그인 setup을 위치(디렉터리)마다 따로 실행하고, 스킬 목록도 위치마다 따로 둔다(`core/src/plugin.ts`와
+ * `core/src/skill.ts`의 `node`가 location node이다). 그래서 돌려주는 목록과 `moveLast`가 보는 목록은 `ctx.location` 한 디렉터리의 것이다.
+ * 한 서버의 다른 디렉터리는 자기 목록을 따로 가진다(E2E E174).
  */
 export async function registerSkillAllowList(ctx: AllowListContext, filter: SkillFilter, warn: (error: unknown) => void) {
   const allowed = filter.allowed

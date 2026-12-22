@@ -31,7 +31,10 @@ type Dependencies = {
   readonly notify: (sessionID: string, notice: Notice) => Promise<void>
   /** task 기록을 만든 뒤 한 번 부른다. 받는 함수는 세션에 끝나지 않은 자식이 있는지 알린다(goal·ulw-loop 계속 진행이 읽음). */
   readonly tasksReady: (liveChildren: (sessionID: string) => boolean) => void
-  /** `enabled_skills`가 목록에서 뺀 스킬이다(`src/skills/register.ts`). omo task 로더처럼 `load_skills`는 이 스킬도 싣는다. */
+  /**
+   * `enabled_skills`가 이 디렉터리(`ctx.location`)의 목록에서 뺀 스킬이다(`src/skills/register.ts`). omo task 로더처럼 `load_skills`는 이
+   * 스킬도 싣는다. 다른 디렉터리의 숨긴 스킬은 없다(E2E E174).
+   */
   readonly hiddenSkills: () => readonly ReturnType<typeof readBundledSkill>[]
 }
 
