@@ -8,8 +8,11 @@ export const GATE_REVIEWER = "gate-reviewer"
 // eval은 Code Mode `execute`, find는 `glob`, bash는 `shell`이다. opencode에는 ls 도구가 없다. opencode는 `write`의
 // 파일 쓰기를 `edit` 권한으로 확인한다. 그래서 보고서를 쓰려면 `edit`도 허용해야 한다. senpi는 eval 셀에서 ulw-loop SDK를 부른다.
 // 이 플러그인에서는 `ulw_loop` 도구이다. 보고서 경로(attempt 디렉터리)를 `status`로 읽는다.
+// senpi는 `read`가 있는 에이전트의 시스템 프롬프트에 스킬 목록과 파일 경로를 넣는다(`coding-agent/src/core/system-prompt.ts`). 그래서 프롬프트의
+// "load or consult remove-ai-slops and programming"을 따를 수 있다. opencode는 에이전트의 권한이 `skill`을 허용할 때만 스킬 목록과
+// `skill` 도구를 준다(`core/src/skill/instructions.ts`). 그래서 `skill`을 허용한다(E2E E179).
 export const gateReviewerTools = (lspTools: readonly string[]) =>
-  ["read", "glob", "grep", "shell", "write", "edit", "execute", "ulw_loop", ...lspTools]
+  ["read", "glob", "grep", "shell", "write", "edit", "execute", "ulw_loop", "skill", ...lspTools]
 
 // senpi gate-reviewer의 `categories`이다. 앞의 category부터 보고, 켜져 있고 모델을 설정한 첫 category의 모델만 쓴다.
 export const GATE_REVIEWER_CATEGORIES = ["deep", "unspecified-high"] as const
