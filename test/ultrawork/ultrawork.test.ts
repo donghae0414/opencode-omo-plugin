@@ -293,7 +293,7 @@ describe("gate-reviewer agent", () => {
 })
 
 describe("bundled skills", () => {
-  test("registers ast-grep, ulw-loop, ulw-plan, ulw-execute and ultrawork with their SKILL.md body and description", async () => {
+  test("registers ast-grep, ulw-loop, ulw-plan, ulw-execute, ultrawork, mass-ulw and review-work with their SKILL.md body and description", async () => {
     // given
     const host = await plugin()
     const skills = host.skills()
