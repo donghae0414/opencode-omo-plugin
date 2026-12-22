@@ -40,7 +40,10 @@ Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, n
 - `packages/omo-senpi/src/components/ultrawork/classify-input.ts`, `packages/omo-senpi/src/components/ultrawork/index.ts`, `packages/omo-senpi/src/components/skill-pointers/strip-quoted-regions.ts` and `packages/omo-senpi/plugin/scripts/embed-directive.mjs`: the keyword rules in `src/ultrawork/classify.ts`, and the directive loading and the reminder in `src/ultrawork/directive.ts`.
 - `packages/omo-senpi/src/components/todo-fanout-reminder/reminder.ts`: the todo fan-out reminder text in `src/ultrawork/directive.ts`. Modified: one line names opencode's `subagent` instead of categories.
 - `packages/senpi-task/src/agents/builtin/gate-reviewer.ts`: the description and prompt in `src/gate-reviewer/prompt.ts`. Modified: the command line and the report path line.
-- `packages/omo-senpi/skills/ulw-loop/SKILL.md` and `packages/shared-skills/skills/ulw-execute/SKILL.md`: the names and descriptions in `skills/ulw-loop/SKILL.md` and `skills/ulw-execute/SKILL.md`. The bodies are short drafts written for opencode.
+- At commit 573e7885f6, `packages/omo-senpi/skills/ulw-loop/` (`SKILL.md`, `references/full-workflow.md` and `references/define-goal.md`): the `ulw-loop` skill in `skills/ulw-loop/`. Modified: the JS SDK calls are `ulw_loop` tool calls, senpi tool names are replaced with opencode tools, and the project folder is `.opencode-omo/`.
+- At commit 573e7885f6, `packages/shared-skills/skills/ulw-execute/SKILL.md` as the senpi build (`packages/omo-senpi/plugin/scripts/sync-skills.mjs`) ships it: the `ulw-execute` skill in `skills/ulw-execute/SKILL.md`. Modified: senpi tool names are replaced with opencode tools, and the project folder is `.opencode-omo/`.
+
+The skill files have no license header, because the plugin gives the text to the model unchanged. `docs/senpi-parity.md` lists each change with the original text.
 
 `src/ultrawork/inject.ts` (the prompt and context hooks) and `src/todo/fanout-reminder.ts` (the fan-out reminder hook) are this package's own MIT code.
 
@@ -97,6 +100,10 @@ The `ulw_loop` tool registration in `src/ulw-loop/register.ts` is this package's
 ## senpi mass-ulw skill (Sustainable Use License 1.0)
 
 Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 26b30fd7af, `packages/omo-senpi/skills/mass-ulw/`: the `mass-ulw` skill in `skills/mass-ulw/` (`SKILL.md`, `references/planning.md` and `references/library.md`). The files have no license header, because the plugin gives the text to the model unchanged. Modified: the JS SDK (`sdk.js`) and the saved-graph library (`library.js`) examples are replaced with `workflow` tool calls (`tools.workflow` in a Code Mode `execute` program), and the library steps (look up, key rotation, placeholders) are written as a Code Mode program; the Python cell paragraphs, the team lines and the mass research section are removed; eval cells, `monitor` and `task` are replaced with Code Mode programs, background shell commands and `subagent`; and the `required` field of the authorization question is removed. `docs/senpi-parity.md` lists each change with the original text.
+
+## senpi review-work skill (Sustainable Use License 1.0)
+
+Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 5579848571, `packages/shared-skills/skills/review-work/SKILL.md` as the senpi build (`packages/omo-senpi/plugin/scripts/sync-skills.mjs`) ships it: the `review-work` skill in `skills/review-work/SKILL.md`. The file has no license header, because the plugin gives the text to the model unchanged. Modified: the `Senpi Harness Tool Compatibility` section is removed, the gate reviewer is `gate-reviewer`, and the web QA channel names browser automation instead of omowright. `docs/senpi-parity.md` lists each change with the original text.
 
 ## comment-checker
 

@@ -20,10 +20,10 @@
 
 | 상태 | 개수 |
 |---|---|
-| 완료 | 171 |
+| 완료 | 172 |
 | 진행 중 | 0 |
 | 예정 | 0 |
-| 미정 | 44 |
+| 미정 | 43 |
 | 제외 | 24 |
 
 ## todo
@@ -340,7 +340,7 @@ omo-senpi가 싣는 스킬이다. `omoa:packages/omo-senpi/skills/`의 스킬과
 | 스킬 | `ulw-plan` | `senpi-skills/ulw-plan/` | 완료 | #34, #46, #48 | `skills/ulw-plan/`(SKILL.md, references 4개, scripts 2개), `src/skills/register.ts` | 없음 | 이식: plan-consultant·plan-reviewer(#32)와 한 묶음임 | omo 원문에서 senpi 도구 이름만 opencode 도구로 바꿈. `Senpi Harness Tool Compatibility` 절을 뺌. 승인 질문의 `required`·대기 플래그를 뺌. 계획 템플릿의 증거 경로는 omo 원문처럼 `<attemptDir>/task-<N>-<slug>.<ext>`이고 attemptDir은 `ulw_loop` `status`의 `currentAttemptDir`, ulw-loop 밖은 `.opencode-omo/evidence/`(#48). 초안·계획은 `.opencode-omo/` 아래. ultrawork 지시문의 ulw-plan 문장을 되돌림. E2E E89, E90, E153, E155 |
 | 스킬 | `ulw-execute` | `shared-skills/ulw-execute/` | 완료 | #11, #46, #48, #52 | `skills/ulw-execute/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: ulw-plan 계획을 실행하는 짝임 | omo 원본 `573e7885f6`의 senpi 변환본 원문(#52). 호환 절과 team 항목을 뺌(N1). 세션 접두어 `opencode:`(세션 id는 `OPENCODE_SESSION_ID`), 경로 `.opencode-omo/`. 바꾼 줄은 [senpi-parity.md](senpi-parity.md#ulw-execute-스킬)에 있음. E2E E163~E165 |
 | 스킬 | `ulw-loop` | `senpi-skills/ulw-loop/` | 완료 | #11, #48 | `skills/ulw-loop/`(SKILL.md, references 2개), `src/skills/register.ts` | 일부만: `opencode:packages/core/src/plugin/goal.ts`(내장 `/goal`) | 이식: gate-reviewer(#11)와 한 묶음임 | omo 원본 `573e7885f6`의 원문(#48). SDK 호출은 `ulw_loop` 도구 호출(오너 결정 L1). team 절은 뺌(N1). 최종 게이트 검토자는 원문의 `task({ category: "deep" })`(N5). 바꾼 줄은 [senpi-parity.md](senpi-parity.md#ulw-loop-스킬)에 있음. E2E E152~E155 |
-| 스킬 | `review-work` | `shared-skills/review-work/` | 미정 | — | — | 없음 | 이식: gate-reviewer(예정)를 쓰는 검토 절차임 | |
+| 스킬 | `review-work` | `shared-skills/review-work/` | 완료 | #53 | `skills/review-work/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: gate-reviewer를 쓰는 검토 절차임 | omo 원본 `5579848571`의 senpi 변환본 원문. 호환 절을 뺌, 검토자는 `gate-reviewer`, 웹 채널은 Ultrawork 절의 대응. `/review-work` 명령은 없음(스킬 문구가 쓰지 않음). 바꾼 줄은 [senpi-parity.md](senpi-parity.md#review-work-스킬)에 있음. E2E E166·E167 |
 | 스킬 | `mass-ulw` | `senpi-skills/mass-ulw/` | 완료 | #38, #46 | `skills/mass-ulw/`(SKILL.md, references 2개), `src/skills/register.ts` | 없음 | 이식: `workflow` 도구(#35~#37)의 사용 지침임 | SDK(`sdk.js`, `library.js`) 예시를 같은 payload의 `workflow({ action })` 호출로 바꿈(Code Mode는 `tools.workflow`). 저장 그래프는 스킬의 Code Mode 프로그램이 `library.js`와 같은 조회 순서(`$OPENCODE_OMO_DAG_LIBRARY` -> `$PWD/.opencode-omo/dags` -> `$HOME/.opencode-omo/dags`; `$OMO_DAG_LIBRARY`와 `.omo/dags`는 읽지 않음), 이름 검사(어떤 읽기보다 먼저), 키 회전(`suffix` 포함), 자리표시자를 코드로 함. `full_codemode`가 없으면 프로그램이 `read` 도구로 읽으라는 오류를 냄. 마지막 화면 문장은 footer 진행 줄과 `/dag` 패널(#39)에 맞춤. Python 셀 문단, team 줄, 대량 리서치 절을 뺌. eval·`monitor`·`task` 문장은 ultrawork와 같은 대응으로 바꿈. E2E E109, E110, E111. senpi-parity 참고 |
 | 스킬 | `ulw-research` | `senpi-skills/ulw-research/` | 미정 | — | — | 없음 | 보류: team 도구(미정)가 필요함 | |
 | 스킬 | `hyperplan` | `senpi-skills/hyperplan/` | 미정 | — | — | 없음 | 보류: team 도구(미정)가 필요함 | |
