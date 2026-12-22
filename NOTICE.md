@@ -40,7 +40,10 @@ Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, n
 - `packages/omo-senpi/src/components/ultrawork/classify-input.ts`, `packages/omo-senpi/src/components/ultrawork/index.ts`, `packages/omo-senpi/src/components/skill-pointers/strip-quoted-regions.ts` and `packages/omo-senpi/plugin/scripts/embed-directive.mjs`: the keyword rules in `src/ultrawork/classify.ts`, and the directive loading and the reminder in `src/ultrawork/directive.ts`.
 - `packages/omo-senpi/src/components/todo-fanout-reminder/reminder.ts`: the todo fan-out reminder text in `src/ultrawork/directive.ts`. Modified: one line names opencode's `subagent` instead of categories.
 - `packages/senpi-task/src/agents/builtin/gate-reviewer.ts`: the description and prompt in `src/gate-reviewer/prompt.ts`. Modified: the command line and the report path line.
-- `packages/omo-senpi/skills/ulw-loop/SKILL.md` and `packages/shared-skills/skills/ulw-execute/SKILL.md`: the names and descriptions in `skills/ulw-loop/SKILL.md` and `skills/ulw-execute/SKILL.md`. The bodies are short drafts written for opencode.
+- At commit 573e7885f6, `packages/omo-senpi/skills/ulw-loop/` (`SKILL.md`, `references/full-workflow.md` and `references/define-goal.md`): the `ulw-loop` skill in `skills/ulw-loop/`. Modified: the JS SDK calls are `ulw_loop` tool calls, senpi tool names are replaced with opencode tools, and the project folder is `.opencode-omo/`.
+- At commit 573e7885f6, `packages/shared-skills/skills/ulw-execute/SKILL.md` as the senpi build (`packages/omo-senpi/plugin/scripts/sync-skills.mjs`) ships it: the `ulw-execute` skill in `skills/ulw-execute/SKILL.md`. Modified: senpi tool names are replaced with opencode tools, and the project folder is `.opencode-omo/`.
+
+The skill files have no license header, because the plugin gives the text to the model unchanged. `docs/senpi-parity.md` lists each change with the original text.
 
 `src/ultrawork/inject.ts` (the prompt and context hooks) and `src/todo/fanout-reminder.ts` (the fan-out reminder hook) are this package's own MIT code.
 
