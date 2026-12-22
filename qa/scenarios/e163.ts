@@ -1,5 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { isAbsolute, join } from "node:path"
+import { findContinuableBoulderWork } from "../../src/boulder/state.ts"
+import { running } from "../../src/ulw-loop/continuation.ts"
 import { check } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
 import { until } from "./e36.ts"
@@ -36,7 +38,7 @@ function ledger(host: QaHost): Ledger[] {
 
 /**
  * 스킬의 phase worktree가 갈라질 첫 커밋을 만든다. QA 작업 폴더는 커밋 없는 `git init` 상태이고 격리한 HOME에는 git 사용자가 없다.
- * 저장소 설정에 사용자를 두어 worker의 커밋도 되게 한다(linked worktree는 이 설정을 같이 씁다). 실측: 사용자가 없으면 worker가
+ * 저장소 설정에 사용자를 두어 worker의 커밋도 되게 한다(linked worktree는 이 설정을 같이 쓴다). 실측: 사용자가 없으면 worker가
  * 커밋에서 멈추고 question 도구로 물어서("Commit identity") 실행이 기한을 넘겼다.
  */
 async function firstCommit(host: QaHost) {
@@ -54,9 +56,38 @@ function writePlan(host: QaHost, name: string) {
   ].join("\n"))
 }
 
-/** 이 세션의 작업이 `completed`가 될 때까지 기다린 뒤 세션이 쉴 때까지 기다린다. */
+/** 멈춤 상태가 이만큼 이어지면 더 바뀔 것이 없다고 본다. 자식이 끝난 뒤 opencode가 부모를 깨우기 전의 짧은 idle을 실패로 보지 않게 한다. */
+const STALL_MS = 30_000
+
+/**
+ * 세션이 쉬고, task 자식이 돌지 않고, 이 세션의 계속할 Boulder 작업이 없다. 이때 ulw-execute 계속 진행 훅은 다음 턴을 넣지 않고
+ * (`src/ulw-execute/continuation.ts`의 `not-continuable`) 코어도 부모를 깨우지 않는다.
+ */
+async function stalled(host: QaHost, session: Session) {
+  const [info, kids] = await Promise.all([
+    host.client.session.get({ sessionID: session.sessionID }, host.options),
+    children(host, session.sessionID),
+  ])
+  return !running(info.time) && !kids.some((child) => running(child.time)) &&
+    findContinuableBoulderWork(host.env.work, session.sessionID) === null
+}
+
+/**
+ * 이 세션의 작업이 `completed`가 될 때까지 기다린 뒤 세션이 쉴 때까지 기다린다. 작업이 끝나지 않은 채 멈춤 상태가 `STALL_MS` 동안
+ * 이어지면 기한을 기다리지 않고 바로 실패한다. 그래야 하네스 재시도(`qa/e2e.ts`)가 스위트 기한 안에서 시간을 받는다.
+ */
 async function runToCompletion(host: QaHost, session: Session) {
-  const done = await until(async () => sessionWork(host, session)?.status === "completed" ? true : undefined, 1_380_000, host.options.signal)
+  let stalledSince: number | undefined
+  const outcome = await until(async () => {
+    if (sessionWork(host, session)?.status === "completed") return "completed" as const
+    if (!(await stalled(host, session))) {
+      stalledSince = undefined
+      return undefined
+    }
+    stalledSince ??= Date.now()
+    return Date.now() - stalledSince >= STALL_MS ? "stalled" as const : undefined
+  }, 1_380_000, host.options.signal)
+  host.observations.outcome = outcome ?? "deadline"
   await host.idle(session)
   const work = sessionWork(host, session)
   host.observations.work = work
@@ -64,7 +95,7 @@ async function runToCompletion(host: QaHost, session: Session) {
   host.observations.children = (await children(host, session.sessionID)).map((child) => child.agent)
   host.observations.deliverable = readdirSync(host.env.work).filter((name) => name.endsWith(".txt"))
   check(work !== undefined, "the Boulder file has no work for this session's opencode:<sessionID> key")
-  check(done === true && work.status === "completed", `the Boulder work did not reach completed: ${JSON.stringify(work)}`)
+  check(outcome === "completed" && work.status === "completed", `the Boulder work did not reach completed (${outcome ?? "deadline"}): ${JSON.stringify(work)}`)
   return work
 }
 
@@ -76,7 +107,8 @@ function planChecked(host: QaHost, work: Work) {
 }
 
 // E163: 최상위 checkbox 하나짜리 계획과 `/ulw-execute e163`. 모델이 Boulder 파일에 이 세션의 작업을 쓰고, worker를 `task`로 보내고,
-// gate-reviewer가 검증하고, checkbox를 [x]로 바꾸고, ledger에 `task-completed`를 쓰고, 작업을 completed로 닫는다.
+// gate-reviewer가 검증하고, checkbox를 [x]로 바꾸고, ledger에 `adversarial-verify`와 `task-completed`를 쓰고, 작업을 completed로 닫는다.
+// 기본 프로필의 체크박스별 게이트 기록 중 `adversarial-verify`만 본다. `done-claim`은 모델 준수가 흔들려서 판정에 넣지 않는다.
 export async function e163(host: QaHost) {
   await firstCommit(host)
   writePlan(host, "e163")
@@ -90,10 +122,14 @@ export async function e163(host: QaHost) {
   const agents = host.observations.children as readonly (string | undefined)[]
   check(agents.length >= 1, "the orchestrator dispatched no task child")
   check(agents.includes("gate-reviewer"), `no gate-reviewer child verified the work: ${JSON.stringify(agents)}`)
-  check(ledger(host).some((entry) => entry.event === "task-completed"), `the ledger has no task-completed entry: ${JSON.stringify(host.observations.ledgerEvents)}`)
+  const events = ledger(host).map((entry) => entry.event)
+  check(events.includes("adversarial-verify"), `the ledger has no adversarial-verify entry: ${JSON.stringify(events)}`)
+  check(events.includes("task-completed"), `the ledger has no task-completed entry: ${JSON.stringify(events)}`)
 }
 
-// E164: E163과 같지만 `--light`. ledger는 `run-start`(`"profile": "light"`)와 `final-verification` 두 종류만 있다.
+// E164: E163과 같지만 `--light`. light의 핵심만 본다: `run-start`에 `"profile": "light"`가 있고, `final-verification`이 있고, 체크박스별
+// 게이트 기록(`done-claim`, `adversarial-verify`)이 없다. 다른 기록(`task-completed` 등)은 보지 않는다. 원문의 Completion 절과 Phase 2
+// 문장은 light 예외 없이 ledger 기록을 지시하므로 "두 종류만" 판정은 원문이 정하지 않는다.
 export async function e164(host: QaHost) {
   await firstCommit(host)
   writePlan(host, "e164")
@@ -104,10 +140,10 @@ export async function e164(host: QaHost) {
 
   planChecked(host, work)
   const entries = ledger(host)
-  const events = new Set(entries.map((entry) => entry.event))
-  check(events.size === 2 && events.has("run-start") && events.has("final-verification"),
-    `the light ledger does not hold exactly run-start and final-verification: ${JSON.stringify([...events])}`)
-  check(entries.some((entry) => entry.event === "run-start" && entry.profile === "light"), "the run-start entry has no \"profile\": \"light\"")
+  const events = entries.map((entry) => entry.event)
+  check(entries.some((entry) => entry.event === "run-start" && entry.profile === "light"), `the run-start entry has no "profile": "light": ${JSON.stringify(events)}`)
+  check(events.includes("final-verification"), `the light ledger has no final-verification entry: ${JSON.stringify(events)}`)
+  check(!events.includes("done-claim") && !events.includes("adversarial-verify"), `the light ledger holds per-checkbox gate entries: ${JSON.stringify(events)}`)
 }
 
 // E165: 계획이 없는 디렉터리에서 `/ulw-execute <요청>`. 모델은 No-plan bootstrap으로 ulw-plan 계획을 `.opencode-omo/plans/` 아래에
