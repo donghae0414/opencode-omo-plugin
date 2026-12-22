@@ -65,6 +65,27 @@ test("enabled_skills removes every other skill, including built-in and later pro
   expect(hidden).toEqual(["opencode", "probe-other", "report"])
 })
 
+test("one failed skill.list does not stop the allow-list from removing later skills", async () => {
+  const host = createFakeServerContext()
+  const warnings: unknown[] = []
+  let failures = 1
+  const list = host.context.skill.list
+  const flaky = {
+    ...host.context.skill,
+    list: async (...args: Parameters<typeof list>) => {
+      if (failures-- > 0) throw new Error("skill.list failed once")
+      return list(...args)
+    },
+  }
+  const { skills } = filter({ enabled_skills: ["ultrawork"] })
+  await registerBundledSkills(host.context.skill, skills)
+  await registerSkillAllowList({ ...host.context, skill: flaky }, skills, (error) => { warnings.push(error) })
+  await host.context.skill.transform((editor) => editor.add(skill("probe-user")))
+  await host.deliver({ type: "skill.updated", data: {} } as Parameters<typeof host.deliver>[0])
+  expect(warnings.map(String)).toEqual(["Error: skill.list failed once"])
+  expect(host.skills().map((info) => String(info.id))).toEqual(["ultrawork"])
+})
+
 test("an empty enabled_skills lists no skill", async () => {
   const { ids, hidden } = await registered(filter({ enabled_skills: [] }).skills)
   expect(ids).toEqual([])

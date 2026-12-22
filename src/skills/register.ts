@@ -93,9 +93,12 @@ export async function registerSkillAllowList(ctx: AllowListContext, filter: Skil
     registration = await ctx.skill.transform(remove)
     await previous.dispose()
   }
+  // 한 번의 실패(목록 읽기, transform 등록, dispose)가 루프를 끝내지 않게 반복마다 따로 감싼다. 끝내면 그 뒤에 들어온 스킬이 허용 목록
+  // 밖이어도 계속 보인다.
+  const step = safeHook(warn, moveLast)
   void safeHook(warn, async () => {
-    await moveLast()
-    for await (const _ of events) await moveLast()
+    await step()
+    for await (const _ of events) await step()
   })()
   return () => hidden
 }
