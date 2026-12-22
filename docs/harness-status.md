@@ -20,10 +20,10 @@
 
 | 상태 | 개수 |
 |---|---|
-| 완료 | 174 |
+| 완료 | 178 |
 | 진행 중 | 0 |
 | 예정 | 0 |
-| 미정 | 42 |
+| 미정 | 38 |
 | 제외 | 24 |
 
 ## todo
@@ -225,7 +225,7 @@ omo 원본(senpi `c9c559e711`의 `builtin/compaction/`와 `packages/coding-agent
 
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
-| 서브에이전트 | `gate-reviewer` | `omoa:packages/senpi-task/src/agents/builtin/gate-reviewer.ts` | 완료 | #11, #46, #48 | `src/gate-reviewer/agent.ts`, `src/gate-reviewer/prompt.ts`, `src/agents/curated.ts` | ultrawork 검토 게이트의 검토자. 읽기(작업 디렉터리 밖 포함), 명령 실행, 보고서 쓰기, `ulw_loop`만 허용; `.env` 확인 규칙과 표시 이름은 없음(senpi와 같음); 프롬프트는 SUL-1.0. 보고서 경로는 omo 원문처럼 `<attemptDir>/<goalId>-gate-review.md`이고 attempt 디렉터리는 `ulw_loop` `status`로 읽음. 계획이 없으면 `.opencode-omo/evidence/<goal>-gate-review.md`(#48, E2E E154) |
+| 서브에이전트 | `gate-reviewer` | `omoa:packages/senpi-task/src/agents/builtin/gate-reviewer.ts` | 완료 | #11, #46, #48 | `src/gate-reviewer/agent.ts`, `src/gate-reviewer/prompt.ts`, `src/agents/curated.ts` | ultrawork 검토 게이트의 검토자. 읽기(작업 디렉터리 밖 포함), 명령 실행, 보고서 쓰기, `ulw_loop`, `skill`만 허용(`skill`은 프롬프트의 remove-ai-slops·programming을 불러오려고, E2E E179); `.env` 확인 규칙과 표시 이름은 없음(senpi와 같음); 프롬프트는 SUL-1.0. 보고서 경로는 omo 원문처럼 `<attemptDir>/<goalId>-gate-review.md`이고 attempt 디렉터리는 `ulw_loop` `status`로 읽음. 계획이 없으면 `.opencode-omo/evidence/<goal>-gate-review.md`(#48, E2E E154) |
 | 훅 | plan 게이트(plan-consultant·plan-reviewer 호출 조건) | `omoa:packages/senpi-task/src/agents/invocation-guard.ts`, `omoa:packages/omo-senpi/src/components/task/skill-invocation-tracker.ts` | 완료 | #15, #46 | `src/plan-gate/guard.ts`, `src/plan-gate/tracker.ts`, `src/plan-gate/register.ts`, `src/server.ts` | `permission.evaluate`의 `subagent` 확인(`task` 도구와 Code Mode 에이전트가 부름)에서 에이전트 이름으로 판정. 사용자의 ulw-plan 요청과 `.opencode-omo/plans/*.md` 접촉(omo의 `.omo/plans`는 세지 않음)이 있어야 하고, ulw-execute 뒤에는 거부. 상태는 `ctx.storage`의 `plan-gate:<sessionID>`(재시작·다시 로드·압축 뒤에도 유지)이고, 지운 세션의 키(plan-reviewer 계약의 `plan-review:<sessionID>` 포함)는 삭제 이벤트와 시작할 때의 정리(`session.get`의 core 오류 `Session.NotFoundError`로 판정)로 지움(E2E E88). 상태는 `setupPlugin`의 `planGate.stateFor`로 읽음. senpi-parity Plan 게이트 참고 |
 | 서브에이전트 | `plan-consultant` | `omoa:packages/senpi-task/src/agents/builtin/plan-consultant.ts` | 완료 | #32 | `src/plan-agents/plan-consultant.ts`, `src/plan-agents/register.ts`, `src/agents/curated.ts`, `src/agents/remote-research.ts`, `src/server.ts` | omo 프롬프트(도구 이름만 `glob`, `remote_research`)와 설명. 도구 `grep`, `glob`, `read`, `lsp_*`, `remote_research`(큐레이션 읽기 전용). 모델 없음(opencode `agents.plan-consultant.model`, 없으면 호출자 모델), 호출의 `model` 허용. 숨김이고 `subagent` 설명 목록 뒤에 omo의 plan-gated 줄과 one-shot 줄을 붙임. 두 줄은 호출자가 부를 수 있는 숨긴 plan 에이전트만 따름(꺼짐, `hidden: false`, 호출자 거부는 빼고, 없으면 두 줄 없음). E2E E83, E84 |
 | 서브에이전트 | `plan-reviewer` | `omoa:packages/senpi-task/src/agents/builtin/plan-reviewer.ts` | 완료 | #32 | `src/plan-agents/plan-reviewer.ts`, `src/plan-agents/register.ts` | omo 프롬프트와 설명 원문 그대로. 도구, 모델, 숨김, 목록 줄은 plan-consultant와 같음. plan-reviewer가 목록에서 빠지면 one-shot 줄도 뺀다. 프롬프트 계약과 one-shot 강제는 아래 두 행. E2E E83, E84 |
@@ -350,10 +350,10 @@ omo-senpi가 싣는 스킬이다. `omoa:packages/omo-senpi/skills/`의 스킬과
 | 스킬 | `git` | `shared-skills/git/` | 미정 | — | — | 없음 | 이식: 커밋·worktree 지침이고 전용 도구가 필요 없음 | |
 | 스킬 | `github` | `shared-skills/github/` | 미정 | — | — | 없음 | 보류: 전용 Bun SDK에 의존함 | |
 | 스킬 | `debugging` | `shared-skills/debugging/` | 미정 | — | — | 없음 | 이식: 절차 문서이고 `eval`이 필요 없음 | |
-| 스킬 | `programming` | `shared-skills/programming/` | 미정 | — | — | 없음 | 이식: 언어별 규칙 문서이고 도구 의존이 없음 | |
-| 스킬 | `refactor` | `shared-skills/refactor/` | 미정 | — | — | 없음 | 이식: 절차 문서이고 서브에이전트 도구만 씀 | |
-| 스킬 | `remove-ai-slops` | `shared-skills/remove-ai-slops/` | 미정 | — | — | 없음 | 이식: 절차 문서이고 서브에이전트 도구만 씀 | |
-| 스킬 | `eval-integrity` | `shared-skills/eval-integrity/` | 미정 | — | — | 없음 | 이식: 판단 기준 문서이고 도구 의존이 없음 | |
+| 스킬 | `programming` | `shared-skills/programming/` | 완료 | — | `skills/programming/`(SKILL.md, references 58개, scripts 30개), `src/skills/register.ts` | 없음 | 이식: 언어별 규칙 문서이고 도구 의존이 없음 | omo 원본 `5579848571`의 senpi 변환본 원문(89파일, 빌드가 `*.test.ts` 6개를 뺌). `references/rust-ub/README.md`의 호환 절을 뺌. gate-reviewer가 `skill`로 불러옴(E2E E179). 바꾼 줄은 [senpi-parity.md](senpi-parity.md#programming-스킬)에 있음. E2E E175, E178, E179 |
+| 스킬 | `refactor` | `shared-skills/refactor/` | 완료 | — | `skills/refactor/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: 절차 문서이고 서브에이전트 도구만 씀 | omo 원본 `5579848571`의 senpi 변환본 원문. 호환 절을 뺌, `call_omo_agent`·`background_output`·`bash(`를 `task`·`task_output`·`shell(`로 바꿈, team mode 절을 뺌(N1), rename 줄은 `lsp_find_references`와 `edit`(또는 `ast_grep_rewrite`)(오너 결정 Q3). `/refactor` 명령은 없음. 바꾼 줄은 [senpi-parity.md](senpi-parity.md#refactor-스킬)에 있음. E2E E175, E177, E178 |
+| 스킬 | `remove-ai-slops` | `shared-skills/remove-ai-slops/` | 완료 | — | `skills/remove-ai-slops/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: 절차 문서이고 서브에이전트 도구만 씀 | omo 원본 `5579848571`의 senpi 변환본 원문. 호환 절을 뺌, `background_output(`을 `task_output(`로 바꿈. gate-reviewer가 `skill`로 불러옴(E2E E179). 바꾼 줄은 [senpi-parity.md](senpi-parity.md#remove-ai-slops-스킬)에 있음. E2E E175, E176, E178, E179 |
+| 스킬 | `eval-integrity` | `shared-skills/eval-integrity/` | 완료 | — | `skills/eval-integrity/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: 판단 기준 문서이고 도구 의존이 없음 | omo 원본 `5579848571`의 senpi 변환본 원문 그대로(원문과 같음). [senpi-parity.md](senpi-parity.md#eval-integrity-스킬) 참고. E2E E175, E178 |
 | 스킬 | `frontend` | `shared-skills/frontend/` | 미정 | — | — | 없음 | 보류: 브라우저 캡처 도구에 의존함 | |
 | 스킬 | `visual-qa` | `shared-skills/visual-qa/` | 미정 | — | — | 없음 | 보류: 브라우저·터미널 캡처 도구에 의존함 | |
 | 스킬 | `browser` | `shared-skills/browser/` | 미정 | — | — | 없음 | 보류: omowright와 `eval` JS 커널에 의존함 | |
