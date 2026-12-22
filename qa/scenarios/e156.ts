@@ -52,7 +52,7 @@ async function kinds(host: QaHost, session: Pick<Session, "sessionID">, label: s
 }
 
 /** 서버 로그의 "continuation skipped" 이유를 순서대로 돌려준다. */
-async function skipReasons(host: QaHost, label: string, marker = "omo-senpi ulw-execute-continuation skipped ") {
+export async function skipReasons(host: QaHost, label: string, marker = "omo-senpi ulw-execute-continuation skipped ") {
   const reasons = (await readFile(host.env.serverLog, "utf8")).split("\n").flatMap((line) => {
     const at = line.indexOf(marker)
     if (at < 0) return []
