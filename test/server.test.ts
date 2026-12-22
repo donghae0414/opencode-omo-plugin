@@ -37,7 +37,7 @@ test("registerWorkflow hands goal and ulw-loop continuation one live-children ch
     const ready: Array<(sessionID: string) => boolean> = []
     // registerWorkflow가 쓰는 도메인(session, tool, command, rpc, storage, skill, event)만 가진 가짜 context이다.
     const stop = await registerWorkflow(context as unknown as Plugin.Context, setup.settings, {
-      planStateFor: setup.planGate.stateFor, warn: () => {}, log: () => {}, notify: async () => {}, tasksReady: (live) => { ready.push(live) },
+      planStateFor: setup.planGate.stateFor, warn: () => {}, log: () => {}, notify: async () => {}, tasksReady: (live) => { ready.push(live) }, hiddenSkills: setup.hiddenSkills,
     })
     try {
       expect(ready).toHaveLength(1)
@@ -75,7 +75,7 @@ test("registerWorkflow's live-children check sees an unfinished workflow run who
     } }
     const ready: Array<(sessionID: string) => boolean> = []
     const stop = await registerWorkflow({ ...context, agent } as unknown as Plugin.Context, setup.settings, {
-      planStateFor: setup.planGate.stateFor, warn: () => {}, log: () => {}, notify: async () => {}, tasksReady: (live) => { ready.push(live) },
+      planStateFor: setup.planGate.stateFor, warn: () => {}, log: () => {}, notify: async () => {}, tasksReady: (live) => { ready.push(live) }, hiddenSkills: setup.hiddenSkills,
     })
     try {
       host.setSession("ses_parent", { id: "ses_parent", location: { directory } } as unknown as SessionInfo)

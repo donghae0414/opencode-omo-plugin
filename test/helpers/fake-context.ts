@@ -56,7 +56,7 @@ export type FakeServerContext = {
   readonly command: Pick<ServerContext["command"], "transform" | "reload">
   readonly plugin: ServerContext["plugin"]
   readonly agent: Pick<ServerContext["agent"], "transform" | "list">
-  readonly skill: Pick<ServerContext["skill"], "transform">
+  readonly skill: Pick<ServerContext["skill"], "transform" | "list">
   readonly permission: Pick<ServerContext["permission"], "assert" | "hook">
   readonly location: { readonly directory: string }
   readonly experimental: { readonly push: Pick<ServerContext["experimental"]["push"], "hook"> }
@@ -290,14 +290,28 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
     remove: (id) => void agents.delete(id),
   }
 
-  const skills = new Map<string, SkillInfo>()
-  const skillEditor = {
-    list: () => [...skills.values()],
-    get: (id: string) => skills.get(id),
-    add: (skill: SkillInfo) => void skills.set(skill.id, skill),
-    update: () => {},
-    remove: (id: string) => void skills.delete(id),
-  } as unknown as SkillEditor
+  // opencode `core/src/state.ts`처럼 목록을 읽을 때마다 등록 순서대로 모든 transform을 새 편집기에 다시 적용한다. 등록과 dispose는
+  // 목록이 바뀌었을 때만 `skill.updated`를 보낸다(`State.changes`).
+  const skillTransforms: Array<(editor: SkillEditor) => void> = []
+  const buildSkills = () => {
+    const skills = new Map<string, SkillInfo>()
+    const editor = {
+      list: () => [...skills.values()],
+      get: (id: string) => skills.get(id),
+      add: (skill: SkillInfo) => void skills.set(skill.id, skill),
+      update: () => {},
+      remove: (id: string) => void skills.delete(id),
+    } as unknown as SkillEditor
+    for (const transform of skillTransforms) transform(editor)
+    return [...skills.values()]
+  }
+  let publishedSkills = "[]"
+  const skillsChanged = () => {
+    const next = JSON.stringify(buildSkills())
+    if (next === publishedSkills) return
+    publishedSkills = next
+    for (const subscriber of subscribers) void subscriber.push({ type: "skill.updated", data: {} } as ServerEvent)
+  }
 
   const registration = { dispose: async () => {} }
   const evaluateHooks: Array<(input: PermissionEvaluation) => Promise<void> | void> = []
@@ -510,9 +524,20 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
     },
     skill: {
       transform: async (callback) => {
-        callback(skillEditor)
-        return registration
+        const transform = (editor: SkillEditor) => callback(editor)
+        skillTransforms.push(transform)
+        skillsChanged()
+        return {
+          dispose: async () => {
+            const index = skillTransforms.indexOf(transform)
+            if (index === -1) return
+            skillTransforms.splice(index, 1)
+            skillsChanged()
+          },
+        }
       },
+      list: async () => ({ location: { directory: options.directory ?? "/test" }, data: buildSkills() }) as unknown as
+        Awaited<ReturnType<ServerContext["skill"]["list"]>>,
     },
     permission: {
       assert: async () => {},
@@ -552,7 +577,7 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
     rpcEmits,
     tools: () => [...tools.values()],
     agents: () => agents,
-    skills: () => [...skills.values()],
+    skills: () => buildSkills(),
     commands: () => commands,
     hooks: (name) => hooks.get(name)?.length ?? 0,
     async fire(name, input) {

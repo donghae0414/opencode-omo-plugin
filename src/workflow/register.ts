@@ -31,6 +31,11 @@ type Dependencies = {
   readonly notify: (sessionID: string, notice: Notice) => Promise<void>
   /** task 기록을 만든 뒤 한 번 부른다. 받는 함수는 세션에 끝나지 않은 자식이 있는지 알린다(goal·ulw-loop 계속 진행이 읽음). */
   readonly tasksReady: (liveChildren: (sessionID: string) => boolean) => void
+  /**
+   * `enabled_skills`가 이 디렉터리(`ctx.location`)의 목록에서 뺀 스킬이다(`src/skills/register.ts`). omo task 로더처럼 `load_skills`는 이
+   * 스킬도 싣는다. 다른 디렉터리의 숨긴 스킬은 없다(E2E E174).
+   */
+  readonly hiddenSkills: () => readonly ReturnType<typeof readBundledSkill>[]
 }
 
 export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, deps: Dependencies) {
@@ -63,7 +68,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
   // 스킬을 요청한 시작과 수정만 호스트 목록을 읽는다. 복구는 이전에 보관한 스냅샷을 쓴다.
   const refreshSkills = async () => {
     const listed = await ctx.skill.list({ location: ctx.location })
-    loadSkills = createFsSkillLoader({ catalog: [...listed.data, ...bundled] })
+    loadSkills = createFsSkillLoader({ catalog: [...listed.data, ...deps.hiddenSkills(), ...bundled] })
   }
   const sessions = createWorkflowSessionPort(ctx, deps.warn)
   const barrier = new AdmissionBarrier()

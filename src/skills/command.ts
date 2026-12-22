@@ -7,16 +7,19 @@
 // 그 스킬 첨부를 담은 프롬프트를 보낸다. opencode 내장 명령(core/src/plugin/command.ts)과 같은 방법이다.
 // 이 프롬프트는 사용자 최상위 세션의 프롬프트이므로 plan 게이트는 이것을 사용자의 스킬 요청으로 센다.
 // 명령은 스킬 문구가 쓰는 `/ulw-plan`과 `/ulw-execute` 두 개만 등록한다(오너 결정).
+// omo에서 `disabled_skills`나 `enabled_skills`가 숨긴 스킬은 `skill:<스킬>` 명령이 없어서 bare 명령이 `unavailable`이다
+// (`bare-skill-command.ts`). 그래서 숨긴 스킬의 명령은 등록하지 않는다.
 import type { Plugin } from "@opencode/plugin"
-import { readBundledSkill } from "./register.ts"
+import { bundledSkillListed, readBundledSkill } from "./register.ts"
+import type { SkillFilter } from "./register.ts"
 
 export const SKILL_COMMANDS = ["ulw-plan", "ulw-execute"] as const
 
 type Session = Pick<Plugin.Context["session"], "prompt">
 type SkillAttachment = NonNullable<Parameters<Session["prompt"]>[0]["skills"]>[number]
 
-export function registerSkillCommands(command: Pick<Plugin.Context["command"], "transform">, session: Session) {
-  const skills = SKILL_COMMANDS.map(readBundledSkill)
+export function registerSkillCommands(command: Pick<Plugin.Context["command"], "transform">, session: Session, filter: SkillFilter) {
+  const skills = SKILL_COMMANDS.filter((id) => bundledSkillListed(filter, id)).map(readBundledSkill)
   return command.transform((editor) => {
     for (const skill of skills) {
       editor.add({

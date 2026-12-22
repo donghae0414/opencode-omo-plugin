@@ -260,6 +260,26 @@ oh-my-openagent 커밋 `ceec5ecc4b`의 `packages/senpi-task/src/category/`(`goog
 | `omo-senpi/skills/ultrawork/SKILL.md` | `skills/ultrawork/SKILL.md`, `src/skills/register.ts`, `src/ultrawork/directive.ts` | adapted | senpi처럼 스킬로 싣는다. frontmatter(`name`, `description`, `metadata`)는 원문 그대로이다. 본문은 위 Ultrawork 절의 지시문 줄 표대로 바꾼 지시문이다. 키워드 훅은 이 본문을 지시문으로 넣는다. 스킬을 불러온 기록에는 다시 넣지 않는다(Ultrawork 동작 표). `references/gpt.md`는 싣지 않는다. |
 | ultrawork·ulw-execute의 프로젝트 폴더(`.omo/plans`, `.omo/ulw-execute/ledger.jsonl`) | `skills/ultrawork/SKILL.md`, `skills/ulw-execute/SKILL.md` | adapted | 경로 문자열만 `.opencode-omo/`로 바꾸었다. ulw-execute 스킬의 Boulder 경로는 이 플러그인이 읽는 `.opencode-omo/boulder.json`이다(`src/boulder/`, 아래 "ulw-execute 스킬" 절). 실제 omo(senpi)와 같은 프로젝트에서 파일이 섞이지 않게 하려고, 이 플러그인이 쓰고 읽는 프로젝트 폴더는 omo의 `.omo/` 대신 `.opencode-omo/`이다(오너 결정). 플러그인은 프로젝트의 `.omo/`를 읽지도 쓰지도 않는다. |
 
+### 번들 스킬 끄기와 허용 목록(`disabled_skills`, `enabled_skills`)
+
+omo `omo-senpi/src/components/bundled-skills/`(`index.ts`, `contributed-skill.ts`), `omo-config-core/src/loader/disabled-skills.ts`, `skills-loader-core/.../skill-name-aliases.ts`, senpi `coding-agent/src/core/skill-allow-list.ts`와 비교한다. 플러그인 파일은 `src/options.ts`(`readSkillFilter`), `src/skills/register.ts`(`registerBundledSkills`, `registerSkillAllowList`), `src/skills/command.ts`, `src/workflow/register.ts`이다.
+
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| X20 설정 위치와 모양: `~/.omo/omo.jsonc`의 `disabled_skills`(문자열 배열). 빈 이름은 버리고 앞뒤 공백을 지움 | `src/options.ts` | adapted | 플러그인 옵션 `disabled_skills`이다. 빈 이름과 공백 처리는 같다. 배열이 아닌 값은 omo처럼 설정하지 않은 것으로 읽고, 다른 옵션처럼 서버 로그에 보고한다(E2E E170). |
+| 층 합치기: `disabled_skills`는 모든 층(user, project, `[senpi]`, profile)의 합집합, `enabled_skills`는 교집합 | `src/options.ts` | adapted | 플러그인 옵션은 객체 하나이므로 층이 없다. 실측: 전역 설정에 `disabled_skills: ["review-work"]`, 프로젝트 `opencode.json`에 `disabled_skills: ["ulw-plan"]`인 같은 플러그인을 두면 `review-work`는 목록에 있고 `ulw-plan`은 없다. opencode는 같은 플러그인의 나중 설정 항목(프로젝트)으로 앞 항목(전역)의 옵션 전체를 바꾼다(`opencode:packages/core/src/plugin/supervisor.ts`의 `packages.set`). 그래서 프로젝트 설정이 전역에서 끈 스킬을 다시 켤 수 있다. |
+| X21 적용 범위: `disabled_skills`는 omo가 싣는 스킬(번들 스킬 디렉터리, computer-use·x-search)만 거름. senpi 코어는 이 키를 읽지 않음 | `src/skills/register.ts` | match | 번들 스킬만 `skill.transform`에 넣지 않는다. 사용자·프로젝트 스킬과 opencode 내장 스킬은 그대로 있다(E2E E168). 그런 스킬은 opencode `permission.skill`의 `deny`로 숨긴다. |
+| X22 별칭: `git-master` -> `git` | `src/skills/register.ts`(`resolveSkillAlias`) | match | 같은 표 하나이다. `disabled_skills`와 `enabled_skills`의 이름 모두에 쓴다. |
+| X23 스킬 명령: 숨긴 스킬은 `skill:<이름>` 명령이 없고 bare 명령은 `unavailable` | `src/skills/command.ts` | adapted | 숨긴 스킬의 `/ulw-plan`·`/ulw-execute` 명령을 등록하지 않는다(E2E E169, E171). opencode에는 `unavailable` 응답이 없으므로 명령 목록에 없다. |
+| X24 task `load_skills`: 번들 디렉터리를 `disabled_skills` 없이 직접 찾음 | `src/workflow/register.ts` | match | `load_skills`의 목록에 번들 스킬을 늘 더한다(E2E E169: 숨긴 `ulw-plan` 본문이 자식의 첫 프롬프트에 있음). |
+| X25 ultrawork 키워드 지시문: 빌드 때 넣은 문장이라 스킬을 숨겨도 들어감 | `src/ultrawork/directive.ts` | match | 지시문은 스킬 목록이 아니라 플러그인 안의 스킬 파일에서 읽는다(E2E E172). |
+| X26 `bundledSkillReference`: 숨긴 스킬은 이름 대신 파일 경로로 가리킴(skill-pointers, init-deep-advisor) | — | skipped | 두 컴포넌트가 플러그인에 없다. gate-reviewer 프롬프트의 `remove-ai-slops`·`programming`은 "when available"이라 그대로 둔다. |
+| `enabled_skills`: 설정하면 `enabled_skills`에서 `disabled_skills`를 뺀 목록(별칭 풀이)만 남김. 번들 스킬은 omo가 내지 않고, 다른 스킬은 senpi `allowedSkills`가 출처와 관계없이 거름 | `src/options.ts`, `src/skills/register.ts` | adapted | 같은 목록 규칙이다. 번들 스킬은 등록하지 않는다. 다른 스킬(opencode 내장 `opencode`·`report`, 사용자·프로젝트 스킬, MCP 스킬)은 플러그인의 `skill.transform`이 `remove`로 지운다(E2E E171: 목록이 `ultrawork` 하나). 같은 이름이 두 목록에 있으면 숨긴다. 한 서버가 여러 디렉터리를 다루면 디렉터리마다 자기 목록에서 지우고, `load_skills`는 그 디렉터리에서 지운 스킬만 더 싣는다(E2E E174). |
+| `enabled_skills: []`: 어떤 스킬도 목록에 없음(설정하지 않은 것과 다름) | `src/options.ts`, `src/skills/register.ts` | match | 빈 허용 목록이다(E2E E173). |
+| senpi는 확장이 모두 `resources_discover`를 돈 뒤 허용 목록을 한 번에 적용함 | `src/skills/register.ts` | adapted | opencode는 등록 순서대로 transform을 다시 적용한다(`core/src/state.ts`). 사용자·프로젝트 스킬과 MCP 스킬은 이 플러그인 뒤에 들어오고(`core/src/plugin/internal.ts`의 `post`), 플러그인마다 편집기를 따로 감싸므로(`core/src/plugin/host.ts`) 뒤의 `add`를 가로채지 못한다(실측: 가로채기만 쓴 첫 구현에서 프로젝트 스킬이 남았다). 그래서 `skill.updated` 때 허용 목록 밖의 스킬이 있으면 지우는 transform을 다시 등록해서 마지막에 둔다. |
+| senpi task 스킬 로더는 스킬 폴더를 직접 찾으므로 허용 목록이 숨긴 스킬도 `load_skills`로 실음 | `src/workflow/register.ts` | match | 허용 목록이 지운 스킬을 기록해 두고 `load_skills`의 목록에 더한다. |
+| `/reload` 때 설정을 다시 읽음 | — | adapted | 플러그인 옵션은 플러그인을 다시 로드할 때만 바뀐다. 다른 옵션과 같다. |
+
 ## Comment checker
 
 oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/omo-senpi/src/components/comment-checker/`와 `packages/comment-checker-core/src/`와 비교한다. comment-checker-core는 npm에 없는 내부 패키지이다. 그래서 필요한 코드를 `src/comment-checker/`로 가져왔다. 가져온 파일은 Sustainable Use License 1.0을 유지한다.

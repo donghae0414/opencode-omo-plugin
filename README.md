@@ -95,6 +95,8 @@ Three more settings are recommended:
 | `lsp.enabled` | `true` | `false` registers no `lsp_*` tool and turns off post-edit diagnostics. |
 | `lsp.diagnostics` | `true` | `false` turns off post-edit diagnostics (see LSP tools below). |
 | `disabled_tools` | `[]` | Tool names to remove, such as `lsp_symbols` or `todo`. Built-in opencode tools can be named too. |
+| `disabled_skills` | `[]` | omo's `disabled_skills`: names of bundled skills to hide, such as `review-work`. A hidden skill is not listed and its command (`/ulw-plan`, `/ulw-execute`) is not registered. `task` and `workflow` can still load it with `load_skills`, and the ultrawork keyword still works. `git-master` reads as `git`. Other skills are not hidden: use opencode's `permission.skill` for them. |
+| `enabled_skills` | not set | omo's `enabled_skills`: when set, only these skills (minus `disabled_skills`) are listed, whatever their source: bundled, user, project, MCP or opencode's own. `[]` lists no skill. `load_skills` can still load a skill this hides. |
 | `keyword_detector` | `{}` | The same keys as omo's `keyword_detector`. `{ "disabled_keywords": ["ultrawork"] }`, or an `enabled_expansions` list without `"ultrawork"`, turns off the ultrawork keyword. |
 | `todo_fanout_reminder` | `true` | `false` turns off only the fan-out reminder on the first todo list of an ultrawork session (omo's `omo-senpi-todo-fanout-reminder-disabled`). |
 | `ulw_loop` | `true` | omo's `omo-senpi-ulw-loop-disabled`: `false` turns off the ulw-loop continuation, the ulw-loop prompt reminder and the `ultraworking` footer line. The `ulw_loop` tool stays. |
@@ -449,6 +451,7 @@ senpi's desktop sync is not ported (see [docs/senpi-parity.md](docs/senpi-parity
 - Only normal use is supported: the plugin installed as shown above and loaded for the whole session.
 - There's no desktop or web GUI panel; desktop, web and headless users still get continuations and reminders, but no toasts (including `/todo` output).
 - Subagents get the `todo` tool and its prompt section too.
+- opencode does not merge plugin options from the global and the project config: the project entry replaces the global one. So `disabled_skills` and `enabled_skills` are not combined across config files as omo combines them.
 - `disabled_tools` removes tools registered before this plugin's own transform runs: opencode's built-in tools and this plugin's. Tools added later (such as MCP tools) are not removed, and the explore prompt is only rewritten for `lsp_*` names and `ast_grep_search`.
 - Post-edit diagnostics and the comment checker only follow opencode's `write`, `edit` and `patch` tools; files changed by a shell command are not checked.
 - Keep opencode's experimental `machines` flag off when you use the memory guard. With the flag on, the `cd` tool changes the session's working directory and file tools accept `local:` paths, so the guard can check a different path than the one the tool opens.
