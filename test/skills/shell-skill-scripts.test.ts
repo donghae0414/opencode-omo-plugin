@@ -17,6 +17,20 @@ afterEach(() => {
   for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
+// 스킬 트리의 진입점을 실행한다. 그래서 import 그래프에서 파일이 빠지면(예: `scripts/vendor/surface/mcp.ts`) 테스트가 실패한다.
+// 실측: `bun scripts/cli.ts --help`는 exit 0과 `coding-agent-sessions 2.0.0:` 줄을 낸다. `mcp.ts`가 없으면
+// `Cannot find module './mcp.ts'`와 exit 1이다. lsp-setup의 `detect-lsp.ts`는 아래의 detectLsp()가 실행한다.
+test("coding-agent-sessions scripts/cli.ts는 스킬 트리에서 --help로 실행된다", async () => {
+  const proc = Bun.spawn(["bun", join(import.meta.dir, "../../skills/coding-agent-sessions/scripts/cli.ts"), "--help"], {
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()])
+
+  expect({ code: await proc.exited, stderr }).toEqual({ code: 0, stderr: "" })
+  expect(stdout).toStartWith("coding-agent-sessions 2.0.0:")
+})
+
 // 실측(opencode 2.5.1): `opencode debug paths db`는 exit 0과 DB 경로 한 줄을 낸다(XDG_DATA_HOME·OPENCODE_DB를 반영한다).
 // `opencode db path`는 `Unexpected positional argument: "path"`와 exit 1이다.
 test("coding-agent-sessions는 opencode debug paths db가 알려 준 DB에서 세션을 읽는다", async () => {
