@@ -119,7 +119,7 @@ import { E178_OPTIONS, e175, e176, e177, e178, e179 } from "./scenarios/e175.ts"
 import { E184_OPTIONS, E185_OPTIONS, E187_OPTIONS, e180, e181, e182, e183, e184, e185, e186, e187 } from "./scenarios/e180.ts"
 import { e188, e189, e190, e191, e192, e193 } from "./scenarios/e188.ts"
 import { E198_OPTIONS, e194, e195, e196, e197, e198 } from "./scenarios/e194.ts"
-import { E204_OPTIONS, e199, e200, e201, e202, e203, e204 } from "./scenarios/e199.ts"
+import { E204_OPTIONS, E205_OPTIONS, e199, e200, e201, e202, e203, e204, e205, e206 } from "./scenarios/e199.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
@@ -148,7 +148,7 @@ const scenarios = {
   E180: e180, E181: e181, E182: e182, E183: e183, E184: e184, E185: e185, E186: e186, E187: e187,
   E188: e188, E189: e189, E190: e190, E191: e191, E192: e192, E193: e193,
   E194: e194, E195: e195, E196: e196, E197: e197, E198: e198,
-  E199: e199, E200: e200, E201: e201, E202: e202, E203: e203, E204: e204,
+  E199: e199, E200: e200, E201: e201, E202: e202, E203: e203, E204: e204, E205: e205, E206: e206,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12는 일부 시나리오만 실행한다. 기본값은 opt-in 시나리오를 뺀 모든 시나리오이다.
@@ -368,8 +368,9 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       id === "E187" ? { pluginSpec: { package: spec, options: E187_OPTIONS } } :
       // E198은 frontend와 visual-qa를 `disabled_skills`로 숨긴 플러그인이다.
       id === "E198" ? { pluginSpec: { package: spec, options: E198_OPTIONS } } :
-      // E199~E203은 프로브 플러그인으로 스킬 포인터를 본다. E204는 `skill_pointers: false`인 플러그인이다.
-      id === "E199" || id === "E200" || id === "E201" || id === "E202" || id === "E203" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe] } :
+      // E199~E203, E206은 프로브 플러그인으로 스킬 포인터를 본다. E204는 `skill_pointers: false`, E205는 ulw-plan을 숨긴 플러그인이다.
+      id === "E205" ? { pluginSpec: { package: spec, options: E205_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E205_OPTIONS }, probe] } :
+      id === "E199" || id === "E200" || id === "E201" || id === "E202" || id === "E203" || id === "E206" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe] } :
       id === "E204" ? { pluginSpec: { package: spec, options: E204_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E204_OPTIONS }, probe] } :
       // E61은 E57 설정과 프로브로 steer를 실행 중인 자식에 넣는다. E62는 memory를 끈 플러그인이다.
       id === "E61" ? { pluginSpec: { package: spec, options: E61_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E61_OPTIONS }, probe], config: E34_CONFIG } :

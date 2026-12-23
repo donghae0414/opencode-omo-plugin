@@ -101,11 +101,16 @@ export function matchedSkillPointerNames(text: string): SkillPointerName[] {
 /**
  * 프롬프트가 받을 포인터 블록이다. `loaded`는 이 프롬프트가 이미 본문을 싣는 스킬이다(omo의 `/skill:` 명령과 펼친 스킬 블록).
  * 그런 스킬은 조건부 포인터를 받지 않는다. 바인딩 대상은 예외이다. mode 블록은 스킬 본문에 없기 때문이다.
- * `reference`는 스킬을 가리키는 말이다(omo `bundledSkillReference`).
+ * `hiddenPath`는 스킬 목록에서 이름으로 부를 수 없는 번들 스킬(숨긴 스킬, 같은 이름의 다른 스킬이 가린 스킬)의 SKILL.md 경로이다
+ * (omo `bundledSkillReference`). 부를 수 있으면 `undefined`이다.
  */
 export function skillPointerBlocks(
   text: string,
-  input: { readonly sessionID: string; readonly loaded: (name: SkillPointerName) => boolean; readonly reference: (name: SkillPointerName) => string },
+  input: {
+    readonly sessionID: string
+    readonly loaded: (name: SkillPointerName) => boolean
+    readonly hiddenPath: (name: SkillPointerName) => string | undefined
+  },
 ): string[] {
   const visible = stripQuotedRegions(text)
   const binds = (target: SkillPointerTarget) => target.bindingPattern?.test(visible) === true
@@ -114,25 +119,33 @@ export function skillPointerBlocks(
     .filter((target) => binds(target) || !input.loaded(target.skillName))
     .map((target) =>
       binds(target)
-        ? skillMode(target, sessionScope, input.reference(target.skillName))
-        : skillPointer(target, sessionScope, input.reference(target.skillName)))
+        ? skillMode(target, sessionScope, input.hiddenPath(target.skillName))
+        : skillPointer(target, sessionScope, input.hiddenPath(target.skillName)))
 }
 
+// omo는 스킬을 read 도구로 읽는다. opencode는 이름으로 스킬을 skill 도구로만 불러온다(오너 결정 d72). skill 도구가 부를 수 없는
+// 스킬(숨김, 가려짐)은 omo 원문처럼 파일 경로를 read 도구로 읽는다.
+const loadSkill = (name: SkillPointerName) => `load the built-in \`${name}\` skill with the skill tool`
+
 // 키워드는 언급을 증명할 뿐이고 workflow 실행 요청을 증명하지 않는다.
-function skillPointer(target: SkillPointerTarget, sessionScope: string | null, reference: string): string {
+function skillPointer(target: SkillPointerTarget, sessionScope: string | null, hiddenPath: string | undefined): string {
   const extra = target.extra?.(sessionScope) ?? ""
-  return `<omo-${target.skillName}-pointer>This message mentions ${target.skillName}. If the user of this session is asking to run ${target.skillName}, read ${reference} with the read tool and follow it: ${target.instruction}. If ${target.skillName} is only being discussed, quoted, or relayed from another session, ignore this pointer.${extra}</omo-${target.skillName}-pointer>`
+  const load = hiddenPath === undefined ? loadSkill(target.skillName) : `read ${hiddenPath} with the read tool`
+  return `<omo-${target.skillName}-pointer>This message mentions ${target.skillName}. If the user of this session is asking to run ${target.skillName}, ${load} and follow it: ${target.instruction}. If ${target.skillName} is only being discussed, quoted, or relayed from another session, ignore this pointer.${extra}</omo-${target.skillName}-pointer>`
 }
 
 // 바인딩 형식(`bindingForms`)이 가리기, 전달, 부정, 식별자, 자식 세션 거르기를 지난 텍스트에서만 온다. 그래서 블록은 모드를
 // 정해진 것으로 말하고, 처음 읽을 것과 실행 형태를 말한다.
-function skillMode(target: SkillPointerTarget, sessionScope: string | null, reference: string): string {
+function skillMode(target: SkillPointerTarget, sessionScope: string | null, hiddenPath: string | undefined): string {
   const extra = target.extra?.(sessionScope) ?? ""
   const tag = `omo-${target.skillName}-mode`
   const mass = target.skillName === "mass-ulw"
-  const reads = mass ? `${reference} and its references/planning.md` : reference
+  // skill 도구는 본문만 싣는다. 그래서 references/planning.md는 두 번째 단계에서 read 도구로 읽는다.
+  const reads = hiddenPath === undefined
+    ? mass ? `${loadSkill(target.skillName)}, then read its references/planning.md in full with the read tool` : loadSkill(target.skillName)
+    : `read ${mass ? `${hiddenPath} and its references/planning.md` : hiddenPath} in full with the read tool`
   const dispatch = mass
     ? " The work runs as workflow runs started from a Code Mode `execute` program, their nodes executing in dependency-ordered waves; doing the job inline, or through one-off task spawns in place of workflow runs, does not satisfy this request. Where the ultrawork directive's general delegation guidance differs, this mode decides how lanes are dispatched."
     : ""
-  return `<${tag}>The user of this session invoked ${target.skillName} in their own words, so this turn runs in ${target.skillName} mode. This is binding: the block is produced only for the skill's slash command or a prompt that opens with a request to run it. Before any other tool call this turn, read ${reads} in full with the read tool, then follow the skill: ${target.instruction}.${dispatch}${extra}</${tag}>`
+  return `<${tag}>The user of this session invoked ${target.skillName} in their own words, so this turn runs in ${target.skillName} mode. This is binding: the block is produced only for the skill's slash command or a prompt that opens with a request to run it. Before any other tool call this turn, ${reads}, then follow the skill: ${target.instruction}.${dispatch}${extra}</${tag}>`
 }

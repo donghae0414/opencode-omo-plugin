@@ -33,9 +33,9 @@ export function createSkillPointerMarker(ctx: MarkerContext) {
       sessionID: event.sessionID,
       loaded: (name) => attached.has(name) || expandedSkillBlock(name).test(text),
       // omo `bundledSkillReference`: 숨긴 스킬이나 같은 이름의 다른 스킬이 가린 스킬은 이름 대신 번들 파일 경로로 가리킨다.
-      reference: (name) => {
+      hiddenPath: (name) => {
         const path = bundledSkillPath(name)
-        return listed.some((skill) => skill.id === name && skill.path === path) ? `the built-in \`${name}\` skill` : path
+        return listed.some((skill) => skill.id === name && skill.path === path) ? undefined : path
       },
     })
     if (blocks.length === 0) return

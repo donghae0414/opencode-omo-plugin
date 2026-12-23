@@ -13,7 +13,7 @@ import type { SessionHookInput, SessionInfo } from "../helpers/fake-context"
 // omo `skill-pointers.test.ts`, `skill-pointers-suppression.test.ts`(커밋 e702578)의 표에서 이 플러그인이 싣는 세 스킬만 옮겼다.
 
 const blocksOf = (text: string) =>
-  skillPointerBlocks(text, { sessionID: "ses_1", loaded: () => false, reference: (name) => `the built-in \`${name}\` skill` })
+  skillPointerBlocks(text, { sessionID: "ses_1", loaded: () => false, hiddenPath: () => undefined })
 const modesOf = (text: string) => blocksOf(text).flatMap((block) => /^<(omo-[a-z-]+-mode)>/.exec(block)?.[1] ?? [])
 
 describe("skill pointer keyword table", () => {
@@ -74,21 +74,33 @@ describe("skill pointer binding table", () => {
 })
 
 describe("skill pointer text", () => {
-  test("the conditional pointer and the mass-ulw mode block keep omo's wording with Code Mode and the ulw_loop tool", () => {
+  test("the conditional pointer and the mass-ulw mode block keep omo's wording with the skill tool, Code Mode and the ulw_loop tool", () => {
     // when
     const [mass, loop] = blocksOf("mass ulw-loop ship the refactor")
     const [mode] = blocksOf("run mass ulw on the flaky suite")
 
     // then
-    expect(mass).toBe("<omo-mass-ulw-pointer>This message mentions mass-ulw. If the user of this session is asking to run mass-ulw, read the built-in `mass-ulw` skill with the read tool and follow it: dispatch each phase's dependency-ordered lanes as one run of the workflow tool composed in a Code Mode `execute` program, start a new run per phase rather than one graph for the whole job, and when a ulw-loop or ulw-execute contract is active let it own the goal. If mass-ulw is only being discussed, quoted, or relayed from another session, ignore this pointer.</omo-mass-ulw-pointer>")
+    expect(mass).toBe("<omo-mass-ulw-pointer>This message mentions mass-ulw. If the user of this session is asking to run mass-ulw, load the built-in `mass-ulw` skill with the skill tool and follow it: dispatch each phase's dependency-ordered lanes as one run of the workflow tool composed in a Code Mode `execute` program, start a new run per phase rather than one graph for the whole job, and when a ulw-loop or ulw-execute contract is active let it own the goal. If mass-ulw is only being discussed, quoted, or relayed from another session, ignore this pointer.</omo-mass-ulw-pointer>")
     expect(loop).toEndWith(" Drive every ulw-loop operation through the `ulw_loop` tool: ulw_loop({ operation, args }); never spawn a CLI. This session's state lives under .opencode-omo/ulw-loop/ses_1/.</omo-ulw-loop-pointer>")
     expect(mode).toStartWith("<omo-mass-ulw-mode>The user of this session invoked mass-ulw in their own words")
-    expect(mode).toContain("read the built-in `mass-ulw` skill and its references/planning.md in full with the read tool")
+    expect(mode).toContain("Before any other tool call this turn, load the built-in `mass-ulw` skill with the skill tool, then read its references/planning.md in full with the read tool, then follow the skill:")
     expect(mode).toContain(" The work runs as workflow runs started from a Code Mode `execute` program,")
   })
 
+  test("a skill the skill tool cannot load by name is read from its SKILL.md path with the read tool, in one step for the mode block", () => {
+    // when
+    const hidden = (text: string) => skillPointerBlocks(text, { sessionID: "s", loaded: () => false, hiddenPath: (name) => `/p/${name}/SKILL.md` })
+    const [pointer] = hidden("go ulw plan the migration")
+    const [mode] = hidden("run mass ulw on it")
+
+    // then
+    expect(pointer).toContain("asking to run ulw-plan, read /p/ulw-plan/SKILL.md with the read tool and follow it:")
+    expect(pointer).not.toContain("skill tool")
+    expect(mode).toContain("Before any other tool call this turn, read /p/mass-ulw/SKILL.md and its references/planning.md in full with the read tool, then follow the skill:")
+  })
+
   test("a loaded skill gets no conditional pointer, and a binding target still gets its mode block", () => {
-    const loaded = (text: string) => skillPointerBlocks(text, { sessionID: "s", loaded: () => true, reference: (name) => name })
+    const loaded = (text: string) => skillPointerBlocks(text, { sessionID: "s", loaded: () => true, hiddenPath: () => undefined })
     expect(loaded("ulw-plan the migration")).toEqual([])
     expect(loaded("run mass ulw on it").map((block) => block.slice(0, 20))).toEqual(["<omo-mass-ulw-mode>T"])
   })
@@ -140,6 +152,8 @@ describe("skill pointer hooks", () => {
 
     // then
     expect(block).toContain(`read ${bundledSkillPath("ulw-plan")} with the read tool`)
+    expect(block).not.toContain("skill tool")
+    expect((await prompt(await plugin(), "top", "go ulw plan the migration"))?.[0]).toContain("load the built-in `ulw-plan` skill with the skill tool")
   })
 
   test("skill_pointers: false turns the hooks off", async () => {

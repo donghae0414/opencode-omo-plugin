@@ -1,15 +1,19 @@
 import { createHash } from "node:crypto"
+import { mkdir, writeFile } from "node:fs/promises"
+import { isAbsolute, join } from "node:path"
 import { check } from "../lib/e2e-host.ts"
 import type { ProbedMessage, QaHost, Session } from "../lib/e2e-host.ts"
 import { skillPointerBlocks } from "../../src/skill-pointers/pointers.ts"
 import type { SkillPointerName } from "../../src/skill-pointers/pointers.ts"
+import { bundledSkillPath, readBundledSkill } from "../../src/skills/register.ts"
 import { ULTRAWORK_DIRECTIVE } from "../../src/ultrawork/directive.ts"
-import { children, once, taskResults } from "./e113.ts"
+import { children, once, onceTool, taskResults } from "./e113.ts"
 
 // E199~E204는 스킬 포인터(omo `skill-pointers` 컴포넌트, `src/skill-pointers/`)를 실제 opencode serve에서 본다. 판정은 프로브 플러그인이
 // 모든 플러그인 훅 뒤에서 본 모델 요청의 메시지이다(머리 80자, 길이, sha256).
 
 export const E204_OPTIONS = { skill_pointers: false }
+export const E205_OPTIONS = { disabled_skills: ["ulw-plan"] }
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 const isPointer = (message: ProbedMessage) => /^<omo-(?:mass-ulw|ulw-plan|ulw-loop)-(?:pointer|mode)>/.test(message.head)
@@ -32,7 +36,8 @@ async function pointerScenario(host: QaHost, skill: SkillPointerName, text: stri
   const session = await host.createSession()
   await host.plugin()
   await host.plugin(host.env.work, "qa-tool-probe")
-  const [expected] = skillPointerBlocks(text, { sessionID: session.sessionID, loaded: () => false, reference: (name) => `the built-in \`${name}\` skill` })
+  const [expected] = skillPointerBlocks(text, { sessionID: session.sessionID, loaded: () => false, hiddenPath: () => undefined })
+  check(expected?.includes(`load the built-in \`${skill}\` skill with the skill tool`) === true, "the local pointer does not name the skill tool")
   check(expected !== undefined && expected.startsWith(`<omo-${skill}-pointer>`), `the local table gives no ${skill} pointer for the prompt`)
 
   // when
@@ -96,6 +101,72 @@ export async function e203(host: QaHost) {
   check(!messages.some(isPointer), "the child session got a skill pointer")
   const parent = await host.contexts(session, "parentRequests")
   check(!parent.flatMap((request) => request.messages).some(isPointer), "the parent got a skill pointer although the name was quoted")
+}
+
+/** 서버가 실은 플러그인의 번들 SKILL.md 경로이다(`e194.ts`의 `bundledSkillDir`와 같은 규칙). */
+function serverSkillPath(host: QaHost, id: string) {
+  const target = host.env.pluginTarget
+  return isAbsolute(target) ? join(target, "skills", id, "SKILL.md") : bundledSkillPath(id)
+}
+
+const PLAN_PROMPT = "ulw plan harness check: reply OK and call no tools."
+// 번들 ulw-plan 본문의 첫 줄이다. skill 도구 결과에 이 줄이 있으면 번들 스킬을 불러온 것이다.
+const bundledPlanLine = () => readBundledSkill("ulw-plan").content.trim().split("\n")[0]!
+
+/** ulw-plan 프롬프트의 포인터가 번들 경로를 read 도구로 읽게 하는지 본다. */
+async function pathPointer(host: QaHost, session: Session) {
+  const path = serverSkillPath(host, "ulw-plan")
+  const [expected] = skillPointerBlocks(PLAN_PROMPT, { sessionID: session.sessionID, loaded: () => false, hiddenPath: () => path })
+  check(expected?.includes(`read ${path} with the read tool`) === true, "the local pointer does not name the read tool and the path")
+  await host.prompt(session, PLAN_PROMPT)
+  const { messages, index } = await lastRequest(host, session, PLAN_PROMPT, "request")
+  host.observations.pointer = messages[index - 1]
+  check(messages[index - 1]?.sha256 === sha256(expected!), "the ulw-plan prompt was not preceded by the exact path pointer")
+  return path
+}
+
+// E205: `disabled_skills`로 숨긴 ulw-plan의 포인터는 번들 SKILL.md 경로를 read 도구로 읽게 한다. 그 전제도 본다: skill 도구는
+// 숨긴 스킬을 이름으로도, SKILL.md 경로로도 불러오지 못한다.
+export async function e205(host: QaHost) {
+  // given
+  const session = await host.createSession()
+  await host.plugin()
+  await host.plugin(host.env.work, "qa-tool-probe")
+
+  // when / then: 포인터
+  const path = await pathPointer(host, session)
+
+  // when / then: skill 도구
+  await host.prompt(session, onceTool("skill", { id: "ulw-plan" }))
+  await host.prompt(session, onceTool("skill", { id: path }))
+  const results = await taskResults(host, session, "skillCalls", "skill")
+  host.observations.skillResults = results.map((result) => ({ ...result, text: result.text.slice(0, 2000) }))
+  check(results.length >= 2, "the model did not call the skill tool twice")
+  check(!results.some((result) => result.text.includes(bundledPlanLine())), "the skill tool loaded the hidden bundled ulw-plan")
+}
+
+// E206: 프로젝트의 같은 이름 스킬(`.opencode/skills/ulw-plan`)이 번들 ulw-plan을 가리면 포인터는 번들 경로를 read 도구로 읽게 한다.
+// 그 전제도 본다: skill 도구의 `ulw-plan`은 프로젝트 스킬을 불러온다.
+export async function e206(host: QaHost) {
+  // given
+  const skill = join(host.env.work, ".opencode", "skills", "ulw-plan")
+  await mkdir(skill, { recursive: true })
+  await writeFile(join(skill, "SKILL.md"), "---\nname: ulw-plan\ndescription: e206 project skill\n---\nE206 PROJECT ULW-PLAN BODY\n")
+  const session = await host.createSession()
+  await host.plugin()
+  await host.plugin(host.env.work, "qa-tool-probe")
+  const { data } = await host.client.skill.list({ location: { directory: host.env.work } }, host.options)
+  host.observations.listed = data.filter((info) => info.id === "ulw-plan").map((info) => info.path)
+
+  // when / then: 포인터
+  await pathPointer(host, session)
+
+  // when / then: skill 도구
+  await host.prompt(session, onceTool("skill", { id: "ulw-plan" }))
+  const results = await taskResults(host, session, "skillCalls", "skill")
+  host.observations.skillResults = results.map((result) => ({ ...result, text: result.text.slice(0, 2000) }))
+  check(results.some((result) => result.text.includes("E206 PROJECT ULW-PLAN BODY")), "the skill tool did not load the project ulw-plan")
+  check(!results.some((result) => result.text.includes(bundledPlanLine())), "the skill tool loaded the shadowed bundled ulw-plan")
 }
 
 // E204: `skill_pointers: false`이면 포인터를 넣지 않는다. ultrawork 지시문은 그대로 들어간다.
