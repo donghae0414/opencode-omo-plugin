@@ -1,36 +1,20 @@
 import { writeFile } from "node:fs/promises"
-import { dirname, isAbsolute, join, resolve, sep } from "node:path"
-import type { SessionMessageInfo } from "@opencode/client"
+import { dirname, isAbsolute, join } from "node:path"
 import { BUNDLED_SKILLS, readBundledSkill } from "../../src/skills/register.ts"
 import { encodeRgbaPng } from "../../skills/visual-qa/scripts/png-synth.ts"
-import { check, isRecord, tools } from "../lib/e2e-host.ts"
+import { check } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
 import { onceTool, taskResults } from "./e113.ts"
+import { runsSkillScript, toolSteps, visualQaRun } from "./skill-runs.ts"
+import type { SkillRunContext, ToolStep } from "./skill-runs.ts"
 
 // E194~E198은 frontend와 visual-qa 스킬을 실제 opencode serve에서 본다. 스킬 파일은 omo 5579848571의 senpi 빌드 변환본(frontend는
 // 빌드가 만드는 참고 파일 148개 포함)에 호환 절 빼기, 브라우저 채널 문장 바꾸기, eval 문장 바꾸기, `.omo/` 경로 바꾸기를 적용한 것이다.
-// 판정은 서버의 스킬 목록, `skill` 도구 결과, 모델이 부른 `shell` 명령과 그 결과(종료 코드는 opencode `shell/result.ts`의 `metadata.exit`)이다.
+// 판정은 서버의 스킬 목록, `skill` 도구 결과, 모델이 부른 `shell`·`read`·`glob`·`grep` 호출과 그 결과이다(`skill-runs.ts`).
 
 export const FRONTEND_SKILLS = ["frontend", "visual-qa"] as const
 
 export const E198_OPTIONS = { disabled_skills: [...FRONTEND_SKILLS] }
-
-type ShellRun = { readonly command: string; readonly workdir: string; readonly exit: number | undefined; readonly text: string }
-
-function shellRuns(messages: readonly SessionMessageInfo[]): ShellRun[] {
-  return tools(messages, "shell").map((part) => {
-    const state: Readonly<Record<string, unknown>> = part.state
-    const input = isRecord(state.input) ? state.input : {}
-    const metadata = isRecord(state.metadata) ? state.metadata : {}
-    const content = Array.isArray(state.content) ? state.content : []
-    return {
-      command: String(input.command ?? ""),
-      workdir: String(input.workdir ?? ""),
-      exit: typeof metadata.exit === "number" ? metadata.exit : undefined,
-      text: content.flatMap((item: unknown) => isRecord(item) && typeof item.text === "string" ? [item.text] : []).join("\n"),
-    }
-  })
-}
 
 /**
  * 서버가 실은 플러그인의 스킬 폴더이다. `readBundledSkill(id).path`의 폴더이다(`qa/e2e.ts`의 기본 플러그인은 이 저장소이다).
@@ -41,36 +25,18 @@ function bundledSkillDir(host: QaHost, id: string): string {
   return isAbsolute(target) ? join(target, "skills", id) : dirname(readBundledSkill(id).path)
 }
 
-/** 명령의 경로를 절대 경로로 바꾼다. `SKILL_DIR=<폴더>`가 있으면 `$SKILL_DIR`를 그 폴더로 바꾼다. 상대 경로는 명령의 작업 폴더(없으면 프로젝트 폴더)에서 찾는다. */
-function commandPaths(host: QaHost, run: ShellRun, pattern: RegExp): string[] {
-  const assigned = /\bSKILL_DIR=(["']?)([^"'\s;&]+)\1/.exec(run.command)?.[2]
-  const command = assigned === undefined ? run.command : run.command.replaceAll(/\$\{SKILL_DIR\}|\$SKILL_DIR\b/g, assigned)
-  return [...command.matchAll(pattern)].map((match) => resolve(run.workdir || host.env.work, match[1]!.replaceAll(/["']/g, "")))
+function skillRunContext(host: QaHost, id: string): SkillRunContext {
+  return { skillDir: bundledSkillDir(host, id), work: host.env.work, home: host.env.home }
 }
 
-function under(dir: string, path: string): boolean {
-  return path === dir || path.startsWith(`${dir}${sep}`)
+async function recordSteps(host: QaHost, session: Session, label: string) {
+  const steps = toolSteps(await host.transcript(session, label))
+  host.observations[`${label}:steps`] = steps.map((step) => ({ ...step, text: step.text.slice(0, 3000) }))
+  return steps
 }
 
-/** 명령이 돌린 스크립트(`script`, 스킬 폴더 기준 경로)가 서버가 실은 플러그인의 스킬 폴더 안의 파일이면 true이다. */
-function runsBundledScript(host: QaHost, run: ShellRun, id: string, script: string): boolean {
-  const pattern = new RegExp(`([^\\s"']*${script.replaceAll(/[.*+?^${}()|[\]\\/]/g, "\\$&")})`, "g")
-  return commandPaths(host, run, pattern).some((path) => under(bundledSkillDir(host, id), path))
-}
-
-/**
- * 명령이 플러그인 스킬 폴더 밖에서 파일을 찾으면(`locate`, 또는 시작 경로가 폴더 밖인 `find`) true이다. 스킬 폴더를 모르면 모델은
- * `find <프로젝트>`나 `find <홈>`으로 디스크를 찾는다(실측: 폴더 문장이 없던 E195). 폴더 안의 `find`는 받은 폴더를 확인하는 호출이다.
- */
-function searchesOutsideSkill(host: QaHost, run: ShellRun, id: string): boolean {
-  if (/\blocate\b/.test(run.command)) return true
-  return commandPaths(host, run, /\bfind\s+((?:"[^"]*"|'[^']*'|[^\s;&|]+))/g).some((path) => !under(bundledSkillDir(host, id), path))
-}
-
-async function recordShellRuns(host: QaHost, session: Session, label: string) {
-  const runs = shellRuns(await host.transcript(session, label))
-  host.observations[`${label}:shell`] = runs.map((run) => ({ ...run, text: run.text.slice(0, 3000) }))
-  return runs
+function listSteps(steps: readonly ToolStep[]) {
+  return JSON.stringify(steps.map((step) => `${step.tool} ${JSON.stringify(step.input)}`))
 }
 
 async function skillIDs(host: QaHost) {
@@ -117,7 +83,8 @@ export async function e194(host: QaHost) {
 }
 
 // E195: 모델이 visual-qa를 불러와 두 PNG의 차이를 스킬의 증거 CLI(`node <스킬>/scripts/visual-qa.mjs image-diff`)로 셸에서 판정한다.
-// 스크립트는 플러그인 visual-qa 폴더의 파일이고, 그 전에 스킬 폴더 밖에서 파일을 찾는 호출이 없다. 명령은 종료 코드 0이고
+// 스크립트는 플러그인 visual-qa 폴더의 파일이고, 그 전에 스킬 폴더를 다른 방법으로 찾는 호출(폴더 밖 검색, 저장된 도구 출력 읽기,
+// `findsSkillElsewhere`)이 없다. 명령은 종료 코드 0이고
 // 결과에 판정 값(`diffRatio` 0.0625, `similarityScore`)이 있다.
 export async function e195(host: QaHost) {
   const { reference, actual } = pngPair()
@@ -128,13 +95,11 @@ export async function e195(host: QaHost) {
   await host.prompt(session, "Load the visual-qa skill with the skill tool. Then compare reference.png with actual.png in the " +
     "project root with the skill's bundled evidence CLI (its image-diff command), run through the shell tool. Reply with one " +
     "line VERDICT=<same|different> diffRatio=<value>.")
-  const runs = await recordShellRuns(host, session, "visual-qa")
-  const run = runs.find((item) => /\bnode\s+\S*scripts\/visual-qa\.mjs\S*\s+image-diff\b/.test(item.command) &&
-    runsBundledScript(host, item, "visual-qa", "scripts/visual-qa.mjs"))
-  check(run !== undefined, `no shell call ran node <plugin visual-qa>/scripts/visual-qa.mjs image-diff: ${JSON.stringify(runs.map((item) => item.command))}`)
-  // 본문 16행의 `$SKILL_DIR` 문장이 스킬 폴더를 준다(끝의 폴더 줄은 잘린다). 그래서 모델은 스킬 폴더 밖에서 파일을 찾지 않는다.
-  const searches = runs.slice(0, runs.indexOf(run)).filter((item) => searchesOutsideSkill(host, item, "visual-qa"))
-  check(searches.length === 0, `the model searched outside the plugin's visual-qa folder: ${JSON.stringify(searches.map((item) => item.command))}`)
+  const steps = await recordSteps(host, session, "visual-qa")
+  const { run, elsewhere } = visualQaRun(steps, skillRunContext(host, "visual-qa"))
+  check(run !== undefined, `no shell call ran node <plugin visual-qa>/scripts/visual-qa.mjs image-diff: ${listSteps(steps)}`)
+  // 본문 16행의 `$SKILL_DIR` 문장이 스킬 폴더를 준다(끝의 폴더 줄은 잘린다). 그래서 모델은 폴더를 다른 방법으로 찾지 않는다.
+  check(elsewhere.length === 0, `the model looked for the visual-qa folder another way: ${listSteps(elsewhere)}`)
   check(run.exit === 0, `the visual-qa CLI exited with ${run.exit}`)
   check(/"diffRatio":\s*0\.0625/.test(run.text) && /"similarityScore":/.test(run.text), "the CLI output has no diffRatio 0.0625 verdict")
 }
@@ -148,10 +113,10 @@ export async function e196(host: QaHost) {
   await host.plugin()
   await host.prompt(session, "Load the frontend skill with the skill tool and read its detect reference. Then run the skill's " +
     "detect CLI with bun and its --reflow flag on page.html in the project root, through the shell tool. Reply with the number of findings.")
-  const runs = await recordShellRuns(host, session, "frontend")
-  const run = runs.find((item) => /\bbun\s+(?:run\s+)?\S*scripts\/detect\/cli\.ts\b/.test(item.command) && /--reflow\b/.test(item.command) &&
-    runsBundledScript(host, item, "frontend", "scripts/detect/cli.ts"))
-  check(run !== undefined, `no shell call ran bun <plugin frontend>/scripts/detect/cli.ts --reflow: ${JSON.stringify(runs.map((item) => item.command))}`)
+  const steps = await recordSteps(host, session, "frontend")
+  const context = skillRunContext(host, "frontend")
+  const run = steps.find((step) => runsSkillScript(step, context, "bun", "scripts/detect/cli.ts", "--reflow"))
+  check(run !== undefined, `no shell call ran bun <plugin frontend>/scripts/detect/cli.ts --reflow: ${listSteps(steps)}`)
   check(run.exit === 0, `the detect CLI exited with ${run.exit}: ${run.text.slice(0, 500)}`)
   check(/frontend-detect: 0 finding\(s\)/.test(run.text) || /^\s*\[\s*\]\s*$/m.test(run.text), "the detect CLI printed no result")
 }
