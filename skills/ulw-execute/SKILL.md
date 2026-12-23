@@ -136,7 +136,7 @@ Sizing is a two-branch decision made per checkbox, before dispatch:
 - **Splittable work splits.** When the checkbox decomposes into independent pieces, dispatch them as a swarm of `quick`/`unspecified-low` workers in ONE parallel burst — many small cheap workers in parallel beat one large delegation.
 - **Cohesive hard work stays whole.** When splitting would sever shared reasoning (one algorithm, one migration, one subtle bug), send the WHOLE problem to `deep` as ONE delegation. Never force-split work whose parts share one insight.
 
-Git operations are not a category: route them to a `quick` worker and name the git commands in its brief. Pull requests, CI waits and merges go through the GitHub CLI (`gh`).
+Git operations are not a category: route them to a `quick` worker and name the `git` skill in its brief (`load_skills` where the spawn tool takes it). Pull requests, CI waits and merges go through the GitHub CLI (`gh`).
 
 Each sub-task message must include:
 
