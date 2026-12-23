@@ -53,14 +53,15 @@ async function projectSkill(directory: string, id: string) {
   await writeFile(join(skill, "SKILL.md"), `---\nname: ${id}\ndescription: ${id} project skill\n---\n${id.toUpperCase()} PROJECT SKILL BODY\n`)
 }
 
-// E168: `disabled_skills`는 이름을 댄 번들 스킬만 숨긴다. `git-master`는 omo 별칭 표처럼 `git`으로 읽는다(아직 `git` 번들 스킬은 없다).
+// E168: `disabled_skills`는 이름을 댄 번들 스킬만 숨긴다. `git-master`는 omo 별칭 표처럼 `git`으로 읽는다. 그래서 `git`도 없다.
 // opencode 내장 스킬은 그대로 있다.
 export async function e168(host: QaHost) {
   await host.createSession()
   await host.plugin()
   const ids = await skillIDs(host, "skills")
   check(!ids.includes("review-work"), "review-work is still listed")
-  const missing = BUNDLED_SKILLS.filter((id) => id !== "review-work" && !ids.includes(id))
+  check(!ids.includes("git"), "git is still listed")
+  const missing = BUNDLED_SKILLS.filter((id) => id !== "review-work" && id !== "git" && !ids.includes(id))
   check(missing.length === 0, `other bundled skills are missing: ${missing.join(", ")}`)
   check(ids.includes("opencode") && ids.includes("report"), "the opencode built-in skills are missing")
 }
