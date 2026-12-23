@@ -183,6 +183,27 @@ oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/omo-senpi/skills/ultrawor
 | `omo-senpi-ultrawork-disabled` 플래그, omo.jsonc `keyword_detector` | `src/options.ts`, `src/server.ts` | adapted | 플러그인 옵션 `keyword_detector`가 같은 키(`disabled_keywords`, `enabled_expansions`)를 읽는다. 꺼져 있으면 훅을 등록하지 않는다. |
 | 실제 실행 | `qa/scenarios/e20.ts`, `qa/scenarios/e21.ts`, `qa/scenarios/e23.ts`, `qa/probe/index.ts` | adapted | E20: 첫 키워드 바로 앞의 지시문(gpt 모델도 같은 지시문), `ULTRAWORK MODE ENABLED!`로 시작하는 응답, 따옴표·부정 언급 무시, 두 번째 키워드의 리마인더, 압축 뒤 전체 지시문. E21: 자식 세션 무시. E23: skill 도구로 ultrawork 스킬을 불러온 뒤의 키워드는 리마인더만 받고, 스킬을 첨부한 키워드 메시지는 아무것도 받지 않음. 프로브 플러그인이 모든 플러그인 뒤의 요청 메시지를 기록한다. |
 
+## 스킬 포인터
+
+oh-my-openagent 커밋 `e702578`의 senpi `packages/omo-senpi/src/components/skill-pointers/`(`index.ts`, `pointer-text.ts`, `strip-quoted-regions.ts`)와 비교한다. 대상 스킬은 mass-ulw, ulw-plan, ulw-loop 셋이다(오너 결정). 키워드 패턴, 바인딩 형식, 문구는 아래 표의 줄을 빼고 원문 그대로이다.
+
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| `TARGETS`의 mass-ulw, ulw-plan, ulw-loop 패턴(`MASS_ALIAS`, `skillNamePattern`), 겹치는 언급은 표 순서로 모두 받음 | `src/skill-pointers/pointers.ts` | match | 패턴과 순서가 같다. omo 테스트 표의 세 스킬 줄을 `test/skill-pointers/skill-pointers.test.ts`로 옮겼다. |
+| `TARGETS`의 ulw-research, omo-relay와 동반 스킬(browser, ultimate-browsing) | 없음 | skipped | 이번 범위가 아니다(오너 결정). 세 스킬은 이 플러그인에 없다. mass-ulw 바인딩 형식의 `... mass ulw research` 합성 형태는 mass-ulw 모드만 넣는다. 스킬을 옮기면 원본 표의 행과 `companionPointer`를 같이 옮긴다. |
+| `bindingForms`(슬래시 명령, 영어 동사, 한국어 어미, 질문은 바인딩하지 않음)과 `<omo-mass-ulw-mode>` 블록 | `src/skill-pointers/pointers.ts` | match | 형식과 문구가 같다. ulw-research 모드의 `mass-ulw mode is active in the same message` 문장은 대상이 없어서 없다. |
+| `strip-quoted-regions.ts`(ultrawork와 공유) | `src/ultrawork/classify.ts` | match | 복사본을 만들지 않고 ultrawork의 가리기와 식별자 경계를 쓴다. 같이 `e702578`의 #9746(`not`, `instead of`, `an?` 부정)을 넣었다. 그래서 ultrawork 키워드도 "not an ulw task", "instead of ulw"에서 무장하지 않는다(omo와 같음). |
+| 포인터와 mode 블록의 `composed in an eval cell`, `started from an eval cell` | `src/skill-pointers/pointers.ts` | adapted | `a Code Mode \`execute\` program`으로 바꿨다. mass-ulw 스킬 이식과 같은 대응이다(오너 결정). |
+| ulw-loop 문장(`ulwLoopToolSentence`): `Drive every ulw-loop operation from a JS eval cell through the SDK: const { agentToolkit } = await import(...); never call a tool named omo_agent_toolkit and never spawn a CLI.`, `.omo/ulw-loop/<scope>/` | `src/skill-pointers/pointers.ts` | adapted | `Drive every ulw-loop operation through the \`ulw_loop\` tool: ulw_loop({ operation, args }); never spawn a CLI.`와 `.opencode-omo/ulw-loop/<scope>/`이다. SDK는 `ulw_loop` 도구이고(오너 결정 L1), opencode에는 `omo_agent_toolkit` 도구가 없다(ulw-loop steering 리마인더와 같은 처리). |
+| `resolveUlwLoopSessionScope`(senpi 세션 id) | `src/skill-pointers/pointers.ts` | adapted | opencode 세션 id를 ulw-loop 엔진의 `normalizeUlwLoopSessionId`로 바꾼다. `ulw_loop` 도구가 상태를 두는 폴더와 같다. |
+| `bundledSkillReference`: 숨긴 스킬과 가려진 스킬은 번들 파일 경로, 그 밖에는 `the built-in \`<이름>\` skill` | `src/skill-pointers/inject.ts`, `src/skills/register.ts` | adapted | 스킬 목록(`skill.list`)에 같은 id와 플러그인 번들 경로의 스킬이 있을 때만 이름으로 가리킨다. `disabled_skills`, `enabled_skills` 밖, 같은 이름의 다른 스킬은 플러그인의 SKILL.md 절대 경로이다. |
+| `alreadyLoaded`: `/skill:<스킬>` 명령과 펼친 `<skill name="...">` 블록은 조건부 포인터를 받지 않음(바인딩은 예외) | `src/skill-pointers/inject.ts` | adapted | opencode에는 `/skill:` 문법이 없다. 프롬프트의 `skills` 첨부(`/ulw-plan` 명령 포함)와 텍스트의 `<skill_content name="...">` 블록(opencode 스킬 본문 형식)을 같은 뜻으로 센다. |
+| 입력 출처 `extension`, 위임 세션(`readSessionRole`) 억제 | `src/skill-pointers/inject.ts` | adapted | ultrawork 표시와 같다. `prompt` 훅은 사용자 프롬프트와 서브에이전트 프롬프트에서만 실행되고, 자식 세션과 플러그인 내부 작업 세션은 표시하지 않는다(E2E E203). |
+| 숨은 custom 메시지(`sendMessage`, `display: false`), ultrawork 다음 컴포넌트 순서 | `src/skill-pointers/inject.ts`, `src/server.ts` | adapted | `prompt` 훅이 포인터 블록을 사용자 메시지 메타데이터(`omo.skillPointers`)에 남기고, `context` 훅이 요청마다 그 메시지 바로 앞에 숨은 사용자 메시지로 넣는다. ultrawork 훅 뒤에 등록해서 순서는 지시문, 포인터, 사용자 메시지이다(E2E E199~E201). 압축이 그 메시지를 요약으로 바꾸면 포인터도 없어진다. |
+| 대기열 프롬프트(`streamingBehavior`)는 포인터를 자기 텍스트 끝에 붙임(`transform`) | 없음 | skipped | opencode에는 senpi 대기열 비우기가 없다. 포인터는 메시지마다 그 메시지 앞에 들어가므로 묶음이 나뉘지 않는다. |
+| `omo-senpi-skill-pointers-disabled` 플래그 | `src/options.ts`, `src/server.ts` | adapted | 플러그인 옵션 `skill_pointers: false`이다. 훅을 등록하지 않는다. ultrawork는 그대로이다(E2E E204). |
+| 실제 실행 | `qa/scenarios/e199.ts` | adapted | E199~E201: 세 스킬의 조건부 포인터가 사용자 메시지 바로 앞에 원문과 같은 바이트(sha256)로 있고 그 앞에 ultrawork 지시문이 있음. E202: 이름이 없거나 코드·식별자 안의 이름은 없음. E203: 자식 세션과 인용된 부모는 없음. E204: `skill_pointers: false`이면 없음. |
+
 ## Todo fan-out 리마인더
 
 oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/omo-senpi/src/components/todo-fanout-reminder/`(`index.ts`, `reminder.ts`)와 비교한다.
@@ -284,7 +305,7 @@ omo `omo-senpi/src/components/bundled-skills/`(`index.ts`, `contributed-skill.ts
 | X23 스킬 명령: 숨긴 스킬은 `skill:<이름>` 명령이 없고 bare 명령은 `unavailable` | `src/skills/command.ts` | adapted | 숨긴 스킬의 `/ulw-plan`·`/ulw-execute` 명령을 등록하지 않는다(E2E E169, E171). opencode에는 `unavailable` 응답이 없으므로 명령 목록에 없다. |
 | X24 task `load_skills`: 번들 디렉터리를 `disabled_skills` 없이 직접 찾음 | `src/workflow/register.ts` | match | `load_skills`의 목록에 번들 스킬을 늘 더한다(E2E E169: 숨긴 `ulw-plan` 본문이 자식의 첫 프롬프트에 있음). |
 | X25 ultrawork 키워드 지시문: 빌드 때 넣은 문장이라 스킬을 숨겨도 들어감 | `src/ultrawork/directive.ts` | match | 지시문은 스킬 목록이 아니라 플러그인 안의 스킬 파일에서 읽는다(E2E E172). |
-| X26 `bundledSkillReference`: 숨긴 스킬은 이름 대신 파일 경로로 가리킴(skill-pointers, init-deep-advisor) | — | skipped | 두 컴포넌트가 플러그인에 없다. gate-reviewer 프롬프트의 `remove-ai-slops`·`programming`은 "when available"이라 그대로 둔다. |
+| X26 `bundledSkillReference`: 숨긴 스킬은 이름 대신 파일 경로로 가리킴(skill-pointers, init-deep-advisor) | `src/skill-pointers/inject.ts` | adapted | skill-pointers는 같은 규칙을 쓴다([스킬 포인터](#스킬-포인터) 절). init-deep-advisor는 플러그인에 없다. gate-reviewer 프롬프트의 `remove-ai-slops`·`programming`은 "when available"이라 그대로 둔다. |
 | `enabled_skills`: 설정하면 `enabled_skills`에서 `disabled_skills`를 뺀 목록(별칭 풀이)만 남김. 번들 스킬은 omo가 내지 않고, 다른 스킬은 senpi `allowedSkills`가 출처와 관계없이 거름 | `src/options.ts`, `src/skills/register.ts` | adapted | 같은 목록 규칙이다. 번들 스킬은 등록하지 않는다. 다른 스킬(opencode 내장 `opencode`·`report`, 사용자·프로젝트 스킬, MCP 스킬)은 플러그인의 `skill.transform`이 `remove`로 지운다(E2E E171: 목록이 `ultrawork` 하나). 같은 이름이 두 목록에 있으면 숨긴다. 한 서버가 여러 디렉터리를 다루면 디렉터리마다 자기 목록에서 지우고, `load_skills`는 그 디렉터리에서 지운 스킬만 더 싣는다(E2E E174). |
 | `enabled_skills: []`: 어떤 스킬도 목록에 없음(설정하지 않은 것과 다름) | `src/options.ts`, `src/skills/register.ts` | match | 빈 허용 목록이다(E2E E173). |
 | senpi는 확장이 모두 `resources_discover`를 돈 뒤 허용 목록을 한 번에 적용함 | `src/skills/register.ts` | adapted | opencode는 등록 순서대로 transform을 다시 적용한다(`core/src/state.ts`). 사용자·프로젝트 스킬과 MCP 스킬은 이 플러그인 뒤에 들어오고(`core/src/plugin/internal.ts`의 `post`), 플러그인마다 편집기를 따로 감싸므로(`core/src/plugin/host.ts`) 뒤의 `add`를 가로채지 못한다(실측: 가로채기만 쓴 첫 구현에서 프로젝트 스킬이 남았다). 그래서 `skill.updated` 때 허용 목록 밖의 스킬이 있으면 지우는 transform을 다시 등록해서 마지막에 둔다. |

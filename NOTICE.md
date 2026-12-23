@@ -37,7 +37,8 @@ Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, n
 Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 3979885dd1:
 
 - `packages/omo-senpi/skills/ultrawork/SKILL.md`: the `ultrawork` skill in `skills/ultrawork/SKILL.md`, whose body is the directive text. The file has no license header, because the plugin sends its text to the model unchanged. Modified: senpi tool names are replaced with opencode tools, and some lines are removed. `docs/senpi-parity.md` lists each change with the original text.
-- `packages/omo-senpi/src/components/ultrawork/classify-input.ts`, `packages/omo-senpi/src/components/ultrawork/index.ts`, `packages/omo-senpi/src/components/skill-pointers/strip-quoted-regions.ts` and `packages/omo-senpi/plugin/scripts/embed-directive.mjs`: the keyword rules in `src/ultrawork/classify.ts`, and the directive loading and the reminder in `src/ultrawork/directive.ts`.
+- `packages/omo-senpi/src/components/ultrawork/classify-input.ts`, `packages/omo-senpi/src/components/ultrawork/index.ts`, `packages/omo-senpi/src/components/skill-pointers/strip-quoted-regions.ts` and `packages/omo-senpi/plugin/scripts/embed-directive.mjs`: the keyword rules in `src/ultrawork/classify.ts`, and the directive loading and the reminder in `src/ultrawork/directive.ts`. The masking rules in `src/ultrawork/classify.ts` follow commit e702578 (the `not`, `instead of` and article negations).
+- At commit e702578, `packages/omo-senpi/src/components/skill-pointers/index.ts` and `packages/omo-senpi/src/components/skill-pointers/pointer-text.ts`: the keyword table, the binding forms and the pointer text in `src/skill-pointers/pointers.ts`. Modified: only the `mass-ulw`, `ulw-plan` and `ulw-loop` targets, eval cells are Code Mode `execute` programs, and the ulw-loop SDK sentence names the `ulw_loop` tool and `.opencode-omo/ulw-loop`.
 - `packages/omo-senpi/src/components/todo-fanout-reminder/reminder.ts`: the todo fan-out reminder text in `src/ultrawork/directive.ts`. Modified: one line names opencode's `subagent` instead of categories.
 - `packages/senpi-task/src/agents/builtin/gate-reviewer.ts`: the description and prompt in `src/gate-reviewer/prompt.ts`. Modified: the command line and the report path line.
 - At commit 573e7885f6, `packages/omo-senpi/skills/ulw-loop/` (`SKILL.md`, `references/full-workflow.md` and `references/define-goal.md`): the `ulw-loop` skill in `skills/ulw-loop/`. Modified: the JS SDK calls are `ulw_loop` tool calls, senpi tool names are replaced with opencode tools, and the project folder is `.opencode-omo/`.
@@ -45,7 +46,7 @@ Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, n
 
 The skill files have no license header, because the plugin gives the text to the model unchanged. `docs/senpi-parity.md` lists each change with the original text.
 
-`src/ultrawork/inject.ts` (the prompt and context hooks) and `src/todo/fanout-reminder.ts` (the fan-out reminder hook) are this package's own MIT code.
+`src/ultrawork/inject.ts` and `src/skill-pointers/inject.ts` (the prompt and context hooks) and `src/todo/fanout-reminder.ts` (the fan-out reminder hook) are this package's own MIT code.
 
 ## senpi ulw-plan skill and skill commands (Sustainable Use License 1.0)
 
