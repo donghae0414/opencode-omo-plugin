@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { dirname, isAbsolute, join, resolve, sep } from "node:path"
 import type { SessionMessageInfo } from "@opencode/client"
-import { BUNDLED_SKILLS } from "../../src/skills/register.ts"
+import { BUNDLED_SKILLS, readBundledSkill } from "../../src/skills/register.ts"
 import { encodeRgbaPng } from "../../skills/visual-qa/scripts/png-synth.ts"
 import { check, isRecord, tools } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
@@ -30,6 +30,41 @@ function shellRuns(messages: readonly SessionMessageInfo[]): ShellRun[] {
       text: content.flatMap((item: unknown) => isRecord(item) && typeof item.text === "string" ? [item.text] : []).join("\n"),
     }
   })
+}
+
+/**
+ * 서버가 실은 플러그인의 스킬 폴더이다. `readBundledSkill(id).path`의 폴더이다(`qa/e2e.ts`의 기본 플러그인은 이 저장소이다).
+ * `QA_PLUGIN_SPEC`이 폴더(예: `npm pack` 설치본)이면 그 폴더의 `skills/<id>`이다.
+ */
+function bundledSkillDir(host: QaHost, id: string): string {
+  const target = host.env.pluginTarget
+  return isAbsolute(target) ? join(target, "skills", id) : dirname(readBundledSkill(id).path)
+}
+
+/** 명령의 경로를 절대 경로로 바꾼다. `SKILL_DIR=<폴더>`가 있으면 `$SKILL_DIR`를 그 폴더로 바꾼다. 상대 경로는 명령의 작업 폴더(없으면 프로젝트 폴더)에서 찾는다. */
+function commandPaths(host: QaHost, run: ShellRun, pattern: RegExp): string[] {
+  const assigned = /\bSKILL_DIR=(["']?)([^"'\s;&]+)\1/.exec(run.command)?.[2]
+  const command = assigned === undefined ? run.command : run.command.replaceAll(/\$\{SKILL_DIR\}|\$SKILL_DIR\b/g, assigned)
+  return [...command.matchAll(pattern)].map((match) => resolve(run.workdir || host.env.work, match[1]!.replaceAll(/["']/g, "")))
+}
+
+function under(dir: string, path: string): boolean {
+  return path === dir || path.startsWith(`${dir}${sep}`)
+}
+
+/** 명령이 돌린 스크립트(`script`, 스킬 폴더 기준 경로)가 서버가 실은 플러그인의 스킬 폴더 안의 파일이면 true이다. */
+function runsBundledScript(host: QaHost, run: ShellRun, id: string, script: string): boolean {
+  const pattern = new RegExp(`([^\\s"']*${script.replaceAll(/[.*+?^${}()|[\]\\/]/g, "\\$&")})`, "g")
+  return commandPaths(host, run, pattern).some((path) => under(bundledSkillDir(host, id), path))
+}
+
+/**
+ * 명령이 플러그인 스킬 폴더 밖에서 파일을 찾으면(`locate`, 또는 시작 경로가 폴더 밖인 `find`) true이다. 스킬 폴더를 모르면 모델은
+ * `find <프로젝트>`나 `find <홈>`으로 디스크를 찾는다(실측: 폴더 문장이 없던 E195). 폴더 안의 `find`는 받은 폴더를 확인하는 호출이다.
+ */
+function searchesOutsideSkill(host: QaHost, run: ShellRun, id: string): boolean {
+  if (/\blocate\b/.test(run.command)) return true
+  return commandPaths(host, run, /\bfind\s+((?:"[^"]*"|'[^']*'|[^\s;&|]+))/g).some((path) => !under(bundledSkillDir(host, id), path))
 }
 
 async function recordShellRuns(host: QaHost, session: Session, label: string) {
@@ -82,7 +117,8 @@ export async function e194(host: QaHost) {
 }
 
 // E195: 모델이 visual-qa를 불러와 두 PNG의 차이를 스킬의 증거 CLI(`node <스킬>/scripts/visual-qa.mjs image-diff`)로 셸에서 판정한다.
-// 명령은 종료 코드 0이고 결과에 판정 값(`diffRatio` 0.0625, `similarityScore`)이 있다.
+// 스크립트는 플러그인 visual-qa 폴더의 파일이고, 그 전에 스킬 폴더 밖에서 파일을 찾는 호출이 없다. 명령은 종료 코드 0이고
+// 결과에 판정 값(`diffRatio` 0.0625, `similarityScore`)이 있다.
 export async function e195(host: QaHost) {
   const { reference, actual } = pngPair()
   await writeFile(join(host.env.work, "reference.png"), reference)
@@ -94,13 +130,17 @@ export async function e195(host: QaHost) {
     "line VERDICT=<same|different> diffRatio=<value>.")
   const runs = await recordShellRuns(host, session, "visual-qa")
   const run = runs.find((item) => /\bnode\s+\S*scripts\/visual-qa\.mjs\S*\s+image-diff\b/.test(item.command) &&
-    `${item.workdir} ${item.command}`.includes("skills/visual-qa"))
-  check(run !== undefined, `no shell call ran node <skill>/scripts/visual-qa.mjs image-diff: ${JSON.stringify(runs.map((item) => item.command))}`)
+    runsBundledScript(host, item, "visual-qa", "scripts/visual-qa.mjs"))
+  check(run !== undefined, `no shell call ran node <plugin visual-qa>/scripts/visual-qa.mjs image-diff: ${JSON.stringify(runs.map((item) => item.command))}`)
+  // 본문 16행의 `$SKILL_DIR` 문장이 스킬 폴더를 준다(끝의 폴더 줄은 잘린다). 그래서 모델은 스킬 폴더 밖에서 파일을 찾지 않는다.
+  const searches = runs.slice(0, runs.indexOf(run)).filter((item) => searchesOutsideSkill(host, item, "visual-qa"))
+  check(searches.length === 0, `the model searched outside the plugin's visual-qa folder: ${JSON.stringify(searches.map((item) => item.command))}`)
   check(run.exit === 0, `the visual-qa CLI exited with ${run.exit}`)
   check(/"diffRatio":\s*0\.0625/.test(run.text) && /"similarityScore":/.test(run.text), "the CLI output has no diffRatio 0.0625 verdict")
 }
 
-// E196: 모델이 frontend를 불러와 detect 스크립트(`bun <스킬>/scripts/detect/cli.ts --reflow`, Bun.WebView)를 셸에서 작은 페이지에 돌린다. 명령은
+// E196: 모델이 frontend를 불러와 detect 스크립트(`bun <스킬>/scripts/detect/cli.ts --reflow`, Bun.WebView)를 셸에서 작은 페이지에 돌린다. 스크립트는
+// 플러그인 frontend 폴더의 파일이다. 명령은
 // 종료 코드 0이고 결과에 detect 요약 줄(`frontend-detect: 0 finding(s)`) 또는 JSON 결과가 있다.
 export async function e196(host: QaHost) {
   await writeFile(join(host.env.work, "page.html"), CLEAN_PAGE)
@@ -110,8 +150,8 @@ export async function e196(host: QaHost) {
     "detect CLI with bun and its --reflow flag on page.html in the project root, through the shell tool. Reply with the number of findings.")
   const runs = await recordShellRuns(host, session, "frontend")
   const run = runs.find((item) => /\bbun\s+(?:run\s+)?\S*scripts\/detect\/cli\.ts\b/.test(item.command) && /--reflow\b/.test(item.command) &&
-    `${item.workdir} ${item.command}`.includes("frontend"))
-  check(run !== undefined, `no shell call ran bun <skill>/scripts/detect/cli.ts --reflow: ${JSON.stringify(runs.map((item) => item.command))}`)
+    runsBundledScript(host, item, "frontend", "scripts/detect/cli.ts"))
+  check(run !== undefined, `no shell call ran bun <plugin frontend>/scripts/detect/cli.ts --reflow: ${JSON.stringify(runs.map((item) => item.command))}`)
   check(run.exit === 0, `the detect CLI exited with ${run.exit}: ${run.text.slice(0, 500)}`)
   check(/frontend-detect: 0 finding\(s\)/.test(run.text) || /^\s*\[\s*\]\s*$/m.test(run.text), "the detect CLI printed no result")
 }
