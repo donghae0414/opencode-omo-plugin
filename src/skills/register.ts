@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs"
+import { dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Plugin } from "@opencode/plugin"
 import { safeHook } from "../hooks.ts"
@@ -6,9 +7,20 @@ import { safeHook } from "../hooks.ts"
 type SkillEditor = Parameters<Parameters<Plugin.Context["skill"]["transform"]>[0]>[0]
 type SkillInfo = Parameters<SkillEditor["add"]>[0]
 
-export const BUNDLED_SKILLS = ["ast-grep", "ulw-loop", "ulw-plan", "ulw-execute", "ultrawork", "mass-ulw", "review-work", "eval-integrity", "programming", "remove-ai-slops", "refactor", "git", "debugging", "data-scientist", "lsp-setup", "coding-agent-sessions"] as const
+export const BUNDLED_SKILLS = ["ast-grep", "ulw-loop", "ulw-plan", "ulw-execute", "ultrawork", "mass-ulw", "review-work", "eval-integrity", "programming", "remove-ai-slops", "refactor", "git", "debugging", "data-scientist", "lsp-setup", "coding-agent-sessions", "frontend", "visual-qa"] as const
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/
+
+// visual-qa 본문은 opencode 도구 출력 한도(50 KiB, `core/src/tool-output.ts`의 `MAX_BYTES`)보다 길다. 그래서 opencode가 `skill` 결과 끝에
+// 붙이는 스킬 폴더 줄(`Base directory for this skill:`)은 항상 잘린다. 본문 16행의 이 문장에 실제 폴더를 넣으면 잘린 결과에도 폴더가 남는다.
+const SKILL_DIR_SKILL = "visual-qa"
+const SKILL_DIR_SENTENCE = "`$SKILL_DIR` is this skill's own directory (the folder containing this SKILL.md)"
+
+function withSkillDir(id: string, content: string, directory: string): string {
+  if (id !== SKILL_DIR_SKILL) return content
+  if (!content.includes(SKILL_DIR_SENTENCE)) throw new Error(`bundled skill ${id} has no $SKILL_DIR sentence`)
+  return content.replace(SKILL_DIR_SENTENCE, () => `\`$SKILL_DIR\` is this skill's own directory, \`${directory}\` (the folder containing this SKILL.md)`)
+}
 
 // opencode의 스킬 파일 파서(core/src/config/plugin/skill-file.ts)처럼 id는 디렉터리 이름, 본문은 frontmatter 뒤이다.
 // 번들 스킬의 frontmatter는 `key: value` 줄만 사용한다. 큰따옴표 값은 JSON 문자열이다.
@@ -28,7 +40,7 @@ export function readBundledSkill(id: string): SkillInfo {
     name: fields.get("name") ?? id,
     description: fields.get("description"),
     path,
-    content: text.slice(match[0].length),
+    content: withSkillDir(id, text.slice(match[0].length), dirname(path)),
   } as SkillInfo
 }
 

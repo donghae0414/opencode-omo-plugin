@@ -2,7 +2,7 @@
   "name": "opencode-omo-plugin",
   "version": "0.1.0",
   "type": "module",
-  "license": "MIT AND LicenseRef-SUL-1.0",
+  "license": "MIT AND LicenseRef-SUL-1.0 AND Apache-2.0",
   "exports": {
     ".": "./src/server.ts",
     "./server": "./src/server.ts",

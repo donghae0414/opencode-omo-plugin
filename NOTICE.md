@@ -121,6 +121,19 @@ Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, n
 
 `skills/debugging/references/tools/dap.md` and `references/scripts/dap.mjs` state that their design follows the `debug` tool of oh-my-pi (github.com/can1357/oh-my-pi); they ship unchanged.
 
+## senpi frontend and visual-qa skills (Sustainable Use License 1.0, with third-party content)
+
+Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 5579848571, `packages/shared-skills/skills/frontend/` and `visual-qa/` as the senpi build ships them: the build first writes the third-party reference files (`packages/shared-skills/scripts/materialize-frontend-refs.mjs`, from the pinned submodules in `packages/shared-skills/upstreams/`), then `packages/omo-senpi/plugin/scripts/sync-skills.mjs` copies the skills. The two skills are in `skills/frontend/` (399 files, 148 of them written from the submodules; the build leaves out the `*.test.ts` files, `.gitignore` and `.npmignore`) and `skills/visual-qa/` (14 files; the build leaves out the `*.test.ts` files). The files have no license header, because the plugin gives the text to the model unchanged and the model runs the scripts as files. Modified: the `Senpi Harness Tool Compatibility` section of `visual-qa` is removed; the browser-capture sentences of `visual-qa/SKILL.md`, `frontend/SKILL.md` and `frontend/references/design/clone-from-url.md` and the omowright code of `visual-qa/references/browser-setup.md` are replaced with plain browser-automation sentences; two eval-cell sentences name a Code Mode `execute` program; the TUI capture command of `visual-qa/SKILL.md` names the capture pattern instead of the senpi repository script; the project folder in `visual-qa/SKILL.md` and `frontend/references/designpowers/` is `.opencode-omo/`; and `frontend/scripts/detect/render/renderer.ts` drops the last `;` of the content stress script (marked with a comment), because the Chrome backend of Bun.WebView refuses it. `docs/senpi-parity.md` lists each change with the original text.
+
+The third-party content in `skills/frontend/` keeps its own licenses. `skills/frontend/ATTRIBUTION.md` (sections 1-7) and `skills/frontend/LICENSE-Apache-2.0.txt` ship unchanged and give the full notices:
+
+- nexu-io/open-design commit 6afe7eae15 (Apache-2.0, Copyright 2026 Open Design contributors): the brand design-system files `skills/frontend/references/design/<brand>.md`, path-mapped copies of `design-systems/<brand>/DESIGN.md`. Brand names and trademarks belong to their owners.
+- Leonxlnx/taste-skill commit b17742737e (MIT, Copyright (c) 2026 Leonxlnx): the taste and image-generation skill files in `skills/frontend/references/design/`.
+- nextlevelbuilder/ui-ux-pro-max-skill commit f32d6a61cd (MIT, Copyright (c) 2024 Next Level Builder): `skills/frontend/references/ui-ux-db/` (scripts, data and README).
+- Owl-Listener/designpowers commit cb00757da9 (MIT, Copyright (c) 2026 MC Dean): `skills/frontend/references/designpowers/vendor/`, with its `LICENSE`.
+- pbakaus/impeccable commit 5e745ace7e (Apache-2.0, Copyright 2025 Paul Bakaus): the rules adapted in `skills/frontend/references/perfection/craft-floor.md`, `skills/frontend/SKILL.md` and `skills/visual-qa/SKILL.md`, and the detector rule logic reimplemented in `skills/frontend/scripts/detect/`.
+- changeroa/StyleGallery commit 0bf928f626 (MIT, Copyright (c) 2026 IYEN): the `viewport-reflow` rule and the reflow pass in `skills/frontend/scripts/detect/`.
+
 ## comment-checker
 
 Copyright (c) YeonGyu Kim. MIT License. The `@code-yeongyu/comment-checker` dependency provides the `comment-checker` binary; it is installed from npm, not copied into this package.
