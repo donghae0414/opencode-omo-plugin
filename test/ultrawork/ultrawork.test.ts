@@ -295,7 +295,7 @@ describe("gate-reviewer agent", () => {
 })
 
 describe("bundled skills", () => {
-  test("registers ast-grep, ulw-loop, ulw-plan, ulw-execute, ultrawork, mass-ulw, review-work, the four doc skills and git with their SKILL.md body and description", async () => {
+  test("registers ast-grep, ulw-loop, ulw-plan, ulw-execute, ultrawork, mass-ulw, review-work, the four doc skills, git and the four shell skills with their SKILL.md body and description", async () => {
     // given
     const host = await plugin()
     const skills = host.skills()
@@ -304,7 +304,7 @@ describe("bundled skills", () => {
     const ultrawork = skills.find((skill) => skill.id === "ultrawork")!
 
     // then
-    expect(skills.map((skill) => String(skill.id))).toEqual(["ast-grep", "ulw-loop", "ulw-plan", "ulw-execute", "ultrawork", "mass-ulw", "review-work", "eval-integrity", "programming", "remove-ai-slops", "refactor", "git"])
+    expect(skills.map((skill) => String(skill.id))).toEqual(["ast-grep", "ulw-loop", "ulw-plan", "ulw-execute", "ultrawork", "mass-ulw", "review-work", "eval-integrity", "programming", "remove-ai-slops", "refactor", "git", "debugging", "data-scientist", "lsp-setup", "coding-agent-sessions"])
     expect(ulwPlan.description).toStartWith("Explore-first planning consultant that writes one decision-complete work plan")
     expect(ulwPlan.path).toEndWith("/skills/ulw-plan/SKILL.md")
     expect(ultrawork.description).toStartWith("The binding ultrawork-mode directive.")
@@ -329,6 +329,26 @@ describe("bundled skills", () => {
     expect(named).toContain("references/testing/junk-classes.md")
     expect(named).toContain("scripts/typescript/check-test-junk.ts")
     expect(named.length).toBe(15)
+    expect(missing).toEqual([])
+  })
+
+  test.each([
+    ["debugging", "references/tools/dap.md"],
+    ["data-scientist", "scripts/quick-query.py"],
+    ["lsp-setup", "scripts/verify-lsp.ts"],
+    ["coding-agent-sessions", "scripts/cli.ts"],
+  ])("ships every references/ and scripts/ path that the %s SKILL.md names", async (id, sample) => {
+    // given
+    const host = await plugin()
+    const skill = host.skills().find((info) => info.id === id)!
+    const skillDir = dirname(skill.path)
+
+    // when
+    const named = [...new Set(skill.content.match(/\b(?:references|scripts)\/[\w./-]*/g))]
+    const missing = named.filter((path) => !existsSync(join(skillDir, path)))
+
+    // then
+    expect(named).toContain(sample)
     expect(missing).toEqual([])
   })
 })

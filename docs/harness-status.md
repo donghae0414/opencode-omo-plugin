@@ -20,10 +20,10 @@
 
 | 상태 | 개수 |
 |---|---|
-| 완료 | 180 |
+| 완료 | 184 |
 | 진행 중 | 0 |
 | 예정 | 0 |
-| 미정 | 36 |
+| 미정 | 32 |
 | 제외 | 24 |
 
 ## todo
@@ -349,7 +349,7 @@ omo-senpi가 싣는 스킬이다. `omoa:packages/omo-senpi/skills/`의 스킬과
 | 스킬 | `ast-grep` | `shared-skills/ast-grep/` | 완료 | #11 | `skills/ast-grep/`, `src/skills/register.ts` | 없음 | 이식: 이미 있는 `ast_grep_*` 도구의 사용 지침임 | 모든 파일을 바꾸지 않고 실음(MIT) |
 | 스킬 | `git` | `shared-skills/git/` | 완료 | #56 | `skills/git/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: 커밋·worktree 지침이고 전용 도구가 필요 없음 | omo 원본 `5579848571`의 senpi 변환본(원문과 같음, `agents/openai.yaml`은 싣지 않음). eval 셀 예시를 셸 줄로 바꿈(X5), 첫 문장은 `skill`·`read` 도구. `github` 스킬 언급은 그대로. 옛 이름 `git-master`는 `skill`·`read`·`load_skills`·`disabled_skills`·`enabled_skills`에서 `git`. `/git` 명령은 없음. ulw-execute 스킬의 git 문장을 원문으로 되돌림. 바꾼 줄은 [senpi-parity.md](senpi-parity.md#git-스킬과-git_master)에 있음. E2E E180~E187, E168 |
 | 스킬 | `github` | `shared-skills/github/` | 미정 | — | — | 없음 | 보류: 전용 Bun SDK에 의존함 | |
-| 스킬 | `debugging` | `shared-skills/debugging/` | 미정 | — | — | 없음 | 이식: 절차 문서이고 `eval`이 필요 없음 | |
+| 스킬 | `debugging` | `shared-skills/debugging/` | 완료 | #57 | `skills/debugging/`(SKILL.md, references 21개, scripts 2개), `src/skills/register.ts` | 없음 | 이식: 절차 문서이고 `eval`이 필요 없음 | omo 원본 `5579848571`의 senpi 변환본 원문(24파일, 빌드가 `dap.test.ts`를 뺨). 호환 절 3개를 뺨, `oracle`은 `category="deep"`(senpi 빌드 변환), team 경로(Path A)와 Phase 3 표의 team 문구를 뺨(N1). DAP 클라이언트 절은 원문 그대로(오너 결정 Q4), 실측에서 셀 한 번의 파이프로 중단점과 변수 읽기가 됨. omowright 참고 문서는 그대로. `/debugging` 명령은 없음. 바꾼 줄은 [senpi-parity.md](senpi-parity.md#debugging-스킬)에 있음. E2E E188, E192, E193 |
 | 스킬 | `programming` | `shared-skills/programming/` | 완료 | #55 | `skills/programming/`(SKILL.md, references 58개, scripts 30개), `src/skills/register.ts` | 없음 | 이식: 언어별 규칙 문서이고 도구 의존이 없음 | omo 원본 `5579848571`의 senpi 변환본 원문(89파일, 빌드가 `*.test.ts` 6개를 뺌). `references/rust-ub/README.md`의 호환 절을 뺌. gate-reviewer가 `skill`로 불러옴(E2E E179). 바꾼 줄은 [senpi-parity.md](senpi-parity.md#programming-스킬)에 있음. E2E E175, E178, E179 |
 | 스킬 | `refactor` | `shared-skills/refactor/` | 완료 | #55 | `skills/refactor/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: 절차 문서이고 서브에이전트 도구만 씀 | omo 원본 `5579848571`의 senpi 변환본 원문. 호환 절을 뺌, `call_omo_agent`·`background_output`·`bash(`를 `task`·`task_output`·`shell(`로 바꿈, team mode 절을 뺌(N1), rename 줄은 `lsp_find_references`와 `edit`(또는 `ast_grep_rewrite`)(오너 결정 Q3). `/refactor` 명령은 없음. 바꾼 줄은 [senpi-parity.md](senpi-parity.md#refactor-스킬)에 있음. E2E E175, E177, E178 |
 | 스킬 | `remove-ai-slops` | `shared-skills/remove-ai-slops/` | 완료 | #55 | `skills/remove-ai-slops/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: 절차 문서이고 서브에이전트 도구만 씀 | omo 원본 `5579848571`의 senpi 변환본 원문. 호환 절을 뺌, `background_output(`을 `task_output(`로 바꿈. gate-reviewer가 `skill`로 불러옴(E2E E179). 바꾼 줄은 [senpi-parity.md](senpi-parity.md#remove-ai-slops-스킬)에 있음. E2E E175, E176, E178, E179 |
@@ -358,9 +358,9 @@ omo-senpi가 싣는 스킬이다. `omoa:packages/omo-senpi/skills/`의 스킬과
 | 스킬 | `visual-qa` | `shared-skills/visual-qa/` | 미정 | — | — | 없음 | 보류: 브라우저·터미널 캡처 도구에 의존함 | |
 | 스킬 | `browser` | `shared-skills/browser/` | 미정 | — | — | 없음 | 보류: omowright와 `eval` JS 커널에 의존함 | |
 | 스킬 | `ultimate-browsing` | `shared-skills/ultimate-browsing/` | 미정 | — | — | 없음 | 제외: senpi 브라우저 스택 전용임 | |
-| 스킬 | `lsp-setup` | `shared-skills/lsp-setup/` | 미정 | — | — | 없음 | 보류: opencode LSP 설정 방식과 맞는지 먼저 봄 | |
-| 스킬 | `coding-agent-sessions` | `shared-skills/coding-agent-sessions/` | 미정 | — | — | 없음 | 보류: 전용 SDK에 의존함 | |
-| 스킬 | `data-scientist` | `shared-skills/data-scientist/` | 미정 | — | — | 없음 | 보류: 상주 커널(DuckDB, Polars)에 의존함 | |
+| 스킬 | `lsp-setup` | `shared-skills/lsp-setup/` | 완료 | #57 | `skills/lsp-setup/`(SKILL.md, references 20개, scripts 4개), `src/skills/register.ts` | 없음 | 보류: opencode LSP 설정 방식과 맞는지 먼저 봄 | omo 원본 `5579848571`의 senpi 변환본(원문과 같음). 설정 파일 표의 OpenCode 행을 이 플러그인이 읽는 opencode 설정의 `lsp` 키로, 도구 이름을 `lsp_*` 4개로 바꿈(rename 없음, 오너 결정 Q13). `detect-lsp.ts`는 이 플러그인의 프로젝트 opencode 설정 파일 4개를 더 보고 JSONC로 읽음(문법 오류는 플러그인 로더처럼 복구한 값을 씀, 오너 결정 D3). `verify-lsp.ts`와 언어별 참고 문서는 원문 그대로. 바꾼 줄은 [senpi-parity.md](senpi-parity.md#lsp-setup-스킬)에 있음. E2E E188, E191, E193 |
+| 스킬 | `coding-agent-sessions` | `shared-skills/coding-agent-sessions/` | 완료 | #57 | `skills/coding-agent-sessions/`(SKILL.md, AGENTS.md, references 7개, scripts 44개와 vendor), `src/skills/register.ts` | 일부만: `opencode:packages/core/src/tool/plugin/session-search.ts`(opencode 세션만) | 보류: 전용 SDK에 의존함 | omo 원본 `5579848571`의 senpi 변환본 원문(53파일, 빌드가 테스트·`.npmignore`·`agents/openai.yaml`을 뺨). 모델은 셸에서 `bun <스킬>/scripts/cli.ts`를 돌린다(X17). eval 셀 문장 하나를 bun script로 바꿈. opencode 세션 SQL은 opencode 2.5의 `session_v2`를 먼저 읽음(오너 결정). DB 경로는 `opencode debug paths db`를 먼저 부름(오너 결정 D2). 결과가 `:memory:`이면 DB 단계를 건너뜀. 바꾼 줄은 [senpi-parity.md](senpi-parity.md#coding-agent-sessions-스킬)에 있음. E2E E188, E189, E193 |
+| 스킬 | `data-scientist` | `shared-skills/data-scientist/` | 완료 | #57 | `skills/data-scientist/`(SKILL.md, references 5개, scripts 5개), `src/skills/register.ts` | 없음 | 보류: 상주 커널(DuckDB, Polars)에 의존함 | omo 원본 `5579848571`의 senpi 변환본 원문 그대로(상주 커널 문장 포함, 오너 결정 Q12). 모델은 스킬의 "No kernel" 경로(`bun -e`, `uv run`)를 씁. [senpi-parity.md](senpi-parity.md#data-scientist-스킬) 참고. E2E E188, E190, E193 |
 | 스킬 | `give-me-tips` | `senpi-skills/give-me-tips/` | 미정 | — | — | 없음 | 제외: senpi TUI 팁 전용임 | |
 | 스킬 | `onboarding` | `senpi-skills/onboarding/` | 미정 | — | — | 없음 | 제외: omo 첫 설정 안내 전용임 | |
 | 스킬 | `omo-relay` | `senpi-skills/omo-relay/` | 미정 | — | — | 없음 | 제외: omo 계정의 relay 전용임 | |
