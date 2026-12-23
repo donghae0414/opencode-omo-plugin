@@ -9,6 +9,8 @@
 //   DAG wake의 synthetic 메시지가 부모를 깨운다. 그 다음 idle에서 다시 판단한다.
 // - 계속 진행 메시지는 대화에 보인다. omo는 `display: false`로 숨기지만 opencode synthetic 메시지에는 숨김 옵션이 없다.
 // - senpi `input` 이벤트의 `streamingBehavior` 대신 세션의 `time.busy`·`time.idle`로 실행 중을 판단한다(실측 S3, N3).
+// - omo dev `317a82c6de`의 세대 검사(`stale-epoch`)는 `src/session-epoch.ts`이다. idle 처리기의 `await` 사이에 사용자 프롬프트나
+//   중단이 오면 그 idle의 계속 진행을 넣지 않는다. omo의 `pendingRun`(agent_end에서 기록, agent_settled에서 판단)은 없다. 판단은 idle 한 곳이다.
 // - senpi `ctx.ui.setStatus` 대신 서버가 `ulwLoopRpc`로 `active`를 보내고 TUI가 footer 줄을 그린다(N4, `src/tui/ulw-loop-status.tsx`).
 //   omo는 spinner 한 칸(90ms)마다 goal 파일을 읽는다. 여기서는 goal 저장소가 바뀔 때 다시 계산한다.
 // - 모델이 부르는 방법은 SDK 대신 `ulw_loop` 도구이다(오너 결정 L1). 계획 위치는 `.opencode-omo/ulw-loop/<sessionID>/`이다.
@@ -21,6 +23,7 @@ import { findContinuableBoulderWork } from "../boulder/state.ts"
 import type { GoalStore } from "../goal/store.ts"
 import { safeHook, type Log, type Warn } from "../hooks.ts"
 import { ulwLoopRpc } from "../rpc.ts"
+import { registerSessionEpochs } from "../session-epoch.ts"
 import { normalizeUlwLoopSessionId, ulwLoopGoalsPath } from "./engine/paths.js"
 import { createAgentToolkit } from "./engine/sdk.js"
 import { ULW_LOOP_TOOL_NAME } from "./toolkit.ts"
@@ -73,6 +76,7 @@ type SessionState = { consecutiveContinuations: number; previousStatusRaw: strin
 export async function registerUlwLoopContinuation(ctx: Context, deps: UlwLoopContinuationDeps) {
   const readStatus = deps.readStatus ?? readUlwLoopStatusInProcess
   const planExists = deps.planExists ?? ulwLoopPlanExists
+  const epochs = await registerSessionEpochs(ctx, deps.warn)
   const states = new Map<string, SessionState>()
   const stateOf = (sessionID: string) => {
     const existing = states.get(sessionID)
@@ -116,6 +120,7 @@ export async function registerUlwLoopContinuation(ctx: Context, deps: UlwLoopCon
       skipped("continuation-cap-reached", { count })
       return
     }
+    const stale = epochs.begin(sessionID)
     const cwd = (await ctx.session.get({ sessionID })).location.directory
     if (findContinuableBoulderWork(cwd, sessionID) !== null) {
       skipped("boulder-continuation-active")
@@ -124,6 +129,11 @@ export async function registerUlwLoopContinuation(ctx: Context, deps: UlwLoopCon
     const status = await readActiveStatus(readStatus, planExists, cwd, sessionID, ignored)
     await footer.sync(sessionID, status?.active ?? false)
     if (status === null) return
+    // 위의 `await` 사이에 사용자 프롬프트나 중단이 왔다. 그러면 이 idle의 판단은 낡았다. 뒤에는 `await`가 없다.
+    if (stale()) {
+      skipped("stale-epoch")
+      return
+    }
     if (status.sessionScoped === false) {
       skipped("session-id-unavailable")
       return

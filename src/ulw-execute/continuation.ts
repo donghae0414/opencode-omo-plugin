@@ -6,16 +6,17 @@
 //   보인다. goal 계속 진행과 따로 넣는다(ulw-loop 오너 결정 Q1). 같은 세션의 ulw-loop 계속 진행은 Boulder 작업이 있으면 넣지 않는다
 //   (`src/ulw-loop/continuation.ts`). 이것이 coordinator의 우선순위(`boulder-continuation` 3, `ulw-continuation` 4)를 대신한다.
 // - 끝나지 않은 task 자식이 있으면 넣지 않는다(`hasLiveChildren`). 자식이 끝나면 opencode 코어가 부모를 깨우고 다음 idle에서 다시 판단한다.
-// - idle 처리기는 세션을 읽는 `await`가 있다. 그 사이에 사용자 프롬프트가 오면 넣지 않는다(세대 검사, omo dev `317a82c6de`의
-//   ulw-loop `stale-epoch`와 같은 보호). omo의 처리기는 동기라 이 창이 없다.
+// - idle 처리기는 세션을 읽는 `await`가 있다. 그 사이에 사용자 프롬프트나 중단이 오면 넣지 않는다(세대 검사 `src/session-epoch.ts`, omo dev
+//   `317a82c6de`의 ulw-loop `stale-epoch`와 같은 보호). omo의 처리기는 동기라 이 창이 없다.
 // - senpi `input`의 `streamingBehavior` 대신 세션의 `time.busy`·`time.idle`로 실행 중을 판단한다(ulw-loop N3).
 // - Boulder 파일은 `.opencode-omo/boulder.json`, 세션 키는 `opencode:<sessionID>`이다(`src/boulder/state.ts`).
 // - 실행 완료 기록(`run-completion.ts`, `markRunCompleted`)은 옮기지 않았다(ulw-loop 오너 결정 Q2).
-// 상태 저장(AGENTS.md 규칙 3): omo는 연속 횟수, 마지막 서명, 세대를 메모리에 둔다. 여기서도 세션별 메모리 Map이고 세션을 지우면 지운다.
+// 상태 저장(AGENTS.md 규칙 3): omo는 연속 횟수와 마지막 서명을 메모리에 둔다. 여기서도 세션별 메모리 Map이고 세션을 지우면 지운다.
 import { join } from "node:path"
 import type { Plugin } from "@opencode/plugin"
 import { findContinuableBoulderWork, type PlanChecklist } from "../boulder/state.ts"
 import { safeHook, type Log, type Warn } from "../hooks.ts"
+import { registerSessionEpochs } from "../session-epoch.ts"
 import { running } from "../ulw-loop/continuation.ts"
 
 const CONTINUATION_LIMIT = 8
@@ -40,14 +41,15 @@ export type UlwExecuteContinuationDeps = {
   readonly log: Log
 }
 
-type SessionState = { consecutiveContinuations: number; lastSignature: string | undefined; epoch: number }
+type SessionState = { consecutiveContinuations: number; lastSignature: string | undefined }
 
 export async function registerUlwExecuteContinuation(ctx: Context, deps: UlwExecuteContinuationDeps) {
+  const epochs = await registerSessionEpochs(ctx, deps.warn)
   const states = new Map<string, SessionState>()
   const stateOf = (sessionID: string) => {
     const existing = states.get(sessionID)
     if (existing !== undefined) return existing
-    const created: SessionState = { consecutiveContinuations: 0, lastSignature: undefined, epoch: 0 }
+    const created: SessionState = { consecutiveContinuations: 0, lastSignature: undefined }
     states.set(sessionID, created)
     return created
   }
@@ -60,10 +62,10 @@ export async function registerUlwExecuteContinuation(ctx: Context, deps: UlwExec
       skipped("continuation-cap-reached", { count: state.consecutiveContinuations })
       return
     }
-    const epoch = state.epoch
+    const stale = epochs.begin(sessionID)
     const cwd = (await ctx.session.get({ sessionID })).location.directory
-    // 세션을 읽는 동안 사용자 프롬프트가 왔다. 그 프롬프트가 새 턴을 시작하므로 이 idle의 판단은 낡았다.
-    if (state.epoch !== epoch) {
+    // 세션을 읽는 동안 사용자 프롬프트나 중단이 왔다. 그러면 이 idle의 판단은 낡았다.
+    if (stale()) {
       skipped("stale-epoch")
       return
     }
@@ -104,7 +106,6 @@ export async function registerUlwExecuteContinuation(ctx: Context, deps: UlwExec
   // omo `input`(사용자 입력)이다. opencode `prompt` 훅은 사용자 프롬프트에서만 돈다. synthetic 메시지는 이 훅을 지나지 않는다.
   await ctx.session.hook("prompt", safeHook(deps.warn, async ({ sessionID, prompt }) => {
     const state = stateOf(sessionID)
-    state.epoch += 1
     state.consecutiveContinuations = 0
     state.lastSignature = undefined
     const info = await ctx.session.get({ sessionID })

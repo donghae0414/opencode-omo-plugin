@@ -22,7 +22,7 @@ import {
 } from "../../src/ulw-loop/continuation.ts"
 import { createAgentToolkit } from "../../src/ulw-loop/engine/sdk.js"
 import { createFakeServerContext } from "../helpers/fake-context.ts"
-import type { SessionHookInput, SessionInfo } from "../helpers/fake-context.ts"
+import type { ServerEvent, SessionHookInput, SessionInfo } from "../helpers/fake-context.ts"
 
 const SESSION = "ses_ulw" as SessionHookInput<"prompt">["sessionID"]
 const MESSAGE = "msg_1" as SessionHookInput<"prompt">["messageID"]
@@ -65,7 +65,7 @@ function session(directory: string, running = false) {
   return { id: SESSION, location: { directory }, time: running ? { created: 1, busy: 2 } : { created: 1, busy: 2, idle: 3 }, tokens } as unknown as SessionInfo
 }
 
-async function register(options: { readonly outputs?: string[]; readonly planExists?: boolean; readonly live?: () => boolean } = {}) {
+async function register(options: { readonly outputs?: string[]; readonly planExists?: boolean; readonly live?: () => boolean; readonly readStatus?: ReadStatus } = {}) {
   const h = createFakeServerContext()
   h.setSession(SESSION, session(cwd))
   const calls: Array<{ readonly cwd: string; readonly sessionId: string }> = []
@@ -74,7 +74,7 @@ async function register(options: { readonly outputs?: string[]; readonly planExi
   const outputs = options.outputs ?? [activeStatus()]
   const readStatus: ReadStatus = async (dir, sessionId) => {
     calls.push({ cwd: dir, sessionId })
-    return { code: 0, stdout: outputs.shift() ?? activeStatus() }
+    return options.readStatus?.(dir, sessionId) ?? { code: 0, stdout: outputs.shift() ?? activeStatus() }
   }
   await registerUlwLoopContinuation(h.context, {
     store: { get: async () => undefined },
@@ -250,6 +250,68 @@ test("#given Boulder work of another session or a finished checklist #when the s
 })
 
 // plan-dir-guard.test.ts: 실제 파일로 계획 위치를 본다.
+const interrupted = () => ({ type: "session.execution.interrupted", data: { sessionID: SESSION, reason: "user" } }) as unknown as ServerEvent
+
+/** 첫 status 읽기를 멈춘다. `entered`는 읽기가 시작되면 풀리고, `release`가 읽기를 끝낸다. 뒤의 읽기는 바로 끝난다. */
+function heldFirstRead() {
+  const entered = Promise.withResolvers<void>()
+  const result = Promise.withResolvers<{ readonly code: number; readonly stdout: string }>()
+  let reads = 0
+  const readStatus: ReadStatus = async () => {
+    reads += 1
+    if (reads > 1) return { code: 0, stdout: activeStatus("RACE") }
+    entered.resolve()
+    return result.promise
+  }
+  return { readStatus, entered: entered.promise, release: (id: string) => result.resolve({ code: 0, stdout: activeStatus(id) }), reads: () => reads }
+}
+
+// omo dev 317a82c6de의 두 사례이다. senpi 입력 방식(followUp, steer, 없음) 대신 실행 중 프롬프트(steering 때문에 status를 한 번 더
+// 읽음)와 idle 때의 프롬프트이다.
+for (const running of [true, false]) {
+  test(`#given the idle is reading status #when ${running ? "a running" : "an idle"} user prompt arrives #then the stale continuation is discarded`, async () => {
+    const held = heldFirstRead()
+    const f = await register({ readStatus: held.readStatus })
+
+    const idle = f.idle()
+    await held.entered
+    await f.prompt("user input", running)
+    held.release("RACE")
+    await idle
+
+    expect(f.continuations()).toEqual([])
+    expect(f.logs).toContain(skipped("stale-epoch"))
+    expect(held.reads()).toBe(running ? 2 : 1)
+  })
+}
+
+test("#given the idle is reading status #when there is no interleaving input #then the continuation remains eligible", async () => {
+  const held = heldFirstRead()
+  const f = await register({ readStatus: held.readStatus })
+
+  const idle = f.idle()
+  await held.entered
+  held.release("CONTROL")
+  await idle
+
+  expect(f.continuations()).toHaveLength(1)
+})
+
+// omo는 `aborted: true`인 agent_end에서 세대를 올린다. opencode에서는 `session.execution.interrupted` 사건이다.
+test("#given the idle is reading status #when the session is interrupted #then the stale continuation is discarded", async () => {
+  const held = heldFirstRead()
+  const f = await register({ readStatus: held.readStatus })
+
+  const idle = f.idle()
+  await held.entered
+  await f.h.deliver(interrupted())
+  held.release("ABORT")
+  await idle
+
+  expect(f.continuations()).toEqual([])
+  expect(f.logs).toContain(skipped("stale-epoch"))
+})
+
 const guardCases: Array<[string, (dir: string) => void, number]> = [
   ["a cwd without .opencode-omo/ulw-loop", () => {}, 0],
   ["an unscoped plan in .opencode-omo/ulw-loop", (dir) => {

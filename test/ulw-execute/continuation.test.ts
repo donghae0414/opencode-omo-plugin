@@ -17,7 +17,7 @@ import { setupPlugin } from "../../src/server.ts"
 import { CONTINUATION_KIND, STEERING_REMINDER, registerUlwExecuteContinuation } from "../../src/ulw-execute/continuation.ts"
 import { CONTINUATION_KIND as ULW_LOOP_KIND } from "../../src/ulw-loop/continuation.ts"
 import { createFakeServerContext } from "../helpers/fake-context.ts"
-import type { SessionHookInput, SessionInfo } from "../helpers/fake-context.ts"
+import type { ServerEvent, SessionHookInput, SessionInfo } from "../helpers/fake-context.ts"
 
 const SESSION = "ses_exec" as SessionHookInput<"prompt">["sessionID"]
 const MESSAGE = "msg_1" as SessionHookInput<"prompt">["messageID"]
@@ -302,6 +302,31 @@ test("#given a user prompt arrives while the idle reads the session #when the re
 
   const idle = f.idle()
   await f.prompt("new direction")
+  release()
+  await idle
+
+  expect(f.h.synthetic).toEqual([])
+  expect(f.logs).toContain(skipped("stale-epoch"))
+})
+
+test("#given the session is interrupted while the idle reads the session #when the read ends #then the stale idle injects nothing", async () => {
+  writePlan("## TODOs\n- [ ] 1. Task one\n")
+  writeBoulder()
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  let first = true
+  const f = await register({
+    get: async (original) => {
+      if (first) {
+        first = false
+        await gate
+      }
+      return original()
+    },
+  })
+
+  const idle = f.idle()
+  await f.h.deliver({ type: "session.execution.interrupted", data: { sessionID: SESSION, reason: "user" } } as unknown as ServerEvent)
   release()
   await idle
 
