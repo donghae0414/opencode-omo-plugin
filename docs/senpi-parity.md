@@ -261,6 +261,10 @@ oh-my-openagent 커밋 `ceec5ecc4b`의 `packages/senpi-task/src/category/`(`goog
 | `shared-skills/skills/programming/`(senpi 빌드의 변환본, 89파일) | `skills/programming/`, `src/skills/register.ts` | adapted | 아래 [programming 스킬](#programming-스킬) 절에 있다(#55). |
 | `shared-skills/skills/remove-ai-slops/`(senpi 빌드의 변환본) | `skills/remove-ai-slops/SKILL.md`, `src/skills/register.ts` | adapted | 아래 [remove-ai-slops 스킬](#remove-ai-slops-스킬) 절에 있다(#55). |
 | `shared-skills/skills/refactor/`(senpi 빌드의 변환본) | `skills/refactor/SKILL.md`, `src/skills/register.ts` | adapted | 아래 [refactor 스킬](#refactor-스킬) 절에 있다(#55). |
+| `shared-skills/skills/debugging/`(senpi 빌드의 변환본, 24파일) | `skills/debugging/`, `src/skills/register.ts` | adapted | 아래 [debugging 스킬](#debugging-스킬) 절에 있다(#57). |
+| `shared-skills/skills/data-scientist/`(senpi 빌드의 변환본, 11파일) | `skills/data-scientist/`, `src/skills/register.ts` | match | 아래 [data-scientist 스킬](#data-scientist-스킬) 절에 있다(#57). |
+| `shared-skills/skills/lsp-setup/`(senpi 빌드의 변환본, 25파일) | `skills/lsp-setup/`, `src/skills/register.ts` | adapted | 아래 [lsp-setup 스킬](#lsp-setup-스킬) 절에 있다(#57). |
+| `shared-skills/skills/coding-agent-sessions/`(senpi 빌드의 변환본, 53파일) | `skills/coding-agent-sessions/`, `src/skills/register.ts` | adapted | 아래 [coding-agent-sessions 스킬](#coding-agent-sessions-스킬) 절에 있다(#57). |
 | 지시문의 ulw-loop·ulw-execute 조건 문단 | `skills/ultrawork/SKILL.md` | match | 원문 그대로이다. |
 | `omo-senpi/skills/ultrawork/SKILL.md` | `skills/ultrawork/SKILL.md`, `src/skills/register.ts`, `src/ultrawork/directive.ts` | adapted | senpi처럼 스킬로 싣는다. frontmatter(`name`, `description`, `metadata`)는 원문 그대로이다. 본문은 위 Ultrawork 절의 지시문 줄 표대로 바꾼 지시문이다. 키워드 훅은 이 본문을 지시문으로 넣는다. 스킬을 불러온 기록에는 다시 넣지 않는다(Ultrawork 동작 표). `references/gpt.md`는 싣지 않는다. |
 | ultrawork·ulw-execute의 프로젝트 폴더(`.omo/plans`, `.omo/ulw-execute/ledger.jsonl`) | `skills/ultrawork/SKILL.md`, `skills/ulw-execute/SKILL.md` | adapted | 경로 문자열만 `.opencode-omo/`로 바꾸었다. ulw-execute 스킬의 Boulder 경로는 이 플러그인이 읽는 `.opencode-omo/boulder.json`이다(`src/boulder/`, 아래 "ulw-execute 스킬" 절). 실제 omo(senpi)와 같은 프로젝트에서 파일이 섞이지 않게 하려고, 이 플러그인이 쓰고 읽는 프로젝트 폴더는 omo의 `.omo/` 대신 `.opencode-omo/`이다(오너 결정). 플러그인은 프로젝트의 `.omo/`를 읽지도 쓰지도 않는다. |
@@ -1135,7 +1139,7 @@ omo 원본 `5579848571`의 `packages/shared-skills/skills/eval-integrity/`를 se
 
 | 항목 | omo 원문 | 이 플러그인 | 상태 | 이유 |
 |---|---|---|---|---|
-| `SKILL.md` 전체 | 같음 | 같음 | match | 원문 그대로이다(확정 X13). 도구 의존이 없는 판정 기준 문서이다. `review-work`·`data-scientist`를 가리키는 줄은 경로 안내이다. data-scientist는 아직 이 플러그인에 없다(조사 문서의 "when available" 규칙). |
+| `SKILL.md` 전체 | 같음 | 같음 | match | 원문 그대로이다(확정 X13). 도구 의존이 없는 판정 기준 문서이다. `review-work`·`data-scientist`를 가리키는 줄은 경로 안내이다. data-scientist는 #57부터 이 플러그인에 있다. |
 | 등록 | `plugin-artifacts.ts`의 `skills/eval-integrity/` | `skills/eval-integrity/`, `src/skills/register.ts` | adapted | `BUNDLED_SKILLS`에 `eval-integrity`을 넣는다. 다른 번들 스킬과 같이 목록에 있고(E2E E175), `skill` 도구와 `task`·`workflow`의 `load_skills`로 불러오고, `disabled_skills`·`enabled_skills`가 숨긴다(E2E E178). |
 | 명령 `/eval-integrity` | omo-senpi `skill-commands`가 번들 스킬마다 맨 명령을 둔다 | 없음 | skipped | 스킬 문구가 쓰는 명령만 등록한다(위 ulw-plan 스킬의 "등록과 명령" 절, 오너 결정). |
 
@@ -1150,7 +1154,7 @@ omo 원본 `5579848571`의 `packages/shared-skills/skills/programming/`를 senpi
 | `test` 파일 6개 | 원문에 있음 | 없음 | match | senpi도 싣지 않는다(위). 그래서 이 저장소의 `bun test`가 스킬 스크립트의 테스트를 돌리지 않는다. |
 | `frontend`·`visual-qa` 언급(`SKILL.md`) | 같음 | 같음 | match | 원문 그대로이다. 두 스킬은 아직 이 플러그인에 없다("when available" 규칙). |
 | `git`·`github` 언급(`SKILL.md` 69행) | 같음 | 같음 | match | 원문 그대로이다. 두 스킬은 아직 이 플러그인에 없다("when available" 규칙). |
-| `data-scientist` 언급(`references/python/data-processing.md` 22행, 133행) | 같음 | 같음 | match | 원문 그대로이다. 이 스킬은 아직 이 플러그인에 없다("when available" 규칙). |
+| `data-scientist` 언급(`references/python/data-processing.md` 22행, 133행) | 같음 | 같음 | match | 원문 그대로이다. 이 스킬은 #57부터 이 플러그인에 있다. |
 | `scripts/typescript/oxc/lint/oxlint-plugin/LICENSE`(MIT, T3 Tools Inc.) | 같음 | 같음 | match | 그대로 싣는다. NOTICE.md와 README의 라이선스 문장에 적었다. |
 | 등록 | `plugin-artifacts.ts`의 `skills/programming/` | `skills/programming/`, `src/skills/register.ts` | adapted | `BUNDLED_SKILLS`에 `programming`을 넣는다. 다른 번들 스킬과 같이 목록에 있고(E2E E175), `skill` 도구와 `task`·`workflow`의 `load_skills`로 불러오고, `disabled_skills`·`enabled_skills`가 숨긴다(E2E E178). |
 | 명령 `/programming` | omo-senpi `skill-commands`가 번들 스킬마다 맨 명령을 둔다 | 없음 | skipped | 스킬 문구가 쓰는 명령만 등록한다(위 ulw-plan 스킬의 "등록과 명령" 절, 오너 결정). |
@@ -1238,3 +1242,64 @@ omo 원본 `5579848571`의 `packages/shared-skills/skills/git/`과 그 스킬을
 | 등록 | `plugin-artifacts.ts`의 `skills/git/` | `skills/git/`, `src/skills/register.ts` | adapted | `BUNDLED_SKILLS`에 `git`을 넣는다. 다른 번들 스킬과 같이 목록에 있고(E2E E180), `skill` 도구와 `task`·`workflow`의 `load_skills`로 불러오고, `disabled_skills`·`enabled_skills`가 숨긴다(`git-master`로도, E2E E185). |
 | 명령 `/git` | omo-senpi `skill-commands`가 번들 스킬마다 맨 명령을 둔다 | 없음 | skipped | 스킬 문구가 쓰는 명령만 등록한다(위 ulw-plan 스킬의 "등록과 명령" 절, 오너 결정). |
 | 실제 실행 | 없음 | `qa/scenarios/e180.ts`(E180~E187), `qa/scenarios/e168.ts`(E168) | adapted | 모두 `openai/gpt-6-luna`, 격리한 XDG의 실제 opencode serve 2.5.1이다. E180: 스킬 목록에 `git`이 있다. E181: `skill` 도구 결과에 본문과 `GIT_MASTER=1` 블록이 있고 지시문이 없다. 모델이 `git-master`로 불러도(플러그인보다 먼저 로드한 프로브가 모델의 입력을 봄) 같은 결과이다. E182: 모델이 git 스킬을 불러온 뒤 파일 하나를 커밋한다. 커밋 명령을 `&&`, `||`, `;`, `|`, 줄바꿈으로 나눈 조각마다 `GIT_MASTER=1 git`으로 시작하고 커밋 메시지에 Co-authored-by 줄이 없다. E183: `load_skills: ["git"]` 자식의 첫 프롬프트에 본문과 블록이 있다. E184: `git_env_prefix: ""`, `include_co_authored_by: true`이면 두 지점 모두 블록이 없고 접두어 없는 예시의 co-author 지시문이 있다. E185: `disabled_skills: ["git-master"]`가 `git`을 숨긴다. E186: 모델이 `read`로 스킬 목록의 git `SKILL.md`를 읽으면 결과는 opencode의 번호 붙은 출력에 블록 하나만 더한 것과 같고(글자 단위 비교, 플러그인보다 먼저 로드한 프로브가 본 원래 결과의 길이는 블록만큼 짧음), 지시문이 없다. 없는 `.../git-master/SKILL.md`를 읽어도 git 파일을 읽고 같은 결과이다. E187: `include_co_authored_by: true`에서 같은 세션의 `skill` 결과와 `read` 결과에 블록과 지시문이 각각 정확히 하나씩 있다. |
+
+## debugging 스킬
+
+omo 원본 `5579848571`의 `packages/shared-skills/skills/debugging/`를 senpi 빌드(`packages/omo-senpi/plugin/scripts/sync-skills.mjs`)가 바꾼 변환본과 비교한다. senpi가 싣는 것은 이 변환본이다. 변환본은 그 커밋에서 빌드 스크립트를 그대로 실행해서 얻었다(워크스페이스 의존성 `@oh-my-opencode/shared-skills`는 같은 커밋의 `packages/shared-skills`를 가리키게 했다). 원문 25파일 중 senpi 빌드는 24파일을 싣는다(빌드의 파일 거르기가 `references/scripts/dap.test.ts`를 뺀다). 이 플러그인도 같은 24파일이다. 아래 표의 줄을 빼고 변환본 그대로이다.
+
+| 항목 | omo 원문 | 이 플러그인 | 상태 | 이유 |
+|---|---|---|---|---|
+| 절 `## Senpi Harness Tool Compatibility`(`references/methodology/`의 `02-investigate.md`, `04-oracle-triple.md`, `partial-runtime-evidence.md`, 18줄씩) | senpi 빌드가 넣음(본문에 `task(` 같은 예시가 있으면 넣는다, `senpi-compatibility-guidance.mjs`) | 없음 | adapted | 확정 X3. 본문의 `task(...)` 예시는 이미 이 플러그인의 `task` 인자(`subagent_type`, `category`, `load_skills`, `run_in_background`, `prompt`)와 같으므로 바꾸는 표가 필요 없다. 절 안의 `monitor`·`kill_bash` 행(X7)과 team 행도 같이 빠졌다. 본문에는 `call_omo_agent`·`background_output`이 없다. |
+| Oracle Triple과 Verification Oracle의 `task(subagent_type="oracle", ...)` 4곳 | 원문 | `task(category="deep", ...)` | adapted | senpi 빌드의 변환이다(확정 X8, `senpi-skill-roster-overlay.mjs`). `deep` category는 이 플러그인에 있다. "Oracle" 단어와 절 제목은 senpi도 그대로 둔다. |
+| `02-investigate.md`의 `Branch depending on what's available.`와 `### Path A: Team mode ENABLED` 절(debug-squad team spec, `.omo/teams/debug-squad/config.json`, `team_*` 호출, "Team does NOT include Oracle" 줄까지, 원문 63~109행) | 원문(senpi 빌드는 team spec의 `"lead": { ... "sisyphus" }` 줄만 뺀다) | 없음 | skipped | 확정 N1과 X6. team 도구가 없다(harness-status team 행, 미정). 절은 "When the `team_*` tools are present"일 때만 쓰지만 남기면 `.omo/` 경로와 없는 도구를 가리킨다. 뒤의 `### Path B: Team mode DISABLED`(비동기 `task` 자식)는 원문 그대로 둔다. team 도구를 옮길 때 원문으로 되돌린다. |
+| `SKILL.md` Phase 표 3행 | `**Parallel investigation** — team mode \`debug-squad\` when enabled, async subagents otherwise` | `**Parallel investigation** — async subagents` | adapted | 위 행과 같은 이유(X6). |
+| DAP 클라이언트 절(`SKILL.md`의 `dap.mjs` 행, `references/tools/dap.md`, `references/scripts/dap.mjs`, `fixture-adapter.mjs`) | 같음 | 같음 | match | 오너 결정 Q4. 원문은 `dap.mjs`를 지속 셸 세션으로 띄우고 stdin으로 명령을 넣고 출력의 `STOP:`을 구독하라고 한다. 이 플러그인과 opencode 셸에는 `bash_input`·`monitor`가 없다. 실측(E192)에서 모델은 명령 줄을 파이프로 한 번에 넣는 셸 호출 하나로 중단점과 변수 읽기를 했다. 그래서 문장을 바꾸지 않는다. 원문의 Python 예시 `launch /path/to/python -m debugpy.adapter myscript.py`는 `launch <adapter> <program>`에서 `-m`을 프로그램으로 읽어 `ERR: timeout`이 된다(직접 실행). 같은 예시의 주석대로 `debugpy-adapter` 실행 파일(또는 래퍼 스크립트)을 어댑터로 쓰면 된다. 원문의 결함이라 그대로 둔다. |
+| omowright 문장(`SKILL.md`의 omowright 행·Phase 8 행, `references/tools/browser-qa.md`, `references/methodology/08-qa.md`) | 같음 | 같음 | match | 원문 그대로이다. omowright는 `browser` 스킬 안의 라이브러리이고 `browser` 스킬은 아직 이 플러그인에 없다(harness-status 미정). `github` 스킬 언급과 같이 "when available" 안내로 둔다. `browser-qa.md`의 js eval 셀 예시도 omowright 코드라서 X5로 바꾸지 않는다. |
+| `tmux` 문장(`08-qa.md`, `09-cleanup.md`, `runtimes/node.md`) | 같음 | 같음 | match | 셸에서 쓰는 일반 도구이다. |
+| 등록 | `plugin-artifacts.ts`의 `skills/debugging/` | `skills/debugging/`, `src/skills/register.ts` | adapted | `BUNDLED_SKILLS`에 `debugging`를 넣는다. 다른 번들 스킬과 같이 목록에 있고(E2E E188), `skill` 도구와 `task`·`workflow`의 `load_skills`로 불러오고, `disabled_skills`·`enabled_skills`가 숨긴다. `references/`·`scripts/`는 패키지의 `files`(`skills`)로 함께 실린다. 단위 테스트가 SKILL.md가 가리키는 경로가 모두 있는지 본다(`test/ultrawork/ultrawork.test.ts`). |
+| 명령 `/debugging` | omo-senpi `skill-commands`가 번들 스킬마다 맨 명령을 둔다 | 없음 | skipped | 스킬 문구가 쓰는 명령만 등록한다(위 ulw-plan 스킬의 "등록과 명령" 절, 오너 결정, 확정 X12). |
+| 실제 실행 | 없음 | `qa/scenarios/e188.ts`(E188, E192, E193) | adapted | 모두 `openai/gpt-6-luna`, 격리한 XDG의 실제 opencode serve 2.5.1이다. E192: 모델이 스킬을 불러와 `uv` 가상 환경에 debugpy를 깔고, 원문 예시(`launch .../python -m debugpy.adapter ...`)로 `ERR: timeout`을 본 뒤 `debugpy-adapter` 래퍼 스크립트를 어댑터로 써서, 명령 줄을 파이프로 넣은 셸 호출 하나로 `STOP: stopped reason=breakpoint ... prog.py:5:1`과 `EVAL\t42`를 얻었다(첫 시도 통과). E193: `skill` 도구 결과에 호환 절, `background_output(`, `call_omo_agent(`이 없다. |
+
+## data-scientist 스킬
+
+omo 원본 `5579848571`의 `packages/shared-skills/skills/data-scientist/`를 senpi 빌드(`packages/omo-senpi/plugin/scripts/sync-skills.mjs`)가 바꾼 변환본과 비교한다. senpi가 싣는 것은 이 변환본이다. 변환본은 그 커밋에서 빌드 스크립트를 그대로 실행해서 얻었다(워크스페이스 의존성 `@oh-my-opencode/shared-skills`는 같은 커밋의 `packages/shared-skills`를 가리키게 했다). 변환본은 원문과 같다(11파일). 이 플러그인의 파일도 같다.
+
+| 항목 | omo 원문 | 이 플러그인 | 상태 | 이유 |
+|---|---|---|---|---|
+| `SKILL.md`, `references/` 5개, `scripts/` 5개 | 같음 | 같음 | match | 오너 결정 Q12. 상주 커널(JS·Python) 문장도 그대로이다. 스킬은 커널이 없는 하네스의 경로("No kernel (plain-shell harness)": `bun -e`, `uv run`)를 이미 적는다. 실측(E190)에서 모델은 이 경로로 CSV를 집계했다. 스크립트의 실행 권한(`ensure-js-deps.sh`, `ensure-py-deps.sh`)도 같고, `npm pack` 결과에서도 실행 권한이 남는다. |
+| `show_html_page` 언급(`references/visualization.md`), `visualize` 스킬 언급 | 같음 | 같음 | match | 원문이 "such as"와 "when it is available"로 적는 경로 안내이다. 둘 다 이 플러그인에 없다. |
+| `task(` 예시 | 없음 | 없음 | match | senpi 빌드도 호환 절을 넣지 않는다. |
+| 등록 | `plugin-artifacts.ts`의 `skills/data-scientist/` | `skills/data-scientist/`, `src/skills/register.ts` | adapted | `BUNDLED_SKILLS`에 `data-scientist`를 넣는다. 다른 번들 스킬과 같이 목록에 있고(E2E E188), `skill` 도구와 `task`·`workflow`의 `load_skills`로 불러오고, `disabled_skills`·`enabled_skills`가 숨긴다. `references/`·`scripts/`는 패키지의 `files`(`skills`)로 함께 실린다. 단위 테스트가 SKILL.md가 가리키는 경로가 모두 있는지 본다(`test/ultrawork/ultrawork.test.ts`). |
+| 명령 `/data-scientist` | omo-senpi `skill-commands`가 번들 스킬마다 맨 명령을 둔다 | 없음 | skipped | 스킬 문구가 쓰는 명령만 등록한다(위 ulw-plan 스킬의 "등록과 명령" 절, 오너 결정, 확정 X12). |
+| 실제 실행 | 없음 | `qa/scenarios/e188.ts`(E188, E190, E193) | adapted | 모두 `openai/gpt-6-luna`, 격리한 XDG의 실제 opencode serve 2.5.1이다. E190: 모델이 `uv run --with duckdb python -c`로 CSV를 집계했고 셸 결과의 지역별 합(22.75, 14.5, 99.1)이 맞다. 첫 시도에서는 같은 값을 `awk`로 구해서 판정(`bun -e`·`uv run`)에 맞지 않았고, 다시 시도에서 통과했다. E193: `skill` 도구 결과 확인. |
+
+## lsp-setup 스킬
+
+omo 원본 `5579848571`의 `packages/shared-skills/skills/lsp-setup/`를 senpi 빌드(`packages/omo-senpi/plugin/scripts/sync-skills.mjs`)가 바꾼 변환본과 비교한다. senpi가 싣는 것은 이 변환본이다. 변환본은 그 커밋에서 빌드 스크립트를 그대로 실행해서 얻었다(워크스페이스 의존성 `@oh-my-opencode/shared-skills`는 같은 커밋의 `packages/shared-skills`를 가리키게 했다). 변환본은 원문과 같다(25파일). 이 플러그인은 `SKILL.md`의 아래 줄만 바꾼다(오너 결정 Q13). 바꾼 값은 `src/lsp/config-loader.ts`(`getConfigDocuments`)와 `src/lsp/tools.ts`(`LSP_TOOL_NAMES`)에서 가져왔다.
+
+| 항목 | omo 원문 | 이 플러그인 | 상태 | 이유 |
+|---|---|---|---|---|
+| 첫 문단의 도구 이름 | `the \`lsp\` MCP tools (\`diagnostics\`, \`goto_definition\`, \`find_references\`, \`symbols\`, \`rename\`)` | `the LSP tools (\`lsp_diagnostics\`, \`lsp_goto_definition\`, \`lsp_find_references\`, \`lsp_symbols\`)` | adapted | 오너 결정 Q13. 이 플러그인은 LSP를 MCP가 아니라 도구 4개로 준다. rename 도구는 없다(harness-status LSP 표의 rename 행, `제외`). 이름 바꾸기는 refactor 스킬처럼 `lsp_find_references`로 찾고 `edit`(또는 `ast_grep_rewrite`)로 바꾼다(Q3). |
+| 설정 파일 표의 OpenCode 행 | `.opencode/lsp.json`, then `.omo/lsp.json`, then `.omo/lsp-client.json` / `lsp.json` in the OpenCode config dir | 프로젝트 폴더와 모든 상위 폴더의 `opencode.json`·`opencode.jsonc`·`.opencode/opencode.json`·`.opencode/opencode.jsonc`의 `lsp` 키 / OpenCode 설정 폴더(기본 `~/.config/opencode/`)의 `opencode.json`·`opencode.jsonc`, `OPENCODE_CONFIG` 파일, `OPENCODE_CONFIG_CONTENT`의 `lsp` 키 | adapted | 오너 결정 Q13. 이 플러그인은 `.omo/`를 읽지 않고(상태 저장 규칙) 따로 된 `lsp.json`도 읽지 않는다. 프로젝트 쪽(복제한 저장소가 정하는 파일)과 사용자 쪽의 나눔은 `config-loader.ts`의 `project`·`global`과 같다. |
+| `Verify` 절의 `call the \`lsp\` MCP \`diagnostics\` tool directly` | 원문 | `call the \`lsp_diagnostics\` tool directly` | adapted | 위 도구 이름 행과 같다. |
+| 표 위의 문장 `Each harness reads the first project file that exists, plus one user file` | 같음 | 같음 | match | Q13은 OpenCode 행과 도구 이름만 바꾼다. 이 플러그인은 위 파일을 opencode 순서대로 모두 읽고 같은 id는 뒤의 파일이 이긴다. `Rules enforced by config-loader.ts`의 세 규칙(프로젝트 항목은 내장 서버만 조정하고 `command`·`env`를 무시함, 사용자 항목은 `command`·`env`를 씀, 프로젝트가 사용자보다 이김)은 이 플러그인의 `config-loader.ts`와 같다. |
+| `description`의 `rename`, `packages/lsp-tools-mcp/...` 경로 문장, `LSP_TOOLS_MCP_*` 문장 | 같음 | 같음 | match | Q13 범위 밖이라 그대로 둔다. omo 저장소의 경로 안내이다. |
+| `scripts/detect-lsp.ts`, `verify-lsp.ts`, `lsp-server-table.ts`, `tsconfig.json`, 언어별 `references/*/README.md` 20개 | 같음 | 같음 | match | 오너 결정 Q13(그대로). `detect-lsp.ts`는 `lsp-server-table.ts`의 프로젝트 설정 파일(`.codex/lsp-client.json`, `.opencode/lsp.json`, `.omo/...`, `.pi/...`)만 보고하므로 opencode 설정의 `lsp` 키는 "absent"로 나온다. `verify-lsp.ts`는 omo 저장소의 `packages/lsp-tools-mcp/src`가 없으면 `SKIP`(종료 코드 3)이다. 설치 위치에서 직접 실행해 두 결과를 확인했다. 그때는 스킬 문장대로 `lsp_diagnostics`를 직접 부른다(E191). |
+| 등록 | `plugin-artifacts.ts`의 `skills/lsp-setup/` | `skills/lsp-setup/`, `src/skills/register.ts` | adapted | `BUNDLED_SKILLS`에 `lsp-setup`를 넣는다. 다른 번들 스킬과 같이 목록에 있고(E2E E188), `skill` 도구와 `task`·`workflow`의 `load_skills`로 불러오고, `disabled_skills`·`enabled_skills`가 숨긴다. `references/`·`scripts/`는 패키지의 `files`(`skills`)로 함께 실린다. 단위 테스트가 SKILL.md가 가리키는 경로가 모두 있는지 본다(`test/ultrawork/ultrawork.test.ts`). |
+| 명령 `/lsp-setup` | omo-senpi `skill-commands`가 번들 스킬마다 맨 명령을 둔다 | 없음 | skipped | 스킬 문구가 쓰는 명령만 등록한다(위 ulw-plan 스킬의 "등록과 명령" 절, 오너 결정, 확정 X12). |
+| 실제 실행 | 없음 | `qa/scenarios/e188.ts`(E188, E191, E193) | adapted | 모두 `openai/gpt-6-luna`, 격리한 XDG의 실제 opencode serve 2.5.1이다. E191: 모델이 스킬을 불러와 프로젝트의 `opencode.json`에 `lsp.typescript.priority: 100`을 쓰고, Code Mode `execute`의 `tools.lsp_diagnostics`로 `error[typescript] (2322) at 4:13`을 받았다. E193: `skill` 도구 결과 확인. |
+
+## coding-agent-sessions 스킬
+
+omo 원본 `5579848571`의 `packages/shared-skills/skills/coding-agent-sessions/`를 senpi 빌드(`packages/omo-senpi/plugin/scripts/sync-skills.mjs`)가 바꾼 변환본과 비교한다. senpi가 싣는 것은 이 변환본이다. 변환본은 그 커밋에서 빌드 스크립트를 그대로 실행해서 얻었다(워크스페이스 의존성 `@oh-my-opencode/shared-skills`는 같은 커밋의 `packages/shared-skills`를 가리키게 했다). 원문 88파일 중 senpi 빌드는 53파일을 싣는다(빌드의 파일 거르기가 `scripts/tests/`, `.npmignore`, `agents/openai.yaml`을 뺀다). 이 플러그인도 같은 53파일이고 `scripts/vendor/surface/` 11파일을 포함한다. 아래의 adapted 행 두 개(`SKILL.md` 문장 하나, `scripts/src/sources/opencode.ts`의 SQL)를 빼고 변환본 그대로이다.
+
+| 항목 | omo 원문 | 이 플러그인 | 상태 | 이유 |
+|---|---|---|---|---|
+| SDK 예시 앞 문장 | `From a \`js\` eval cell or a bun script (\`skillDir\` is the folder holding this SKILL.md):` | `From a bun script (\`skillDir\` is the folder holding this SKILL.md):` | adapted | 확정 X5·X17. 이 플러그인에는 js eval 셀이 없다. 예시 코드는 bun 스크립트에서 그대로 돈다. 모델은 스킬이 적는 셸 경로(`bun scripts/cli.ts ...`)를 쓴다. |
+| `MCP server (\`bun scripts/cli.ts mcp\`)` 문장 | 같음 | 같음 | match | 원문 그대로이다. 사용자가 opencode 설정에 MCP 서버로 둘 수 있는 실행 방법이다. 이 플러그인은 MCP 서버를 등록하지 않는다. |
+| `AGENTS.md` | 같음 | 같음 | match | senpi 빌드도 싣는다. 테스트 명령은 omo 저장소의 경로이다. |
+| `scripts/src/sources/opencode.ts`의 세션 SQL | `session` 표를 읽는다(`SESSION_SQL`, 안 되면 `LEGACY_SESSION_SQL`). omo dev `91c3fb03a6`도 같다 | `session_v2` 표를 먼저 읽는다(`SESSION_V2_SQL`, 같은 열). 그 표가 없으면 원문처럼 `session`, 그다음 옛 열 목록을 읽는다 | adapted | 오너 결정(실측 뒤 질문). opencode 2.5는 세션을 `session_v2`에 쓰고 `session` 표는 이전(migration) 때의 내용으로 둠다. 그래서 원문 SQL은 새 세션을 찾지 못한다(실측: 개발 기기 DB에서 가장 새 행이 이전 날짜, QA에서 `count: 0`). 바꾼 곳은 SQL 상수 하나와 `sessionRows`의 첫 시도 하나이고 주석이 있다. omo 원문 테스트(`scripts/tests/`, 55개)는 이 파일로 바꾼 사본에서도 모두 통과한다. |
+| opencode 세션 찾기 순서 | 같음 | 같음 | match | 스크립트는 `opencode db path`, `~/.local/share/opencode/opencode.db`, `opencode session list`(8초 제한) 순서로 opencode 세션을 찾는다(`scripts/src/sources/opencode.ts`). opencode 2.5.1에는 `db path` 명령이 없다(`Unexpected positional argument: "path"`). 스크립트는 `XDG_DATA_HOME`과 `OPENCODE_DB`를 보지 않으므로, DB가 기본 경로에 없으면 CLI 목록에 기대다. 새 XDG 폴더에서는 그 CLI가 8초 안에 끝나지 않아 결과가 비었다(E189 두 번째 실행). 원문의 동작이라 바꾸지 않는다. E189는 기본 설치처럼 서버 HOME의 `.local/share/opencode`를 QA DB 폴더에 잇는다. 설치 위치(`npm pack` 결과를 푼 폴더)에서 `bun .../scripts/cli.ts sessions list --source opencode --limit 1`이 종료 코드 0과 `kind: "ok"` 행을 냈다. opencode 내장 `session-search`는 opencode 세션만 찾으므로 이 스킬을 대신하지 못한다. |
+| 등록 | `plugin-artifacts.ts`의 `skills/coding-agent-sessions/` | `skills/coding-agent-sessions/`, `src/skills/register.ts` | adapted | `BUNDLED_SKILLS`에 `coding-agent-sessions`를 넣는다. 다른 번들 스킬과 같이 목록에 있고(E2E E188), `skill` 도구와 `task`·`workflow`의 `load_skills`로 불러오고, `disabled_skills`·`enabled_skills`가 숨긴다. `references/`·`scripts/`는 패키지의 `files`(`skills`)로 함께 실린다. 단위 테스트가 SKILL.md가 가리키는 경로가 모두 있는지 본다(`test/ultrawork/ultrawork.test.ts`). |
+| 명령 `/coding-agent-sessions` | omo-senpi `skill-commands`가 번들 스킬마다 맨 명령을 둔다 | 없음 | skipped | 스킬 문구가 쓰는 명령만 등록한다(위 ulw-plan 스킬의 "등록과 명령" 절, 오너 결정, 확정 X12). |
+| 실제 실행 | 없음 | `qa/scenarios/e188.ts`(E188, E189, E193) | adapted | 모두 `openai/gpt-6-luna`, 격리한 XDG의 실제 opencode serve 2.5.1이다. E189: 모델이 스킬을 불러와 `bun <스킬>/scripts/cli.ts sessions list --source opencode --limit 3`(또는 `workdir`를 스킬 폴더로 둔 `bun scripts/cli.ts ...`)을 셸로 돌렸고 종료 코드 0, `kind: "ok"`, 이 세션의 행이 나왔다. SQL을 고치기 전에는 같은 명령이 `count: 0`이었다. E193: `skill` 도구 결과 확인. |
