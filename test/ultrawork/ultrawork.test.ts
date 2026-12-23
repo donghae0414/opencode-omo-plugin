@@ -304,7 +304,7 @@ describe("bundled skills", () => {
     const ultrawork = skills.find((skill) => skill.id === "ultrawork")!
 
     // then
-    expect(skills.map((skill) => String(skill.id))).toEqual(["ast-grep", "ulw-loop", "ulw-plan", "ulw-execute", "ultrawork", "mass-ulw", "review-work", "eval-integrity", "programming", "remove-ai-slops", "refactor", "git", "debugging", "data-scientist", "lsp-setup", "coding-agent-sessions"])
+    expect(skills.map((skill) => String(skill.id))).toEqual(["ast-grep", "ulw-loop", "ulw-plan", "ulw-execute", "ultrawork", "mass-ulw", "review-work", "eval-integrity", "programming", "remove-ai-slops", "refactor", "git", "debugging", "data-scientist", "lsp-setup", "coding-agent-sessions", "frontend", "visual-qa"])
     expect(ulwPlan.description).toStartWith("Explore-first planning consultant that writes one decision-complete work plan")
     expect(ulwPlan.path).toEndWith("/skills/ulw-plan/SKILL.md")
     expect(ultrawork.description).toStartWith("The binding ultrawork-mode directive.")
@@ -333,11 +333,13 @@ describe("bundled skills", () => {
   })
 
   test.each([
-    ["debugging", "references/tools/dap.md"],
-    ["data-scientist", "scripts/quick-query.py"],
-    ["lsp-setup", "scripts/verify-lsp.ts"],
-    ["coding-agent-sessions", "scripts/cli.ts"],
-  ])("ships every references/ and scripts/ path that the %s SKILL.md names", async (id, sample) => {
+    ["debugging", "references/tools/dap.md", []],
+    ["data-scientist", "scripts/quick-query.py", []],
+    ["lsp-setup", "scripts/verify-lsp.ts", []],
+    ["coding-agent-sessions", "scripts/cli.ts", []],
+    ["frontend", "references/perfection/detect.md", []],
+    ["visual-qa", "references/browser-setup.md", ["frontend"]],
+  ])("ships every references/ and scripts/ path that the %s SKILL.md names", async (id, sample, siblings) => {
     // given
     const host = await plugin()
     const skill = host.skills().find((info) => info.id === id)!
@@ -345,7 +347,8 @@ describe("bundled skills", () => {
 
     // when
     const named = [...new Set(skill.content.match(/\b(?:references|scripts)\/[\w./-]*/g))]
-    const missing = named.filter((path) => !existsSync(join(skillDir, path)))
+    const roots = [skillDir, ...siblings.map((sibling) => join(dirname(skillDir), sibling))]
+    const missing = named.filter((path) => !roots.some((root) => existsSync(join(root, path))))
 
     // then
     expect(named).toContain(sample)

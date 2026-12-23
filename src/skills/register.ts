@@ -6,7 +6,7 @@ import { safeHook } from "../hooks.ts"
 type SkillEditor = Parameters<Parameters<Plugin.Context["skill"]["transform"]>[0]>[0]
 type SkillInfo = Parameters<SkillEditor["add"]>[0]
 
-export const BUNDLED_SKILLS = ["ast-grep", "ulw-loop", "ulw-plan", "ulw-execute", "ultrawork", "mass-ulw", "review-work", "eval-integrity", "programming", "remove-ai-slops", "refactor", "git", "debugging", "data-scientist", "lsp-setup", "coding-agent-sessions"] as const
+export const BUNDLED_SKILLS = ["ast-grep", "ulw-loop", "ulw-plan", "ulw-execute", "ultrawork", "mass-ulw", "review-work", "eval-integrity", "programming", "remove-ai-slops", "refactor", "git", "debugging", "data-scientist", "lsp-setup", "coding-agent-sessions", "frontend", "visual-qa"] as const
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/
 
