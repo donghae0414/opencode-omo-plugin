@@ -15,6 +15,7 @@ import { registerGoalTools } from "./goal/tools.ts"
 import { safeHook, skipSessionHooks } from "./hooks.ts"
 import { REMOTE_RESEARCH, hideRemoteResearch, registerRemoteResearchTool } from "./agents/remote-research.ts"
 import { registerGateReviewerAgent } from "./gate-reviewer/agent.ts"
+import { registerGitMaster } from "./git-master/register.ts"
 import { registerLibrarianAgent } from "./librarian/agent.ts"
 import type { Log, Warn } from "./hooks.ts"
 import { registerLoopGuard } from "./loop-guard/hook.ts"
@@ -177,6 +178,7 @@ export async function setupPlugin(host: PluginContext, options: PluginOptions = 
   await registerBundledSkills(ctx.skill, settings.skills)
   const hiddenSkills = await registerSkillAllowList(ctx, settings.skills, options.warn)
   await registerSkillCommands(ctx.command, ctx.session, settings.skills)
+  await registerGitMaster(ctx, settings.gitMaster, { warn: options.warn, log: options.log ?? log })
   if (settings.ultrawork) {
     await ctx.session.hook("prompt", safeHook(options.warn, createUltraworkMarker(ctx.session)))
     await ctx.session.hook("context", safeHook(options.warn, injectUltrawork))

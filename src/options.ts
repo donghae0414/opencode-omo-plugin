@@ -52,6 +52,38 @@ export type Settings = {
   readonly task: WorkflowTaskSettings
   /** omo.json `agents.<이름>`의 키 중 `task` 도구의 깊이 판정이 읽는 키이다. 설정이 없는 에이전트는 키가 없다. */
   readonly agents: Readonly<Record<string, AgentTaskSettings>>
+  readonly gitMaster: GitMasterSettings
+}
+
+/**
+ * omo `OmoGitMasterSettingsSchema`(`omo-config-core/src/schema/git-master.ts`)이다. git 스킬을 불러올 때 문구에 더하는 설정이다.
+ * 수정: `include_co_authored_by`의 기본값은 omo(true)와 달리 false이다(오너 결정).
+ */
+export type GitMasterSettings = {
+  /** 커밋 본문 꼬리말이다. `true`이면 기본 문장, 문자열이면 그 문장이다. */
+  readonly commit_footer: boolean | string
+  /** 모든 커밋에 `Co-authored-by: sisyphus-dev-ai <...>` trailer를 한 번 붙인다. */
+  readonly include_co_authored_by: boolean
+  /** git 명령 앞에 붙이는 환경 변수 할당이다. git hook이 이 값으로 git 스킬을 알아본다. `""`이면 끈다. */
+  readonly git_env_prefix: string
+}
+
+export const GIT_MASTER_DEFAULTS: GitMasterSettings = { commit_footer: false, include_co_authored_by: false, git_env_prefix: "GIT_MASTER=1" }
+const GIT_MASTER_KEYS = new Set(["commit_footer", "include_co_authored_by", "git_env_prefix"])
+// omo `GIT_ENV_ASSIGNMENT_PATTERN`과 같다. 셸 안전한 `NAME=value` 할당을 공백 하나로 잇는다.
+const GIT_ENV_ASSIGNMENT_PATTERN = /^(?:[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_-]*)(?: [A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_-]*)*$/
+export const isGitEnvPrefix = (item: unknown): item is string =>
+  typeof item === "string" && (item === "" || GIT_ENV_ASSIGNMENT_PATTERN.test(item))
+
+function readGitMaster(value: unknown, report: (problem: string) => void): GitMasterSettings {
+  const section = readSection("git_master", value, GIT_MASTER_KEYS, report)
+  return {
+    commit_footer: section.pick("commit_footer", (item): item is boolean | string => typeof item === "boolean" || typeof item === "string",
+      GIT_MASTER_DEFAULTS.commit_footer, "true, false or a footer string"),
+    include_co_authored_by: section.pick("include_co_authored_by", isBoolean, GIT_MASTER_DEFAULTS.include_co_authored_by, "true or false"),
+    git_env_prefix: section.pick("git_env_prefix", isGitEnvPrefix, GIT_MASTER_DEFAULTS.git_env_prefix,
+      'empty or shell-safe env assignments like "GIT_MASTER=1"'),
+  }
 }
 
 /** omo `OmoAgentDefSchema`(`schema/agent.ts`)의 `allowed_subagents`와 `max_depth`이다. 둘 다 그 에이전트를 자식으로 시작할 때 본다. */
@@ -687,7 +719,7 @@ function readSkillFilter(options: PluginOptions | undefined, report: (problem: s
 }
 
 /**
- * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `disabled_skills`, `enabled_skills`, `keyword_detector`, `todo_fanout_reminder`, `ulw_loop`, `ulw_execute`, `evidence_retention_days`, `categories`, `exclude_models`, `memory`, `task`, `agents`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
+ * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `disabled_skills`, `enabled_skills`, `keyword_detector`, `todo_fanout_reminder`, `ulw_loop`, `ulw_execute`, `evidence_retention_days`, `categories`, `exclude_models`, `memory`, `task`, `agents`, `git_master`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
  */
 export function readSettings(options: PluginOptions | undefined, report: (problem: string) => void): Settings {
   const lsp = options?.lsp
@@ -727,5 +759,6 @@ export function readSettings(options: PluginOptions | undefined, report: (proble
     memory: readMemory(options?.memory, report),
     task: readTask(options?.task, report),
     agents: readAgentTaskSettings(options?.agents, report),
+    gitMaster: readGitMaster(options?.git_master, report),
   }
 }

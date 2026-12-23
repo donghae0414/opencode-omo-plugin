@@ -295,7 +295,7 @@ describe("gate-reviewer agent", () => {
 })
 
 describe("bundled skills", () => {
-  test("registers ast-grep, ulw-loop, ulw-plan, ulw-execute, ultrawork, mass-ulw, review-work and the four doc skills with their SKILL.md body and description", async () => {
+  test("registers ast-grep, ulw-loop, ulw-plan, ulw-execute, ultrawork, mass-ulw, review-work, the four doc skills and git with their SKILL.md body and description", async () => {
     // given
     const host = await plugin()
     const skills = host.skills()
@@ -304,7 +304,7 @@ describe("bundled skills", () => {
     const ultrawork = skills.find((skill) => skill.id === "ultrawork")!
 
     // then
-    expect(skills.map((skill) => String(skill.id))).toEqual(["ast-grep", "ulw-loop", "ulw-plan", "ulw-execute", "ultrawork", "mass-ulw", "review-work", "eval-integrity", "programming", "remove-ai-slops", "refactor"])
+    expect(skills.map((skill) => String(skill.id))).toEqual(["ast-grep", "ulw-loop", "ulw-plan", "ulw-execute", "ultrawork", "mass-ulw", "review-work", "eval-integrity", "programming", "remove-ai-slops", "refactor", "git"])
     expect(ulwPlan.description).toStartWith("Explore-first planning consultant that writes one decision-complete work plan")
     expect(ulwPlan.path).toEndWith("/skills/ulw-plan/SKILL.md")
     expect(ultrawork.description).toStartWith("The binding ultrawork-mode directive.")
