@@ -45,32 +45,76 @@ test("coding-agent-sessions는 opencode debug paths db가 알려 준 DB에서 �
   expect(sessions.map((s) => [s.id, s.cwd])).toEqual([["ses_other", "/work/other"]])
 })
 
-test("lsp-setup detect-lsp는 opencode.json과 주석·끝 쉼표가 있는 opencode.jsonc의 lsp 키를 읽는다", async () => {
+// 실측(opencode 2.5.1): `OPENCODE_DB=:memory: opencode debug paths db`는 exit 0과 `:memory:\n`을 낸다.
+// `opencode session list --format json`은 id, title, updated, created, projectId, directory를 가진 배열을 낸다.
+test("coding-agent-sessions는 DB가 :memory:이면 기본 DB 파일을 읽지 않고 opencode session list로 넘어간다", async () => {
   const dir = tempDir()
-  mkdirSync(join(dir, ".opencode"))
-  writeFileSync(join(dir, "a.ts"), "export const x = 1\n")
-  writeFileSync(join(dir, "opencode.json"), JSON.stringify({ lsp: { typescript: { command: ["x"] } } }))
-  writeFileSync(
-    join(dir, ".opencode", "opencode.jsonc"),
-    '{\n  // project LSP\n  "lsp": {\n    /* builtin id */\n    "typescript": { "command": ["x"], },\n  },\n}\n',
+  const home = join(dir, "home")
+  mkdirSync(join(home, ".local", "share", "opencode"), { recursive: true })
+  const db = new Database(join(home, ".local", "share", "opencode", "opencode.db"))
+  db.run(
+    "create table session_v2 (id text, title text, directory text, time_created integer, time_updated integer, cost real, tokens_input integer, tokens_output integer, tokens_reasoning integer, tokens_cache_read integer, tokens_cache_write integer, model text, parent_id text, agent text, time_archived integer)",
   )
+  db.run(
+    "insert into session_v2 values ('ses_default_db', 'unused db', '/work/default', 1000, 2000, 0, 0, 0, 0, 0, 0, null, null, 'build', null)",
+  )
+  db.close()
+  const listed = [
+    { id: "ses_cli", title: "from cli", updated: 2000, created: 1000, projectId: "p", directory: "/work/cli" },
+  ]
 
+  const sessions = await scanOpencode({
+    env: { home, get: () => undefined },
+    exec: async (argv) => {
+      const args = argv.slice(1).join(" ")
+      if (args === "debug paths db") return { code: 0, stdout: ":memory:\n" }
+      if (args.startsWith("session list ")) return { code: 0, stdout: JSON.stringify(listed) }
+      return { code: 1, stdout: "" }
+    },
+    roots: [],
+    workers: 1,
+  })
+
+  expect(sessions.map((s) => [s.id, s.cwd])).toEqual([["ses_cli", "/work/cli"]])
+})
+
+async function detectLsp(dir: string): Promise<{
+  configState: { path: string; serverIds: string[] }[]
+  results: { server: { serverId: string }; configuredIn: string[] }[]
+}> {
   const proc = Bun.spawn(["bun", join(import.meta.dir, "../../skills/lsp-setup/scripts/detect-lsp.ts"), dir, "--json"], {
     stdout: "pipe",
   })
-  const report = JSON.parse(await new Response(proc.stdout).text()) as {
-    configState: { path: string; serverIds: string[] }[]
-    results: { server: { serverId: string }; configuredIn: string[] }[]
-  }
+  const report = JSON.parse(await new Response(proc.stdout).text())
   expect(await proc.exited).toBe(0)
+  return report
+}
 
+test("lsp-setup detect-lsp는 프로젝트 opencode 설정 파일 4개의 lsp 키를 주석·끝 쉼표와 함께 읽는다", async () => {
+  const dir = tempDir()
+  mkdirSync(join(dir, ".opencode"))
+  writeFileSync(join(dir, "a.ts"), "export const x = 1\n")
+  const jsonc = '{\n  // project LSP\n  "lsp": {\n    /* builtin id */\n    "typescript": { "command": ["x"], },\n  },\n}\n'
+  writeFileSync(join(dir, "opencode.json"), JSON.stringify({ lsp: { typescript: { command: ["x"] } } }))
+  writeFileSync(join(dir, "opencode.jsonc"), jsonc)
+  writeFileSync(join(dir, ".opencode", "opencode.json"), JSON.stringify({ lsp: { typescript: { command: ["x"] } } }))
+  writeFileSync(join(dir, ".opencode", "opencode.jsonc"), jsonc)
+
+  const report = await detectLsp(dir)
+
+  const files = ["opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"]
   const configured = report.configState.filter((state) => state.serverIds.length > 0)
-  expect(configured.map((state) => [state.path, state.serverIds])).toEqual([
-    ["opencode.json", ["typescript"]],
-    [".opencode/opencode.jsonc", ["typescript"]],
-  ])
-  expect(report.results.find((r) => r.server.serverId === "typescript")?.configuredIn).toEqual([
-    "opencode.json",
-    ".opencode/opencode.jsonc",
-  ])
+  expect(configured.map((state) => [state.path, state.serverIds])).toEqual(files.map((file) => [file, ["typescript"]]))
+  expect(report.results.find((r) => r.server.serverId === "typescript")?.configuredIn).toEqual(files)
+})
+
+// src/lsp/config-loader.ts의 loadJsonc()처럼 문법 오류는 버리고 jsonc-parser가 복구한 값을 쓴다.
+test("lsp-setup detect-lsp는 문법 오류가 있는 opencode.jsonc에서도 복구한 lsp 키를 읽는다", async () => {
+  const dir = tempDir()
+  writeFileSync(join(dir, "a.ts"), "export const x = 1\n")
+  writeFileSync(join(dir, "opencode.jsonc"), '{\n  "lsp": { "typescript": {} },\n  "model": oops\n')
+
+  const report = await detectLsp(dir)
+
+  expect(report.configState.find((state) => state.path === "opencode.jsonc")?.serverIds).toEqual(["typescript"])
 })

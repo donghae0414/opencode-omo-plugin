@@ -55,6 +55,8 @@ async function dbPath(ctx: ScanContext): Promise<string | undefined> {
   const reported =
     (await opencodeText(ctx.exec, ["debug", "paths", "db"]))?.trim() ||
     (await opencodeText(ctx.exec, ["db", "path"]))?.trim()
+  // opencode-omo-plugin: OPENCODE_DB=:memory: keeps the database in the server process, so no file here holds its sessions.
+  if (reported === ":memory:") return undefined
   const appdata = envPath(ctx.env, "APPDATA")
   const candidates = [
     reported ? expandHome(reported, ctx.env.home) : undefined,
