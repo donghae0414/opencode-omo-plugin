@@ -2,8 +2,9 @@
 // 이 파일은 이 패키지의 MIT 파일과 다르게 Sustainable Use License 1.0을 따른다.
 // LICENSES/SUL-1.0.md를 본다. Copyright (c) Yeongyu Kim and senpi contributors.
 // 출처: code-yeongyu/oh-my-openagent packages/omo-senpi/src/components/skill-pointers/strip-quoted-regions.ts,
-// packages/omo-senpi/src/components/ultrawork/classify-input.ts (커밋 3979885dd1).
+// packages/omo-senpi/src/components/ultrawork/classify-input.ts (커밋 3979885dd1, 가리기 규칙은 커밋 e702578의 #9746까지).
 // 수정: 키워드 판정과 지시문 블록 판정만 가져왔다. `/skill:` 경로와 입력 출처(extension, agent) 판정은 뺐다.
+// 스킬 포인터(`src/skill-pointers/`)가 omo처럼 같은 가리기와 식별자 경계를 쓴다. 그래서 그 부분을 내보낸다.
 // opencode에서는 prompt 훅이 사용자 프롬프트에서만 실행되고, 자식 세션은 hooks.ts가 따로 거른다. 주석을 한국어로 옮겼다.
 
 const INJECTED_BLOCK = /<(omo-[a-z0-9-]+-(?:pointer|mode)|ultrawork-mode|omo-ultrawork-reminder)>[\s\S]*?<\/\1>/gi
@@ -25,23 +26,23 @@ const NEGATED_INVOCATION =
   /\b(?:do\s+not|don['\u2019]t|dont|never)\s+(?:load|use|run|invoke|start|trigger|arm|enable)\b[^.;:!?\n]*?(?=[.;:!?\n]|\s(?:but|then|instead|however)\b|\s[\u2014\u2013-]\s|$)/gi
 
 // "do not use" 동사 없이 모드를 금지하는 조언("avoid ulw", "no ultrawork", "skip ulw-loop", "don't ulw this",
-// 붙여 넣은 규칙 목록)도 요청이 아니다. 금지가 가리키는 키워드 목록만 가린다: "ulw or mass-ulw", "ulw, ulw-loop and ultrawork".
+// "not an ulw task", "instead of ulw", 붙여 넣은 규칙 목록)도 요청이 아니다. 금지가 가리키는 키워드 목록만 가린다: "ulw or mass-ulw", "ulw, ulw-loop and ultrawork".
 // 이런 목록에 속하지 않는 쉼표는 목록을 끝낸다. 그래서 "No ulw-loop, just ulw this"와 "avoid regressions, ulw the fix"는 무장한다.
 const PROHIBITED_ITEM = String.raw`(?:mass[-\s]?)?(?:ultrawork|ulw)(?:[-_](?:loop|plan|research|execute|mass))?\b`
 const PROHIBITED_KEYWORD = new RegExp(
-  String.raw`\b(?:avoid(?:ing)?|skip(?:ping)?|without|no|never|do\s+not|don['\u2019]t|dont)\s+(?:(?:using|use\s+of|the)\s+)?` +
+  String.raw`\b(?:avoid(?:ing)?|skip(?:ping)?|without|instead\s+of|no|not|never|do\s+not|don['\u2019]t|dont)\s+(?:(?:using|use\s+of|the|an?)\s+)?` +
     String.raw`${PROHIBITED_ITEM}(?:(?:\s*,\s*${PROHIBITED_ITEM})*\s*,?\s*(?:or|and|nor|\/)\s*${PROHIBITED_ITEM})?`,
   "gi",
 )
 
 // 앞의 식별자 조각에 붙은 키워드(`mass-ulw`, `senpi-ulw-loop`, `.omo/ulw/`, `v1.ulw`)는 다른 것의 이름이다.
 // 경로를 시작하는 키워드(`ulw-execute/ledger.jsonl`)도 같다.
-const NOT_AFTER_IDENTIFIER = String.raw`(?<![A-Za-z0-9][-_.]|[/\\])`
-const NOT_BEFORE_PATH = String.raw`(?![-_.]?[A-Za-z0-9]*[/\\])`
+export const NOT_AFTER_IDENTIFIER = String.raw`(?<![A-Za-z0-9][-_.]|[/\\])`
+export const NOT_BEFORE_PATH = String.raw`(?![-_.]?[A-Za-z0-9]*[/\\])`
 // 키워드는 자기 단어에서 끝나야 한다. 더 긴 식별자나 파일 이름(`ulw-plan-refactor`, `ulw-plan.md`)으로 이어지면 안 된다.
 // 뒤에 붙는 스킬 단어도 거기서 끝나면 올 수 있다(`mass ulw-loop`, `ulw-mass`). 그래서 `mass-ulw-loop-runner`는 식별자이다.
 const SEGMENT_END = String.raw`(?![-_.]?[A-Za-z0-9])`
-const NOT_INTO_IDENTIFIER = String.raw`(?![-_](?!(?:loop|plan|research|execute|mass)${SEGMENT_END})[A-Za-z0-9]|\.[A-Za-z0-9])`
+export const NOT_INTO_IDENTIFIER = String.raw`(?![-_](?!(?:loop|plan|research|execute|mass)${SEGMENT_END})[A-Za-z0-9]|\.[A-Za-z0-9])`
 
 // 키워드는 독립된 단어일 때만 무장한다. "ulw", "ulw loop", 앞에 오는 "ulw-loop", "ulw-plan."은 무장한다.
 // "ulwfoo", "ulw_helper", "mass-ulw-refactor", "ulw-plan.md", ".omo/ulw/"는 무장하지 않는다. 이 패턴을 실행하기 전에
@@ -82,7 +83,7 @@ function stripQuotedSpans(text: string): string {
     .replace(URL_SPAN, mask)
 }
 
-function stripQuotedRegions(text: string): string {
+export function stripQuotedRegions(text: string): string {
   return stripQuotedSpans(text).replace(NEGATED_INVOCATION, mask).replace(PROHIBITED_KEYWORD, mask)
 }
 

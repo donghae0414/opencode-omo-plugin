@@ -67,6 +67,8 @@ describe("ultrawork keyword", () => {
     "> ulw from a quoted reply",
     "do not use ulw for this",
     "avoid ulw or mass-ulw here",
+    "this is not an ulw task",
+    "answer instead of ulw",
     "run mass-ulw-refactor",
     "read .omo/ulw/notes and ulw-plan.md",
     "ulwfoo and ulw_helper",
