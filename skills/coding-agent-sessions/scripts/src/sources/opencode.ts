@@ -26,7 +26,7 @@ const USAGE_COLUMNS: readonly (readonly [string, string])[] = [
   ["tokens_cache_write", "cacheWrite"],
 ]
 
-/** The database first (located through `opencode db path`), then the CLI's own list, then the file stores. */
+/** The database first (located through `opencode debug paths db` or `opencode db path`), then the CLI's own list, then the file stores. */
 export const scanOpencode: Scanner = async (ctx) => {
   if (ctx.roots.length === 0) {
     const fromDb = await dbSessions(ctx)
@@ -51,7 +51,10 @@ async function opencodeText(exec: Exec, args: readonly string[]): Promise<string
 }
 
 async function dbPath(ctx: ScanContext): Promise<string | undefined> {
-  const reported = (await opencodeText(ctx.exec, ["db", "path"]))?.trim()
+  // opencode-omo-plugin: opencode 2.5 has no `db path`; `debug paths db` gives the path with XDG_DATA_HOME and OPENCODE_DB applied.
+  const reported =
+    (await opencodeText(ctx.exec, ["debug", "paths", "db"]))?.trim() ||
+    (await opencodeText(ctx.exec, ["db", "path"]))?.trim()
   const appdata = envPath(ctx.env, "APPDATA")
   const candidates = [
     reported ? expandHome(reported, ctx.env.home) : undefined,

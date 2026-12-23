@@ -1,5 +1,5 @@
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { join } from "node:path"
 import type { SessionMessageInfo } from "@opencode/client"
 import { BUNDLED_SKILLS } from "../../src/skills/register.ts"
 import { check, isRecord, tools } from "../lib/e2e-host.ts"
@@ -57,14 +57,10 @@ export async function e188(host: QaHost) {
 
 // E189: 모델이 coding-agent-sessions를 불러와 마지막 opencode 세션 3개를 스킬의 CLI(`bun <스킬>/scripts/cli.ts`)로 셸에서 찾는다. 명령은
 // 종료 코드 0이고 결과는 `kind: "ok"`인 opencode 행이다. 행에는 이 세션이 있다.
-// 스크립트는 `opencode db path`(opencode 2.5.1에는 없는 명령), `~/.local/share/opencode/opencode.db`, `opencode session list`(8초 제한) 순서로
-// 찾는다(`scripts/src/sources/opencode.ts`). QA 서버의 DB는 `OPENCODE_DB`(실행 루트의 `data/opencode.db`)이고, 새 XDG 폴더의 CLI는 8초 안에 끝나지
-// 않는다(실측 E189 두 번째 실행: `count: 0`). 기본 설치의 사용자는 DB가 `~/.local/share/opencode/`에 있다. 그래서 서버 HOME의 그 경로를 DB
-// 폴더에 잇는다. 세션 SQL은 opencode 2.5의 `session_v2`를 먼저 읽는다(오너 결정, 실측 E189 세 번째 실행에서 원문의 `session`은 비었음).
+// 스크립트는 DB 경로를 먼저 `opencode debug paths db`로 얻는다(`scripts/src/sources/opencode.ts`, 오너 결정 D2). QA 서버의 DB는
+// `OPENCODE_DB`(실행 루트의 `data/opencode.db`)이고 기본 경로(`~/.local/share/opencode/`)에는 없다. 그래서 이 시나리오는 그 명령이 그 DB를
+// 찾는지도 본다(고치기 전의 원문 `opencode db path`는 2.5.1에 없어서, 실측 E189 두 번째 실행은 `count: 0`이었다). 세션 SQL은 opencode 2.5의 `session_v2`를 먼저 읽는다(오너 결정, 실측 E189 세 번째 실행에서 원문의 `session`은 비었음).
 export async function e189(host: QaHost) {
-  const share = join(host.env.home, ".local", "share")
-  await mkdir(share, { recursive: true })
-  await symlink(dirname(String(host.env.env.OPENCODE_DB)), join(share, "opencode"))
   await host.createSession()
   const session = await host.createSession()
   await host.plugin()

@@ -7,6 +7,8 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
 import { delimiter, extname, join, sep } from "node:path"
 import process from "node:process"
 
+import { type ParseError, parse } from "jsonc-parser"
+
 import { LANGUAGES, type LanguageServer, PROJECT_CONFIG_FILES } from "./lsp-server-table"
 
 const SKIP_DIRECTORIES = new Set<string>([
@@ -120,12 +122,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function parseConfiguredServerIds(path: string): readonly string[] {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(readFileSync(path, "utf-8"))
-  } catch {
-    return []
-  }
+  // opencode-omo-plugin: opencode.jsonc may carry comments and trailing commas, so parse as JSONC like src/lsp/config-loader.ts.
+  const errors: ParseError[] = []
+  const parsed: unknown = parse(readFileSync(path, "utf-8"), errors, { allowTrailingComma: true })
+  if (errors.length > 0) return []
   if (!isRecord(parsed)) return []
   const lsp = parsed["lsp"]
   return isRecord(lsp) ? Object.keys(lsp) : []

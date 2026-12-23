@@ -170,6 +170,11 @@ export const LANGUAGES: readonly LanguageServer[] = [
 ] as const
 
 export const PROJECT_CONFIG_FILES: readonly string[] = [
+  // opencode-omo-plugin: the project opencode config files whose `lsp` key the plugin reads (src/lsp/config-loader.ts).
+  "opencode.json",
+  "opencode.jsonc",
+  ".opencode/opencode.json",
+  ".opencode/opencode.jsonc",
   ".codex/lsp-client.json",
   ".opencode/lsp.json",
   ".omo/lsp.json",
