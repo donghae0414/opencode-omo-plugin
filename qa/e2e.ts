@@ -117,7 +117,7 @@ import { e166, e167 } from "./scenarios/e166.ts"
 import { E168_OPTIONS, E169_OPTIONS, E170_OPTIONS, E171_OPTIONS, E172_OPTIONS, E173_OPTIONS, E174_OPTIONS, e168, e169, e170, e171, e172, e173, e174 } from "./scenarios/e168.ts"
 import { E178_OPTIONS, e175, e176, e177, e178, e179 } from "./scenarios/e175.ts"
 import { E184_OPTIONS, E185_OPTIONS, E187_OPTIONS, e180, e181, e182, e183, e184, e185, e186, e187 } from "./scenarios/e180.ts"
-import { e188, e189, e190, e191, e192, e193 } from "./scenarios/e188.ts"
+import { E191_CONFIG, e188, e189, e190, e191, e192, e193 } from "./scenarios/e188.ts"
 import { E198_OPTIONS, e194, e195, e196, e197, e198 } from "./scenarios/e194.ts"
 import { E204_OPTIONS, E205_OPTIONS, e199, e200, e201, e202, e203, e204, e205, e206 } from "./scenarios/e199.ts"
 import { e207, e208, e209 } from "./scenarios/e207.ts"
@@ -260,6 +260,8 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       id === "E89" ? { pluginSpec, config: E89_CONFIG } :
       // E155는 E85처럼 OK만 답하는 plan-reviewer로 ulw-loop 안의 plan 게이트를 본다.
       id === "E155" ? { pluginSpec, config: E155_CONFIG } :
+      // E191은 내장 typescript 서버를 끈다. 진단은 모델이 쓴 프로젝트 설정으로만 나온다.
+      id === "E191" ? { pluginSpec, config: E191_CONFIG } :
       // E86은 같은 plan-reviewer에 opencode `codemode_agents` 실험 플래그를 켜서 Code Mode 재시도와 소유 확인 순서를 본다.
       // 모델 요청은 프로브로 본다.
       id === "E86" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe], config: E86_CONFIG } :

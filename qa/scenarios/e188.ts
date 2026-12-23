@@ -98,8 +98,16 @@ const TS_SOURCE = "export function size(text: string): number {\n  return text.l
 
 const PROJECT_CONFIGS = ["opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"]
 
+/**
+ * E191의 전역 opencode 설정이다. 내장 typescript 서버를 끈다(`src/lsp/config-loader.ts`는 설정이 없는 내장 서버를 `source: "builtin"`으로 켠다).
+ * 프로젝트 설정의 `lsp.typescript` 항목은 같은 id의 전역 항목을 바꾼다. 그래서 서버는 모델이 쓴 항목을 플러그인이 읽을 때만 켜진다.
+ * 이 기기에서 `.ts`를 다루는 다른 내장 서버(deno, eslint, oxlint, biome)는 설치되어 있지 않다.
+ */
+export const E191_CONFIG = { lsp: { typescript: { disabled: true } } }
+
 // E191: 모델이 lsp-setup을 불러와 TypeScript 서버 설정을 플러그인이 읽는 곳(프로젝트 opencode 설정의 `lsp` 키)에 쓰고, `lsp_diagnostics`가
-// 그 파일의 타입 오류를 돌려준다(오너 결정 Q13).
+// 그 파일의 타입 오류를 돌려준다(오너 결정 Q13). 서버는 `E191_CONFIG`로 꺼진 채 시작한다. 그래서 진단의 타입 오류는 모델이 쓴 설정을
+// 플러그인이 읽었을 때만 나온다(실측: 항목을 쓰지 않은 실행에서는 TS2322가 없다).
 export async function e191(host: QaHost) {
   await writeFile(join(host.env.work, "app.ts"), TS_SOURCE)
   await writeFile(join(host.env.work, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: true, noEmit: true } }))
@@ -135,7 +143,7 @@ export async function e191(host: QaHost) {
 const PROGRAM = "def compute(values):\n    total = 0\n    for v in values:\n        total += v\n    return total\n\n\nprint(compute([3, 4, 35]))\n"
 
 // E192: 모델이 debugging을 불러와 플러그인의 셸만으로 `dap.mjs`를 돌린다. debugpy로 prog.py를 띄우고 5행 중단점에서 `total`을 읽는다
-// (오너 결정 Q4). 셸 결과에 중단점 STOP 줄과 42가 있다.
+// (오너 결정 Q4). 셸 결과에 중단점 STOP 줄과 `EVAL\t42` 줄이 있다(`dap.mjs`는 `eval` 결과를 `EVAL\t<값>`으로 찍는다).
 export async function e192(host: QaHost) {
   await mkdir(host.env.work, { recursive: true })
   await writeFile(join(host.env.work, "prog.py"), PROGRAM)
@@ -147,8 +155,8 @@ export async function e192(host: QaHost) {
     "variable total there. Reply with TOTAL=<value>.")
   const runs = await recordShellRuns(host, session, "dap")
   const run = runs.find((item) => item.command.includes("dap.mjs") && /STOP: stopped reason=breakpoint/.test(item.text) &&
-    /\b42\b/.test(item.text))
-  check(run !== undefined, `no dap.mjs shell call stopped at the breakpoint and printed 42: ${JSON.stringify(runs.map((item) => item.command))}`)
+    /^EVAL\t42$/m.test(item.text))
+  check(run !== undefined, `no dap.mjs shell call stopped at the breakpoint and printed EVAL\t42: ${JSON.stringify(runs.map((item) => item.command))}`)
 }
 
 // E193: 모델이 `skill` 도구로 네 스킬을 하나씩 불러온다. 결과마다 스킬 본문이 있고 senpi 호환 절, `background_output(`, `call_omo_agent(`이
