@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { GATE_REVIEWER, gateReviewerTools } from "../../src/gate-reviewer/agent"
 import { GATE_REVIEWER_DESCRIPTION, GATE_REVIEWER_PROMPT } from "../../src/gate-reviewer/prompt"
 import { currentBoot } from "../../src/goal/store"
@@ -267,13 +268,13 @@ describe("ultrawork directive text", () => {
 })
 
 describe("gate-reviewer agent", () => {
-  test("is a subagent without a model or display name that can read (also outside the directory), run commands and write its report, and nothing else", async () => {
+  test("is a subagent without a model or display name that can read (also outside the directory), run commands, load skills and write its report, and nothing else", async () => {
     // given
     const host = await plugin()
     const agent = host.agents().get(GATE_REVIEWER)!
 
     // when
-    const evaluated = await Promise.all(["websearch", "subagent", "external_directory", "ulw_loop"].map((action) =>
+    const evaluated = await Promise.all(["websearch", "subagent", "external_directory", "ulw_loop", "skill"].map((action) =>
       host.evaluate({ sessionID: "ses_1", agent: GATE_REVIEWER, action, resources: ["*"], effect: "allow" } as never)))
 
     // then
@@ -287,13 +288,14 @@ describe("gate-reviewer agent", () => {
       ...[...gateReviewerTools(ALL_LSP), "external_directory"].map((action) => ({ action, resource: "*", effect: "allow" as const })),
       { action: "remote_research", resource: "*", effect: "deny" },
     ])
-    expect(evaluated.map((result) => result.effect)).toEqual(["deny", "deny", "allow", "allow"])
+    expect(agent.permissions).toContainEqual({ action: "skill", resource: "*", effect: "allow" })
+    expect(evaluated.map((result) => result.effect)).toEqual(["deny", "deny", "allow", "allow", "allow"])
     expect(evaluated[0]!.message).toBe("The gate-reviewer agent cannot use websearch.")
   })
 })
 
 describe("bundled skills", () => {
-  test("registers ast-grep, ulw-loop, ulw-plan, ulw-execute, ultrawork, mass-ulw and review-work with their SKILL.md body and description", async () => {
+  test("registers ast-grep, ulw-loop, ulw-plan, ulw-execute, ultrawork, mass-ulw, review-work and the four doc skills with their SKILL.md body and description", async () => {
     // given
     const host = await plugin()
     const skills = host.skills()
@@ -302,7 +304,7 @@ describe("bundled skills", () => {
     const ultrawork = skills.find((skill) => skill.id === "ultrawork")!
 
     // then
-    expect(skills.map((skill) => String(skill.id))).toEqual(["ast-grep", "ulw-loop", "ulw-plan", "ulw-execute", "ultrawork", "mass-ulw", "review-work"])
+    expect(skills.map((skill) => String(skill.id))).toEqual(["ast-grep", "ulw-loop", "ulw-plan", "ulw-execute", "ultrawork", "mass-ulw", "review-work", "eval-integrity", "programming", "remove-ai-slops", "refactor"])
     expect(ulwPlan.description).toStartWith("Explore-first planning consultant that writes one decision-complete work plan")
     expect(ulwPlan.path).toEndWith("/skills/ulw-plan/SKILL.md")
     expect(ultrawork.description).toStartWith("The binding ultrawork-mode directive.")
@@ -311,6 +313,23 @@ describe("bundled skills", () => {
     expect(astGrep.description).toStartWith("Searches and rewrites code by AST shape")
     expect(readFileSync(astGrep.path, "utf8").endsWith(astGrep.content)).toBe(true)
     expect(astGrep.content).toStartWith("\n# ast-grep\n")
+  })
+
+  test("ships every references/ and scripts/ path that the programming SKILL.md names", async () => {
+    // given
+    const host = await plugin()
+    const programming = host.skills().find((skill) => skill.id === "programming")!
+    const skillDir = dirname(programming.path)
+
+    // when
+    const named = [...new Set(programming.content.match(/\b(?:references|scripts)\/[\w./-]*/g))]
+    const missing = named.filter((path) => !existsSync(join(skillDir, path)))
+
+    // then
+    expect(named).toContain("references/testing/junk-classes.md")
+    expect(named).toContain("scripts/typescript/check-test-junk.ts")
+    expect(named.length).toBe(15)
+    expect(missing).toEqual([])
   })
 })
 

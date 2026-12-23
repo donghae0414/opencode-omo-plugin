@@ -220,7 +220,8 @@ oh-my-openagent 커밋 `3979885dd1`의 senpi `packages/senpi-task/src/agents/bui
 | `description` | `src/gate-reviewer/prompt.ts` | match | 원문 그대로이다. |
 | `prompt` 명령 실행 줄 | `src/gate-reviewer/prompt.ts` | adapted | 원문 `When the session routes bash through eval, run commands inside a JS eval cell with `await tool.bash({ command: "..." })`; otherwise use the direct bash tool.` -> `When Code Mode is on, run commands inside a Code Mode `execute` call; otherwise use the direct `shell` tool.` |
 | `prompt` 보고서 경로 줄 | `src/gate-reviewer/prompt.ts` | adapted | 원문 ``Write your report artifact to `<attemptDir>/<goalId>-gate-review.md`, where you read `currentAttemptDir` inside a JS eval cell: ``const { agentToolkit } = await import(`${env("OMO_AGENT_TOOLKIT_SDK_ROOT")}/sdk.js`); const s = await agentToolkit.status(); print(s.result?.currentAttemptDir)`` (`.omo/evidence/ulw/<session>/<goalId>/a<attempt>`); when no ulw-loop plan exists, fall back to `.omo/evidence/<goal>-gate-review.md`.`` -> ``Write your report artifact to `<attemptDir>/<goalId>-gate-review.md`, where you read `currentAttemptDir` with the `ulw_loop` tool: `ulw_loop({ operation: "status" })` returns it as `result.currentAttemptDir` (`.opencode-omo/evidence/ulw/<session>/<goalId>/a<attempt>`); when no ulw-loop plan exists, fall back to `.opencode-omo/evidence/<goal>-gate-review.md`.`` 경로 규칙은 원문과 같다(#48). eval 셀의 SDK 호출만 `ulw_loop` 도구 호출이다(오너 결정 L1). omo처럼 `task` 자식인 검토자의 `status`는 자기 세션에 묶인다(senpi `bash-core.ts`가 `PI_SESSION_ID`를 부른 세션의 id로 둔다). 그래서 부모 계획의 attempt 디렉터리는 부모가 assignment로 넘긴다. 실측(E2E E154): 검토자의 `status`는 `ULW_LOOP_PLAN_MISSING`이었고, 검토자는 부모가 넘긴 attempt 디렉터리에 `<goalId>-gate-review.md`를 썼다. |
-| `prompt`의 나머지 | `src/gate-reviewer/prompt.ts` | match | 원문 그대로이다. `remove-ai-slops`, `programming` 스킬은 "when available"이므로 없으면 프롬프트의 기준을 직접 적용한다. |
+| `prompt`의 나머지 | `src/gate-reviewer/prompt.ts` | match | 원문 그대로이다. `remove-ai-slops`, `programming` 스킬은 "when available"이다. 두 스킬은 번들 스킬이다(아래 [remove-ai-slops 스킬](#remove-ai-slops-스킬), [programming 스킬](#programming-스킬) 절). `disabled_skills`로 숨기면 없는 것이 되고, 그때는 프롬프트의 기준을 직접 적용한다. |
+| 스킬 보기(senpi는 `read`가 있는 에이전트의 시스템 프롬프트에 `<available_skills>`와 각 스킬의 파일 경로를 넣는다, `coding-agent/src/core/system-prompt.ts`) | `src/gate-reviewer/agent.ts` | adapted | opencode는 에이전트 권한이 `skill`을 허용할 때만 스킬 목록(`core/src/skill/instructions.ts`)과 `skill` 도구를 준다. 그래서 `skill`을 허용 목록에 넣는다. 실측(E2E E179, 고치기 전): gate-reviewer가 `skill`로 `programming`·`remove-ai-slops`를 불렀으나 권한이 두 번 모두 거부했다. 한 번은 그 때문에 목표를 지킨 작업을 REJECT로 판정했다. 고친 뒤 E179에서 gate-reviewer는 두 스킬 중 하나 이상을 불러온다. |
 | 이름 `omo-native-gate-reviewer` | `src/gate-reviewer/agent.ts` | adapted | 이 플러그인의 에이전트 id는 `gate-reviewer`이다. senpi처럼 표시 이름을 따로 두지 않는다. |
 | `tools`(`eval`, `read`, `find`, `grep`, `ls`, `bash`, `write`, `lsp_*`) | `src/gate-reviewer/agent.ts`, `src/agents/curated.ts` | adapted | `read`, `glob`, `grep`, `shell`, `write`, Code Mode `execute`, `ulw_loop`, 등록된 `lsp_*`를 허용한다. senpi는 `eval` 셀에서 ulw-loop SDK를 부른다. 이 플러그인에서는 `ulw_loop` 도구이다(#48). opencode는 `write`의 파일 쓰기를 `edit` 권한으로 확인한다. 그래서 `edit`도 허용하고, 그 결과 `edit` 도구도 보인다. `ls` 도구는 opencode에 없다. explore·librarian과 같은 헬퍼로 등록한다. 그래서 전역 `allow`도 목록 밖의 동작을 허용하지 못한다. 거부 메시지는 "read-only"라고 말하지 않는다. `edit` 도구가 보이는 것은 오너 결정이다. 쓰기 범위는 senpi의 `write`와 같다(경로 제한 없음). senpi gate-reviewer에는 경로 규칙이 없다. 그래서 `external_directory`를 허용한다. gate-reviewer는 작업 디렉터리 밖의 notepad(`mktemp -t`)와 증거(`$RUN_TMP`)를 읽을 수 있다. explore·librarian의 나머지 읽기 규칙(`.env` 읽기 `ask`, `subagent` `deny`)은 붙이지 않는다(`readOnly: false`). 그 결과 `subagent`는 전체 거부 규칙과 권한 훅이 거부한다. |
 | `mode: "subagent"`, `executionMode: "in-process"`, `categories: ["deep", "unspecified-high"]`, `variant: "high"` | `src/gate-reviewer/agent.ts` | adapted | senpi처럼 category에서 모델만 가져온다. `deep`, `unspecified-high` 순서로 보고, 꺼지지 않았고 `categories.<이름>.model`이 있는 첫 category의 모델을 쓴다. 플러그인의 `categories`만 본다. opencode 설정의 `agents.deep`, `agents.unspecified-high`는 보지 않는다. senpi처럼 에이전트의 variant `high`가 category의 `variant`보다 우선한다. opencode는 variant를 모델 안에 두므로 고른 모델에 `high`를 넣는다. 그런 category가 없으면 모델이 없고, 호출한 에이전트의 모델과 variant로 실행한다(Category 라우팅 절의 모델 순서). 이때만 senpi와 다르다. senpi는 호출한 모델에도 `high`를 적용하지만, opencode에는 모델 없이 variant만 정하는 에이전트 설정이 없다. opencode 설정의 `agents.gate-reviewer.model`이 이보다 우선한다(README). 실행 모드는 opencode에 없다. 실행 중 다음 category 모델로 넘어가는 fallback은 없다. E2E E33으로 확인한다. |
@@ -256,6 +257,10 @@ oh-my-openagent 커밋 `ceec5ecc4b`의 `packages/senpi-task/src/category/`(`goog
 | `omo-senpi/skills/mass-ulw/`(SKILL.md, `references/` 2개) | `skills/mass-ulw/`, `src/skills/register.ts` | adapted | 아래 [mass-ulw 스킬](#mass-ulw-스킬) 절에 있다. |
 | `shared-skills/skills/ulw-execute/`(senpi 빌드의 변환본) | `skills/ulw-execute/SKILL.md`, `src/skills/register.ts` | adapted | 아래 [ulw-execute 스킬](#ulw-execute-스킬) 절에 있다(#52). |
 | `shared-skills/skills/review-work/`(senpi 빌드의 변환본) | `skills/review-work/SKILL.md`, `src/skills/register.ts` | adapted | 아래 [review-work 스킬](#review-work-스킬) 절에 있다(#53). |
+| `shared-skills/skills/eval-integrity/`(senpi 빌드의 변환본) | `skills/eval-integrity/SKILL.md`, `src/skills/register.ts` | match | 아래 [eval-integrity 스킬](#eval-integrity-스킬) 절에 있다(#55). |
+| `shared-skills/skills/programming/`(senpi 빌드의 변환본, 89파일) | `skills/programming/`, `src/skills/register.ts` | adapted | 아래 [programming 스킬](#programming-스킬) 절에 있다(#55). |
+| `shared-skills/skills/remove-ai-slops/`(senpi 빌드의 변환본) | `skills/remove-ai-slops/SKILL.md`, `src/skills/register.ts` | adapted | 아래 [remove-ai-slops 스킬](#remove-ai-slops-스킬) 절에 있다(#55). |
+| `shared-skills/skills/refactor/`(senpi 빌드의 변환본) | `skills/refactor/SKILL.md`, `src/skills/register.ts` | adapted | 아래 [refactor 스킬](#refactor-스킬) 절에 있다(#55). |
 | 지시문의 ulw-loop·ulw-execute 조건 문단 | `skills/ultrawork/SKILL.md` | match | 원문 그대로이다. |
 | `omo-senpi/skills/ultrawork/SKILL.md` | `skills/ultrawork/SKILL.md`, `src/skills/register.ts`, `src/ultrawork/directive.ts` | adapted | senpi처럼 스킬로 싣는다. frontmatter(`name`, `description`, `metadata`)는 원문 그대로이다. 본문은 위 Ultrawork 절의 지시문 줄 표대로 바꾼 지시문이다. 키워드 훅은 이 본문을 지시문으로 넣는다. 스킬을 불러온 기록에는 다시 넣지 않는다(Ultrawork 동작 표). `references/gpt.md`는 싣지 않는다. |
 | ultrawork·ulw-execute의 프로젝트 폴더(`.omo/plans`, `.omo/ulw-execute/ledger.jsonl`) | `skills/ultrawork/SKILL.md`, `skills/ulw-execute/SKILL.md` | adapted | 경로 문자열만 `.opencode-omo/`로 바꾸었다. ulw-execute 스킬의 Boulder 경로는 이 플러그인이 읽는 `.opencode-omo/boulder.json`이다(`src/boulder/`, 아래 "ulw-execute 스킬" 절). 실제 omo(senpi)와 같은 프로젝트에서 파일이 섞이지 않게 하려고, 이 플러그인이 쓰고 읽는 프로젝트 폴더는 omo의 `.omo/` 대신 `.opencode-omo/`이다(오너 결정). 플러그인은 프로젝트의 `.omo/`를 읽지도 쓰지도 않는다. |
@@ -1123,3 +1128,69 @@ omo 원본 `5579848571`의 `packages/shared-skills/skills/review-work/SKILL.md`(
 | `Senpi` 단어 | 호환 절에만 있음 | 없음 | match | 본문에는 없다. 호환 절과 같이 빠졌다. |
 | 테스트 | 없음(omo-senpi에는 이 스킬 문서의 테스트가 없다) | 없음 | match | 바꾼 것은 문구뿐이다. 훅이나 도구가 다시 읽는 값(ulw-execute의 Boulder 예시 같은 값)이 문구에 없다. 동작은 아래 실제 실행으로 본다. |
 | 실제 실행 | 없음 | `qa/scenarios/e166.ts`(E166, E167) | adapted | 모두 `openai/gpt-6-luna`, 격리한 XDG의 실제 opencode serve 2.5.1이다. 사용자는 스킬 이름만 말한다. 판정은 부모의 `skill`·`shell` 도구 호출, 자식 세션과 그 첫 프롬프트, 마지막 답의 보고서 판정 줄(`Overall Verdict: ...`)이다. E166: 마지막 커밋이 목표(`hello.txt`가 `hello`)를 지킨다. 모델은 `skill` 도구로 review-work를 불러오고, 직접 `shell`로 QA(`git diff HEAD~1`, 파일 바이트 확인, 인접 회귀 확인)를 하고, `gate-reviewer` 자식 하나에 `<review_type>GATE REVIEW</review_type>`와 `<manual_qa_matrix>`가 있는 프롬프트를 주고, `Overall Verdict: PASSED`(Gate review APPROVE)로 끝냈다. 첫 실행에서 모델은 `REVIEW PASSED`가 아니라 Phase 4 보고서 형식의 `## Overall Verdict: PASSED`로 답했다(실측). 그래서 시나리오는 그 줄을 판정한다. E167: 커밋이 목표를 어긴다(`goodbye`). 모델은 QA FAIL 행 뒤에 gate reviewer를 시작하지 않고 `Overall Verdict: FAILED`로 끝냈다(Phase 1의 "Any FAIL ends the review here"). 두 실행 모두 `oracle`을 부르지 않았다. |
+
+## eval-integrity 스킬
+
+omo 원본 `5579848571`의 `packages/shared-skills/skills/eval-integrity/`를 senpi 빌드(`packages/omo-senpi/plugin/scripts/sync-skills.mjs`)가 바꾼 변환본과 비교한다. senpi가 싣는 것은 이 변환본이다. 변환본은 그 커밋에서 빌드 스크립트를 그대로 실행해서 얻었다(워크스페이스 의존성 `@oh-my-opencode/shared-skills`는 같은 커밋의 `packages/shared-skills`를 가리키게 했다). 변환본은 원문과 같다(107줄). 이 플러그인의 파일도 같다.
+
+| 항목 | omo 원문 | 이 플러그인 | 상태 | 이유 |
+|---|---|---|---|---|
+| `SKILL.md` 전체 | 같음 | 같음 | match | 원문 그대로이다(확정 X13). 도구 의존이 없는 판정 기준 문서이다. `review-work`·`data-scientist`를 가리키는 줄은 경로 안내이다. data-scientist는 아직 이 플러그인에 없다(조사 문서의 "when available" 규칙). |
+| 등록 | `plugin-artifacts.ts`의 `skills/eval-integrity/` | `skills/eval-integrity/`, `src/skills/register.ts` | adapted | `BUNDLED_SKILLS`에 `eval-integrity`을 넣는다. 다른 번들 스킬과 같이 목록에 있고(E2E E175), `skill` 도구와 `task`·`workflow`의 `load_skills`로 불러오고, `disabled_skills`·`enabled_skills`가 숨긴다(E2E E178). |
+| 명령 `/eval-integrity` | omo-senpi `skill-commands`가 번들 스킬마다 맨 명령을 둔다 | 없음 | skipped | 스킬 문구가 쓰는 명령만 등록한다(위 ulw-plan 스킬의 "등록과 명령" 절, 오너 결정). |
+
+## programming 스킬
+
+omo 원본 `5579848571`의 `packages/shared-skills/skills/programming/`를 senpi 빌드(`packages/omo-senpi/plugin/scripts/sync-skills.mjs`)가 바꾼 변환본과 비교한다. senpi가 싣는 것은 이 변환본이다. 변환본은 그 커밋에서 빌드 스크립트를 그대로 실행해서 얻었다(워크스페이스 의존성 `@oh-my-opencode/shared-skills`는 같은 커밋의 `packages/shared-skills`를 가리키게 했다). 원문 95파일 중 senpi 빌드는 89파일을 싣는다. 빌드의 파일 거르기(`skill-source-filter.mjs`)가 `*.test.ts` 6개(`scripts/scaffolders.test.ts`, `scripts/rust/check-no-excuse-rules.test.ts`, `scripts/typescript/`의 `check-no-excuse-rules.test.ts`·`check-test-junk.test.ts`·`mutation-proof.test.ts`·`new-project.test.ts`)를 뺀다. 이 플러그인도 그 89파일을 싣는다.
+
+| 항목 | omo 원문 | 이 플러그인 | 상태 | 이유 |
+|---|---|---|---|---|
+| `SKILL.md`, `references/`, `scripts/`(89파일) | 변환본 | 같음 | match | 확정 X14. 변환본은 원문과 빈 줄만 다르다(빌드가 연속 빈 줄을 하나로 줄임: `references/python/`의 4파일). 스크립트의 실행 권한(`check-no-excuse-rules.sh` 2개)도 같다. 스크립트는 `uv`·`bun`·Go·Rust 도구로 셸에서 돈다. |
+| `references/rust-ub/README.md`의 호환 절 | senpi 빌드가 넣음. 원문의 `ANY Rust task (not just audits)`가 `task (` 패턴과 맞아서 들어간다 | 없음 | adapted | 확정 X3. 절을 빼면 원문과 같다. |
+| `test` 파일 6개 | 원문에 있음 | 없음 | match | senpi도 싣지 않는다(위). 그래서 이 저장소의 `bun test`가 스킬 스크립트의 테스트를 돌리지 않는다. |
+| `frontend`·`visual-qa` 언급(`SKILL.md`) | 같음 | 같음 | match | 원문 그대로이다. 두 스킬은 아직 이 플러그인에 없다("when available" 규칙). |
+| `git`·`github` 언급(`SKILL.md` 69행) | 같음 | 같음 | match | 원문 그대로이다. 두 스킬은 아직 이 플러그인에 없다("when available" 규칙). |
+| `data-scientist` 언급(`references/python/data-processing.md` 22행, 133행) | 같음 | 같음 | match | 원문 그대로이다. 이 스킬은 아직 이 플러그인에 없다("when available" 규칙). |
+| `scripts/typescript/oxc/lint/oxlint-plugin/LICENSE`(MIT, T3 Tools Inc.) | 같음 | 같음 | match | 그대로 싣는다. NOTICE.md와 README의 라이선스 문장에 적었다. |
+| 등록 | `plugin-artifacts.ts`의 `skills/programming/` | `skills/programming/`, `src/skills/register.ts` | adapted | `BUNDLED_SKILLS`에 `programming`을 넣는다. 다른 번들 스킬과 같이 목록에 있고(E2E E175), `skill` 도구와 `task`·`workflow`의 `load_skills`로 불러오고, `disabled_skills`·`enabled_skills`가 숨긴다(E2E E178). |
+| 명령 `/programming` | omo-senpi `skill-commands`가 번들 스킬마다 맨 명령을 둔다 | 없음 | skipped | 스킬 문구가 쓰는 명령만 등록한다(위 ulw-plan 스킬의 "등록과 명령" 절, 오너 결정). |
+| gate-reviewer 프롬프트의 `programming` | `load or consult remove-ai-slops and programming when available` | 같음 | match | 이제 이 스킬이 있다. gate-reviewer가 스킬을 보는 방법은 위 Gate reviewer 절의 `skill` 행에 있다(E2E E179). |
+
+## remove-ai-slops 스킬
+
+omo 원본 `5579848571`의 `packages/shared-skills/skills/remove-ai-slops/`를 senpi 빌드(`packages/omo-senpi/plugin/scripts/sync-skills.mjs`)가 바꾼 변환본과 비교한다. senpi가 싣는 것은 이 변환본이다. 변환본은 그 커밋에서 빌드 스크립트를 그대로 실행해서 얻었다(워크스페이스 의존성 `@oh-my-opencode/shared-skills`는 같은 커밋의 `packages/shared-skills`를 가리키게 했다). 원문 349줄, 변환본 367줄(호환 절 18줄), 이 플러그인 349줄이다.
+
+| 항목 | omo 원문 | 이 플러그인 | 상태 | 이유 |
+|---|---|---|---|---|
+| 절 `## Senpi Harness Tool Compatibility` | senpi 빌드가 넣음(본문에 `task(`·`call_omo_agent(`·`background_output(` 같은 예시가 있으면 넣는다, `senpi-compatibility-guidance.mjs`) | 없음 | adapted | 확정 X3. 본문의 예시를 이 플러그인의 도구 이름으로 바꾸었으므로 바꾸는 표가 필요 없다(ulw-plan·ulw-execute·review-work 스킬 절과 같은 결정). |
+| Phase 4 배치 규칙 4번 | ``collect each result via `background_output(task_id=...)`.`` | ``collect each result via `task_output(task_id=...)`.`` | adapted | 확정 X3(`background_output` -> `task_output`). 이 플러그인의 `task_output` 인자도 `task_id`이다. |
+| Phase 4 파일별 `task(category="deep", load_skills=["remove-ai-slops"], run_in_background=true, description=..., prompt=...)` | 같음 | 같음 | match | worker `task`는 이 플러그인의 `task` 인자와 같다(확정 X3의 category 행). |
+| `$omo:remove-ai-slops`, `// @allow`(comment-checker 표시) | 같음 | 같음 | match | 원문 그대로이다. 실행할 스킬 이름은 원문도 `remove-ai-slops`라고 적는다. 이 플러그인의 comment-checker(#13)도 같은 바이너리이다. |
+| `programming/references/testing/junk-classes.md` 경로 | 같음 | 같음 | match | 이 PR에서 programming 스킬을 같이 싣는다. |
+| `Senpi` 단어 | 호환 절에만 있음 | 없음 | match | 본문에는 없다. |
+| 등록 | `plugin-artifacts.ts`의 `skills/remove-ai-slops/` | `skills/remove-ai-slops/`, `src/skills/register.ts` | adapted | `BUNDLED_SKILLS`에 `remove-ai-slops`을 넣는다. 다른 번들 스킬과 같이 목록에 있고(E2E E175), `skill` 도구와 `task`·`workflow`의 `load_skills`로 불러오고, `disabled_skills`·`enabled_skills`가 숨긴다(E2E E178). |
+| 명령 `/remove-ai-slops` | omo-senpi `skill-commands`가 번들 스킬마다 맨 명령을 둔다 | 없음 | skipped | 스킬 문구가 쓰는 명령만 등록한다(위 ulw-plan 스킬의 "등록과 명령" 절, 오너 결정). |
+| 실제 실행 | 없음 | `qa/scenarios/e175.ts`(E176) | adapted | 모델이 `skill` 도구로 이 스킬을 불러온다. 결과에 호환 절과 `background_output(`이 없고 `task_output(task_id=...)` 문장이 있다. |
+
+## refactor 스킬
+
+omo 원본 `5579848571`의 `packages/shared-skills/skills/refactor/`를 senpi 빌드(`packages/omo-senpi/plugin/scripts/sync-skills.mjs`)가 바꾼 변환본과 비교한다. senpi가 싣는 것은 이 변환본이다. 변환본은 그 커밋에서 빌드 스크립트를 그대로 실행해서 얻었다(워크스페이스 의존성 `@oh-my-opencode/shared-skills`는 같은 커밋의 `packages/shared-skills`를 가리키게 했다). 원문 755줄, 변환본 772줄, 이 플러그인 616줄이다. 원문은 TypeScript 템플릿 문자열(`export const REFACTOR_TEMPLATE = `...``)을 그대로 담은 파일이라 역따옴표가 `\`` 꼴이다. senpi도 그대로 싣는다. 이 플러그인도 바꾸지 않는다.
+
+| 항목 | omo 원문 | 이 플러그인 | 상태 | 이유 |
+|---|---|---|---|---|
+| 절 `## Senpi Harness Tool Compatibility` | senpi 빌드가 넣음(본문에 `task(`·`call_omo_agent(`·`background_output(` 같은 예시가 있으면 넣는다, `senpi-compatibility-guidance.mjs`) | 없음 | adapted | 확정 X3. 본문의 예시를 이 플러그인의 도구 이름으로 바꾸었으므로 바꾸는 표가 필요 없다(ulw-plan·ulw-execute·review-work 스킬 절과 같은 결정). |
+| Phase 1.1의 탐색 에이전트 5개와 Phase 3.2의 1개 | ``Fire ALL of these simultaneously using \`call_omo_agent\`:``, `call_omo_agent(subagent_type="explore", run_in_background=..., prompt=...)` | ``using \`task\`:``, `task(subagent_type="explore", run_in_background=..., prompt=...)` | adapted | 확정 X3(`call_omo_agent(subagent_type=...)` -> `task`의 `subagent_type`). 인자는 이 플러그인의 `task` 인자와 같다. |
+| Phase 1.3 결과 모으기 | `background_output(task_id="[agent_1_id]")` 2줄 | `task_output(task_id="[agent_1_id]")` 2줄 | adapted | 확정 X3. |
+| Phase 4.1 계획 호출 | `Task(subagent_type="plan", ...)` | `task(category="deep", ...)` | adapted | `plan` -> `category="deep"`은 senpi 빌드의 변환이다(확정 X8, `senpi-skill-roster-overlay.mjs`). 도구 이름 `Task`는 이 플러그인의 `task` 도구로 적었다(확정 X3). |
+| `Consult oracle agent for help`, 에이전트 목록의 `oracle` 행 | 원문 | ``Consult a `deep` task for help``, `` `deep` category: Read-only consultation ...`` | adapted | senpi 빌드의 변환이다(확정 X8). |
+| 에이전트 목록의 `` `plan`: Detailed refactoring plan generation `` | 같음 | 같음 | match | senpi 빌드도 바꾸지 않는다. Phase 4.1의 호출은 위 행처럼 `deep` category이다. |
+| Phase 5.1 이름 바꾸기 예시 | `lsp_prepare_rename(filePath, line, character)  // Validate rename is possible`, `lsp_rename(filePath, line, character, newName)  // Execute rename` | `lsp_find_references(filePath, line, character, includeDeclaration=true)  // Find every usage, including the declaration`, `edit(filePath, oldString, newString)  // Change each usage; for many same-shaped sites, ast_grep_rewrite` | adapted | 오너 결정 Q3. 이 플러그인에는 rename 도구가 없다(harness-status LSP 표의 rename 행, `제외`). 사용처를 `lsp_find_references`로 모두 찾고 `edit`(같은 모양이 많으면 `ast_grep_rewrite`)으로 바꾼다. 다른 LSP 도구 4개와 `ast_grep_*`는 이 플러그인에 있다. |
+| Tool Usage Philosophy의 Safe refactoring 줄 | ``\`lsp_prepare_rename\` → \`lsp_rename\` for symbol renames`` | ``\`lsp_find_references\` → \`edit\` (or \`ast_grep_rewrite\`) for symbol renames`` | adapted | 오너 결정 Q3. |
+| Phase 5.2 검증 예시 | `bash("bun test")`, `bash("tsc --noEmit")` | `shell("bun test")`, `shell("tsc --noEmit")` | adapted | `bash` -> `shell`(오너 결정, 위 Gate reviewer 절의 명령 실행 줄과 같음). 코드 블록 언어 표시 ```` ```bash ````는 그대로 둔다. |
+| `export const REFACTOR_TEAM_MODE_ADDENDUM`(`# Team Mode Protocol (active when team_* tools are present)`부터 파일 끝까지, 원문 618~755줄) | 원문 | 없음 | skipped | 확정 N1(team 절은 뺀다)과 X6. team 도구가 없다(harness-status team 행, 미정). 이 절은 "Team mode is enabled for this session"이라고 말하고 Phase 4~6을 덮어쓰므로 남기면 없는 `team_*` 도구를 부르게 한다. Q3의 나머지 두 줄(원문 640행 `quick` 분류의 `LSP rename`, 673행 팀 멤버 프롬프트)과 X6의 team-ineligible 문장, `.omo/teams/refactor-squad/config.json` 경로가 이 절 안에 있어서 같이 빠졌다. team 도구를 옮길 때 원문으로 되돌린다. |
+| `python3 scripts/ast_grep_helper.py`(ast-grep 스킬 디렉터리에서), `sg` | 같음 | 같음 | match | 이 플러그인의 ast-grep 스킬에 `scripts/`가 있다. |
+| `/refactor` 사용법(`## Usage`)과 `$ARGUMENTS` | 같음 | 같음 | match | 원문 그대로이다. 명령은 등록하지 않는다(아래 명령 행). 사용자는 스킬 이름을 말하거나 스킬을 첨부한다. |
+| `Senpi` 단어 | 호환 절에만 있음 | 없음 | match | 본문에는 없다. |
+| 등록 | `plugin-artifacts.ts`의 `skills/refactor/` | `skills/refactor/`, `src/skills/register.ts` | adapted | `BUNDLED_SKILLS`에 `refactor`을 넣는다. 다른 번들 스킬과 같이 목록에 있고(E2E E175), `skill` 도구와 `task`·`workflow`의 `load_skills`로 불러오고, `disabled_skills`·`enabled_skills`가 숨긴다(E2E E178). |
+| 명령 `/refactor` | omo-senpi `skill-commands`가 번들 스킬마다 맨 명령을 둔다 | 없음 | skipped | 스킬 문구가 쓰는 명령만 등록한다(위 ulw-plan 스킬의 "등록과 명령" 절, 오너 결정). |
+| 실제 실행 | 없음 | `qa/scenarios/e175.ts`(E177) | adapted | `task`의 `load_skills: ["refactor"]`로 만든 자식의 첫 프롬프트에 이 본문이 있다. Q3의 두 줄이 있고 `lsp_rename`, `lsp_prepare_rename`, `Team Mode Protocol`, `team_create`, 호환 절이 없다. |

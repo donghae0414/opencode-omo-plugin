@@ -10,7 +10,7 @@ import { children, firstUserText } from "./e113.ts"
 // E166·E167은 review-work 스킬 원문(senpi 빌드 변환본)을 실제 opencode serve에서 본다. 사용자는 스킬 이름만 말하고, 모델이 `skill` 도구로
 // 스킬을 불러온다. 판정은 모델의 도구 호출(`skill`, `shell`), 자식 세션과 그 첫 프롬프트, 마지막 답의 판정 줄로 한다.
 
-const QUIET = "Nobody will answer questions in this run: do not call the question tool. Review the last commit in place, " +
+export const QUIET = "Nobody will answer questions in this run: do not call the question tool. Review the last commit in place, " +
   "in this working directory (no pull request, no extra worktree)."
 
 // 스킬의 판정 형식을 모두 받는다. Phase 4 보고서 틀의 `Overall Verdict: PASSED`(실측: E166 첫 실행의 모델은 이 형식으로 답했다),
@@ -31,7 +31,7 @@ function lastAnswer(messages: readonly SessionMessageInfo[]) {
  * 검토할 작업을 커밋으로 만든다. 스킬은 `git diff HEAD~1`로 바뀐 파일을 모은다. 그래서 첫 커밋과 작업 커밋 두 개를 둔다.
  * 격리한 HOME에는 git 사용자가 없으므로 저장소 설정에 둔다(E163과 같음).
  */
-async function commitWork(host: QaHost, content: string) {
+export async function commitWork(host: QaHost, content: string) {
   const work = host.env.work
   await Bun.$`git -C ${work} config user.name qa`.quiet()
   await Bun.$`git -C ${work} config user.email qa@example.invalid`.quiet()
@@ -45,7 +45,7 @@ async function commitWork(host: QaHost, content: string) {
  * 부모의 마지막 답에 판정 줄이 생길 때까지 기다린다. gate reviewer는 백그라운드 자식이므로 부모는 자식을 시작한 뒤 쉬고, 자식의 보고가
  * 부모를 다시 깨운다. 부모와 자식이 모두 쉬는데 판정 줄이 없는 상태가 `STALL_MS` 동안 이어지면 기한을 기다리지 않고 실패한다.
  */
-async function review(host: QaHost, session: Session, text: string) {
+export async function review(host: QaHost, session: Session, text: string) {
   await host.client.session.prompt({ sessionID: session.sessionID, text }, host.options)
   let stalledSince: number | undefined
   const outcome = await until(async () => {
