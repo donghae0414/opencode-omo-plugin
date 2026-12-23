@@ -36,17 +36,6 @@ export function isGitSkillName(name: string): boolean {
   return resolveSkillAlias(name.toLowerCase()) === GIT_SKILL_NAME
 }
 
-/** `"VAR=value VAR2=value2"`를 키와 값으로 나눈다. 값은 이미 검사한 셸 안전 형식이다(`src/options.ts`). */
-export function parseBashEnvPrefix(prefix: string): Record<string, string> {
-  const result: Record<string, string> = {}
-  for (const pair of prefix.trim().split(/\s+/)) {
-    const eqIndex = pair.indexOf("=")
-    if (eqIndex === -1) continue
-    result[pair.slice(0, eqIndex)] = pair.slice(eqIndex + 1)
-  }
-  return result
-}
-
 function buildAttributedCommitExample(commandPrefix: string, footerText: string | undefined, includeCoAuthor: boolean): string {
   return [
     commandPrefix === "" ? "git" : `${commandPrefix} git`,

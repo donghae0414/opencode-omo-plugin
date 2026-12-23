@@ -1,6 +1,6 @@
 import type { Plugin } from "@opencode/plugin"
 import { safeHook, type Log, type Warn } from "../hooks"
-import type { Settings } from "../options"
+import type { GitMasterSettings, Settings } from "../options"
 import type { Notice } from "../goal/notice"
 import { workflowRpc } from "../rpc"
 import type { SkillInvocationState } from "../plan-gate/guard"
@@ -39,6 +39,11 @@ type Dependencies = {
   readonly hiddenSkills: () => readonly ReturnType<typeof readBundledSkill>[]
 }
 
+/** omo task 스킬 로더(`task-skill-loader.ts`)처럼 `load_skills`의 git 스킬에 `git_master` 설정을 더하는 로더이다. `task`와 `workflow`가 같이 쓴다. */
+export function workflowSkillLoader(gitMaster: GitMasterSettings) {
+  return (catalog: Parameters<typeof createFsSkillLoader>[0]) => withGitMasterSettings(createFsSkillLoader(catalog), gitMaster)
+}
+
 export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, deps: Dependencies) {
   const projectDir = ctx.location.directory
   let holdChanged = (_sessionID: string, _change: SessionHoldChange): void => undefined
@@ -65,8 +70,7 @@ export async function registerWorkflow(ctx: Plugin.Context, settings: Settings, 
     },
   })
   const bundled = BUNDLED_SKILLS.map(readBundledSkill)
-  // omo task 스킬 로더(`task-skill-loader.ts`)처럼 `load_skills`의 git 스킬에 `git_master` 설정을 더한다.
-  const loader = (catalog: Parameters<typeof createFsSkillLoader>[0]) => withGitMasterSettings(createFsSkillLoader(catalog), settings.gitMaster)
+  const loader = workflowSkillLoader(settings.gitMaster)
   let loadSkills = loader({ catalog: bundled })
   // 스킬을 요청한 시작과 수정만 호스트 목록을 읽는다. 복구는 이전에 보관한 스냅샷을 쓴다.
   const refreshSkills = async () => {

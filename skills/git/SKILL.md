@@ -5,7 +5,7 @@ description: "Local git: commit, push, worktree, base sync, rebase/squash/fixup,
 
 # Git
 
-Load this skill with the skill tool or `load_skills`, because those paths apply the user's git settings and a plain `read` of this file does not.
+Load this skill with the skill tool, the read tool, or `load_skills`, because those paths apply the user's git settings and a `read` inside a Code Mode script does not.
 
 Local git: state, commits, worktrees, base sync, history rewrite, push, history questions. Anything on GitHub itself (pull requests, checks, issues, merging) is the `github` skill; hand it the head SHA you pushed.
 

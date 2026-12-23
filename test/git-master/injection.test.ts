@@ -94,6 +94,14 @@ test("load_skills puts the block and the directive only into the git skill and r
   expect(withGitMasterSettings(loader, GIT_MASTER_DEFAULTS)(["refactor"], "/repo").prepend).toBe("old")
 })
 
+test("load_skills does not append a second directive to a git skill body that already has one", () => {
+  const directive = resolveGitMasterSkillAdditions(settings({ include_co_authored_by: true }))?.directive ?? ""
+  const loader: SkillLoader = () => ({ prepend: "", resolved: ["git"], missing: [], skills: [{ name: "git", content: `body\n\n${directive}` }] })
+  const [gitSkill] = withGitMasterSettings(loader, settings({ include_co_authored_by: true }))(["git"], "/repo").skills ?? []
+  expect(gitSkill?.content.split("<commit_attribution>").length).toBe(2)
+  expect(gitSkill?.content.endsWith(directive)).toBe(true)
+})
+
 test("git_master defaults to the GIT_MASTER=1 prefix and no co-author, and a malformed prefix keeps the default", () => {
   const problems: string[] = []
   expect(readSettings({}, (problem) => problems.push(problem)).gitMaster).toEqual({
