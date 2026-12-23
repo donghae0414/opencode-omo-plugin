@@ -27,6 +27,7 @@ export class RenderError extends Error {
 
 const STRESS_TOKEN = "Unbrokencontentstresstoken".repeat(12)
 
+// 이 플러그인: 원문은 끝이 `})();`이다. Bun.WebView의 Chrome 백엔드(darwin이 아닌 모든 OS)는 끝에 `;`가 있는 식을 evaluate에서 거부하므로 `;`를 뺐다(오너 결정).
 export const CONTENT_STRESS_SCRIPT = `(() => {
 	const token = ${JSON.stringify(STRESS_TOKEN)};
 	for (const el of document.querySelectorAll("body *")) {
@@ -35,4 +36,4 @@ export const CONTENT_STRESS_SCRIPT = `(() => {
 		if (["SCRIPT", "STYLE", "TEXTAREA", "OPTION", "TITLE"].includes(el.tagName)) continue;
 		last.textContent = last.textContent + " " + token;
 	}
-})();`
+})()`

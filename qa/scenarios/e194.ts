@@ -60,10 +60,10 @@ function pngPair() {
   return { reference: encodeRgbaPng(size, size, white), actual: encodeRgbaPng(size, size, marked) }
 }
 
-/** detect 규칙에 걸리지 않는 작은 페이지이다. 실측(스모크)에서 detect CLI는 0 finding, 종료 코드 0이었다. */
+/** detect 규칙에 걸리지 않는 작은 페이지이다. 실측(스모크)에서 `--reflow`로 돌린 detect CLI는 0 finding, 종료 코드 0이었다. */
 const CLEAN_PAGE = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, " +
   "initial-scale=1\"><title>Settings</title><style>body{font-family:Georgia,serif;margin:0;padding:24px;color:#111;background:#fff;" +
-  "line-height:1.5}main{max-width:40rem;margin:0 auto}h1{font-size:2rem;margin:0 0 16px}h2{font-size:1.5rem;margin:32px 0 8px}" +
+  "line-height:1.5;overflow-wrap:anywhere}main{max-width:40rem;margin:0 auto}h1{font-size:2rem;margin:0 0 16px}h2{font-size:1.5rem;margin:32px 0 8px}" +
   "p{font-size:1rem;margin:0 0 16px}</style></head><body><main><h1>Settings</h1><h2>Profile</h2><p>Your name appears on shared " +
   "documents.</p></main></body></html>"
 
@@ -100,18 +100,18 @@ export async function e195(host: QaHost) {
   check(/"diffRatio":\s*0\.0625/.test(run.text) && /"similarityScore":/.test(run.text), "the CLI output has no diffRatio 0.0625 verdict")
 }
 
-// E196: 모델이 frontend를 불러와 detect 스크립트(`bun <스킬>/scripts/detect/cli.ts`, Bun.WebView)를 셸에서 작은 페이지에 돌린다. 명령은
+// E196: 모델이 frontend를 불러와 detect 스크립트(`bun <스킬>/scripts/detect/cli.ts --reflow`, Bun.WebView)를 셸에서 작은 페이지에 돌린다. 명령은
 // 종료 코드 0이고 결과에 detect 요약 줄(`frontend-detect: 0 finding(s)`) 또는 JSON 결과가 있다.
 export async function e196(host: QaHost) {
   await writeFile(join(host.env.work, "page.html"), CLEAN_PAGE)
   const session = await host.createSession()
   await host.plugin()
   await host.prompt(session, "Load the frontend skill with the skill tool and read its detect reference. Then run the skill's " +
-    "detect CLI with bun on page.html in the project root, through the shell tool. Reply with the number of findings.")
+    "detect CLI with bun and its --reflow flag on page.html in the project root, through the shell tool. Reply with the number of findings.")
   const runs = await recordShellRuns(host, session, "frontend")
-  const run = runs.find((item) => /\bbun\s+(?:run\s+)?\S*scripts\/detect\/cli\.ts\b/.test(item.command) &&
+  const run = runs.find((item) => /\bbun\s+(?:run\s+)?\S*scripts\/detect\/cli\.ts\b/.test(item.command) && /--reflow\b/.test(item.command) &&
     `${item.workdir} ${item.command}`.includes("frontend"))
-  check(run !== undefined, `no shell call ran bun <skill>/scripts/detect/cli.ts: ${JSON.stringify(runs.map((item) => item.command))}`)
+  check(run !== undefined, `no shell call ran bun <skill>/scripts/detect/cli.ts --reflow: ${JSON.stringify(runs.map((item) => item.command))}`)
   check(run.exit === 0, `the detect CLI exited with ${run.exit}: ${run.text.slice(0, 500)}`)
   check(/frontend-detect: 0 finding\(s\)/.test(run.text) || /^\s*\[\s*\]\s*$/m.test(run.text), "the detect CLI printed no result")
 }
