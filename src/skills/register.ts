@@ -24,8 +24,12 @@ function withSkillDir(id: string, content: string, directory: string): string {
 
 // opencode의 스킬 파일 파서(core/src/config/plugin/skill-file.ts)처럼 id는 디렉터리 이름, 본문은 frontmatter 뒤이다.
 // 번들 스킬의 frontmatter는 `key: value` 줄만 사용한다. 큰따옴표 값은 JSON 문자열이다.
+export function bundledSkillPath(id: string): string {
+  return fileURLToPath(new URL(`../../skills/${id}/SKILL.md`, import.meta.url))
+}
+
 export function readBundledSkill(id: string): SkillInfo {
-  const path = fileURLToPath(new URL(`../../skills/${id}/SKILL.md`, import.meta.url))
+  const path = bundledSkillPath(id)
   const text = readFileSync(path, "utf8")
   const match = FRONTMATTER.exec(text)
   if (match === null) throw new Error(`bundled skill ${id} has no frontmatter`)

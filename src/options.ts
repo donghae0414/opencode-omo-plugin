@@ -42,6 +42,8 @@ export type Settings = {
   readonly ulwLoop: boolean
   /** omo의 `omo-senpi-ulw-execute-continuation-disabled` 플래그이다. false이면 ulw-execute 계속 진행과 입력 steering 리마인더를 끈다. */
   readonly ulwExecute: boolean
+  /** omo의 `omo-senpi-skill-pointers-disabled` 플래그이다. false이면 mass-ulw, ulw-plan, ulw-loop 스킬 포인터를 넣지 않는다. */
+  readonly skillPointers: boolean
   /** omo `evidence.retention_days`이다. 세션 시작 때 이보다 오래된 `.opencode-omo/evidence/` 폴더를 지운다. 0이면 끈다. */
   readonly evidenceRetentionDays: number
   /** category 이름별 설정이다. 설정이 없는 category는 키가 없다. */
@@ -719,7 +721,7 @@ function readSkillFilter(options: PluginOptions | undefined, report: (problem: s
 }
 
 /**
- * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `disabled_skills`, `enabled_skills`, `keyword_detector`, `todo_fanout_reminder`, `ulw_loop`, `ulw_execute`, `evidence_retention_days`, `categories`, `exclude_models`, `memory`, `task`, `agents`, `git_master`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
+ * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `disabled_skills`, `enabled_skills`, `keyword_detector`, `todo_fanout_reminder`, `ulw_loop`, `ulw_execute`, `skill_pointers`, `evidence_retention_days`, `categories`, `exclude_models`, `memory`, `task`, `agents`, `git_master`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
  */
 export function readSettings(options: PluginOptions | undefined, report: (problem: string) => void): Settings {
   const lsp = options?.lsp
@@ -745,6 +747,8 @@ export function readSettings(options: PluginOptions | undefined, report: (proble
   if (ulwLoop !== undefined && typeof ulwLoop !== "boolean") report('option "ulw_loop" must be true or false')
   const ulwExecute = options?.ulw_execute
   if (ulwExecute !== undefined && typeof ulwExecute !== "boolean") report('option "ulw_execute" must be true or false')
+  const skillPointers = options?.skill_pointers
+  if (skillPointers !== undefined && typeof skillPointers !== "boolean") report('option "skill_pointers" must be true or false')
   return {
     lsp: { enabled, diagnostics },
     disabledTools: new Set(disabledTools),
@@ -753,6 +757,7 @@ export function readSettings(options: PluginOptions | undefined, report: (proble
     todoFanoutReminder: fanout !== false,
     ulwLoop: ulwLoop !== false,
     ulwExecute: ulwExecute !== false,
+    skillPointers: skillPointers !== false,
     evidenceRetentionDays: readEvidenceRetentionDays(options?.evidence_retention_days),
     categories: readCategories(options?.categories, report),
     excludeModels: readExcludeModels(options?.exclude_models, report),

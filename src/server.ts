@@ -36,6 +36,7 @@ import { createTodoReader } from "./todo/reader.ts"
 import { addTaskSection } from "./todo/system.ts"
 import { registerTodoTool } from "./todo/tool.ts"
 import { createUltraworkMarker, injectUltrawork } from "./ultrawork/inject.ts"
+import { createSkillPointerMarker, injectSkillPointers } from "./skill-pointers/inject.ts"
 import { registerUlwExecuteContinuation } from "./ulw-execute/continuation.ts"
 import { registerUlwLoopContinuation } from "./ulw-loop/continuation.ts"
 import { registerUlwLoop } from "./ulw-loop/register.ts"
@@ -183,6 +184,11 @@ export async function setupPlugin(host: PluginContext, options: PluginOptions = 
     await ctx.session.hook("prompt", safeHook(options.warn, createUltraworkMarker(ctx.session)))
     await ctx.session.hook("context", safeHook(options.warn, injectUltrawork))
     if (settings.todoFanoutReminder) await registerTodoFanoutReminder(ctx, { warn: options.warn, log: options.log ?? log })
+  }
+  // omo 컴포넌트 순서(ultrawork, skill-pointers)와 같다. 같은 메시지 앞에는 지시문, 포인터, 사용자 메시지 순서로 놓인다.
+  if (settings.skillPointers) {
+    await ctx.session.hook("prompt", safeHook(options.warn, createSkillPointerMarker(ctx)))
+    await ctx.session.hook("context", safeHook(options.warn, injectSkillPointers))
   }
   // omo 컴포넌트 순서(ultrawork, ulw-execute 계속 진행, ulw-loop)와 같다. ultrawork 표시 뒤에 등록해서 steering 리마인더의 `ulw-execute`
   // 문장을 ultrawork 키워드로 읽지 않게 한다. `ulw_execute: false`이면 계속 진행과 입력 steering 리마인더를 끈다.
