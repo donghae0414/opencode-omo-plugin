@@ -84,15 +84,23 @@ export async function e208(host: QaHost) {
   check(settled === "stale-epoch", `the held idle did not end with a stale-epoch skip: ${String(settled)}`)
 }
 
-// E209: 대조군이다. 게이트에서 기다린 idle 처리기 사이에 아무 입력도 없으면 계속 진행은 그대로 들어간다.
+// E209: 대조군이다. 게이트에서 기다린 idle 처리기 사이에 아무 입력도 없으면 계속 진행은 그대로 들어간다. 첫 턴은 assistant 메시지가
+// 여러 개일 수 있고, 같은 idle에서 앞서 도는 훅(todo backstop)의 synthetic이 먼저 올 수 있다(실측: `[user, assistant, assistant, todo, ulw, ...]`).
+// 그래서 첫 턴 뒤 다음 assistant 메시지 전까지의 묶음에 ulw-loop 계속 진행이 있는지 본다.
 export async function e209(host: QaHost) {
   const session = await prepare(host)
   await holdIdle(host, session, "E209-FIRST")
   release(session)
   await host.idle(session)
 
-  const { messages, list } = await kinds(host, session, "transcript")
-  const firstAt = messages.findIndex((message) => message.type === "assistant")
-  check(firstAt >= 0 && list[firstAt + 1] === "ulw", `the held idle did not continue right after the first reply: ${JSON.stringify(list)}`)
+  const { list } = await kinds(host, session, "transcript")
+  const firstAt = list.indexOf("assistant")
+  check(firstAt >= 0, `the first turn has no reply: ${JSON.stringify(list)}`)
+  let batchAt = firstAt
+  while (list[batchAt] === "assistant") batchAt += 1
+  const nextReply = list.indexOf("assistant", batchAt)
+  const batch = list.slice(batchAt, nextReply < 0 ? undefined : nextReply)
+  host.observations.heldIdleBatch = batch
+  check(batch.includes("ulw"), `the held idle did not continue right after the first turn: ${JSON.stringify(list)}`)
   check(await staleEpochs(host, "skips") === 0, "a stale-epoch skip was logged without any interleaving input")
 }
