@@ -118,6 +118,7 @@ import { E168_OPTIONS, E169_OPTIONS, E170_OPTIONS, E171_OPTIONS, E172_OPTIONS, E
 import { E178_OPTIONS, e175, e176, e177, e178, e179 } from "./scenarios/e175.ts"
 import { E184_OPTIONS, E185_OPTIONS, E187_OPTIONS, e180, e181, e182, e183, e184, e185, e186, e187 } from "./scenarios/e180.ts"
 import { e188, e189, e190, e191, e192, e193 } from "./scenarios/e188.ts"
+import { E198_OPTIONS, e194, e195, e196, e197, e198 } from "./scenarios/e194.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
@@ -145,6 +146,7 @@ const scenarios = {
   E175: e175, E176: e176, E177: e177, E178: e178, E179: e179,
   E180: e180, E181: e181, E182: e182, E183: e183, E184: e184, E185: e185, E186: e186, E187: e187,
   E188: e188, E189: e189, E190: e190, E191: e191, E192: e192, E193: e193,
+  E194: e194, E195: e195, E196: e196, E197: e197, E198: e198,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12는 일부 시나리오만 실행한다. 기본값은 opt-in 시나리오를 뺀 모든 시나리오이다.
@@ -153,7 +155,7 @@ const OPT_IN: ReadonlySet<ID> = new Set(["E45", "E51"])
 // dream 시나리오는 분리된 자식 실행이나 idle 창을 기다리므로 기한을 더 길게 준다. E54는 추출 두 번, 셀 대기, goal, 재시작을 한 실행에서 한다.
 // E55는 facts 추출과 `/people --ask` 자식 턴을 한 실행에서 기다린다.
 // E68~E71은 큰 입력과 모델 압축을 여러 번 한다. E90은 두 세션에서 계획 세션이 승인 질문에 이를 때까지 기다린다.
-const LONG: ReadonlySet<ID> = new Set(["E46", "E47", "E48", "E49", "E50", "E51", "E52", "E54", "E55", "E68", "E69", "E70", "E71", "E72", "E74", "E75", "E77", "E78", "E90", "E95", "E97", "E99", "E103", "E104", "E105", "E106", "E108", "E109", "E110", "E111", "E112", "E113", "E116", "E118", "E119", "E122", "E123", "E124", "E125", "E126", "E127", "E128", "E129", "E131", "E132", "E133", "E134", "E136", "E137", "E141", "E142", "E143", "E144", "E145", "E146", "E147", "E148", "E150", "E151", "E152", "E153", "E154", "E155", "E156", "E157", "E158", "E159", "E160", "E161", "E162", "E163", "E164", "E165", "E166", "E167", "E169", "E174", "E177", "E179", "E182", "E184", "E192", "E193"])
+const LONG: ReadonlySet<ID> = new Set(["E46", "E47", "E48", "E49", "E50", "E51", "E52", "E54", "E55", "E68", "E69", "E70", "E71", "E72", "E74", "E75", "E77", "E78", "E90", "E95", "E97", "E99", "E103", "E104", "E105", "E106", "E108", "E109", "E110", "E111", "E112", "E113", "E116", "E118", "E119", "E122", "E123", "E124", "E125", "E126", "E127", "E128", "E129", "E131", "E132", "E133", "E134", "E136", "E137", "E141", "E142", "E143", "E144", "E145", "E146", "E147", "E148", "E150", "E151", "E152", "E153", "E154", "E155", "E156", "E157", "E158", "E159", "E160", "E161", "E162", "E163", "E164", "E165", "E166", "E167", "E169", "E174", "E177", "E179", "E182", "E184", "E192", "E193", "E195", "E196", "E197"])
 // E152는 실제 루프 전체(목표, 증거, 게이트 검토 자식, quality gate, goal 완료)를 모델이 한 번에 돈다. 그래서 기한을 25분으로 둔다.
 // 스위트 전체 기한(30분) 안에 들도록 E152는 따로 실행한다. E163~E165는 ulw-execute 실행 전체(계획, worker, 검증, 계속 진행)를 돌므로 같다.
 const VERY_LONG: ReadonlySet<ID> = new Set(["E152", "E163", "E164", "E165"])
@@ -362,6 +364,8 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       id === "E185" ? { pluginSpec: { package: spec, options: E185_OPTIONS } } :
       // E187은 co-author를 켠 플러그인이다.
       id === "E187" ? { pluginSpec: { package: spec, options: E187_OPTIONS } } :
+      // E198은 frontend와 visual-qa를 `disabled_skills`로 숨긴 플러그인이다.
+      id === "E198" ? { pluginSpec: { package: spec, options: E198_OPTIONS } } :
       // E61은 E57 설정과 프로브로 steer를 실행 중인 자식에 넣는다. E62는 memory를 끈 플러그인이다.
       id === "E61" ? { pluginSpec: { package: spec, options: E61_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E61_OPTIONS }, probe], config: E34_CONFIG } :
       id === "E62" ? { pluginSpec: { package: spec, options: E62_OPTIONS } } :
