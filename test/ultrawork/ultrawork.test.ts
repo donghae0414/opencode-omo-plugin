@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { GATE_REVIEWER, gateReviewerTools } from "../../src/gate-reviewer/agent"
 import { GATE_REVIEWER_DESCRIPTION, GATE_REVIEWER_PROMPT } from "../../src/gate-reviewer/prompt"
 import { currentBoot } from "../../src/goal/store"
@@ -312,6 +313,23 @@ describe("bundled skills", () => {
     expect(astGrep.description).toStartWith("Searches and rewrites code by AST shape")
     expect(readFileSync(astGrep.path, "utf8").endsWith(astGrep.content)).toBe(true)
     expect(astGrep.content).toStartWith("\n# ast-grep\n")
+  })
+
+  test("ships every references/ and scripts/ path that the programming SKILL.md names", async () => {
+    // given
+    const host = await plugin()
+    const programming = host.skills().find((skill) => skill.id === "programming")!
+    const skillDir = dirname(programming.path)
+
+    // when
+    const named = [...new Set(programming.content.match(/\b(?:references|scripts)\/[\w./-]*/g))]
+    const missing = named.filter((path) => !existsSync(join(skillDir, path)))
+
+    // then
+    expect(named).toContain("references/testing/junk-classes.md")
+    expect(named).toContain("scripts/typescript/check-test-junk.ts")
+    expect(named.length).toBe(15)
+    expect(missing).toEqual([])
   })
 })
 
