@@ -142,8 +142,17 @@ export async function e191(host: QaHost) {
 /** E192의 Python 프로그램이다. 5행(`return total`)에서 `total`은 42이다. */
 const PROGRAM = "def compute(values):\n    total = 0\n    for v in values:\n        total += v\n    return total\n\n\nprint(compute([3, 4, 35]))\n"
 
+/** E192 판정이다. `dap.mjs` 셸 호출 하나의 명령에 `eval total`이 있고, 그 결과에 중단점 STOP 줄과 `EVAL\t42` 줄이 있어야 한다.
+ * `eval total` 조건이 없으면 `eval 42` 같은 다른 식도 `EVAL\t42`를 낸다. `eval` 앞에는 단어 경계를 보지 않는다.
+ * 모델은 명령을 `printf '...\neval total\n' | node dap.mjs ...`처럼 쓸 수 있고, 이때 `eval` 앞은 글자 `n`이다. */
+export function dapEvalRun(runs: readonly ShellRun[]) {
+  return runs.find((item) => item.command.includes("dap.mjs") && /eval\s+total\b/.test(item.command) &&
+    /STOP: stopped reason=breakpoint/.test(item.text) && /^EVAL\t42$/m.test(item.text))
+}
+
 // E192: 모델이 debugging을 불러와 플러그인의 셸만으로 `dap.mjs`를 돌린다. debugpy로 prog.py를 띄우고 5행 중단점에서 `total`을 읽는다
-// (오너 결정 Q4). 셸 결과에 중단점 STOP 줄과 `EVAL\t42` 줄이 있다(`dap.mjs`는 `eval` 결과를 `EVAL\t<값>`으로 찍는다).
+// (오너 결정 Q4). 셸 결과에 중단점 STOP 줄과 `EVAL\t42` 줄이 있다(`dap.mjs`는 `eval` 결과를 `EVAL\t<값>`으로 찍는다). 같은 호출의
+// 명령에 `eval total`이 있다.
 export async function e192(host: QaHost) {
   await mkdir(host.env.work, { recursive: true })
   await writeFile(join(host.env.work, "prog.py"), PROGRAM)
@@ -154,9 +163,8 @@ export async function e192(host: QaHost) {
     "virtual environment) to run prog.py in the project root, stop at a breakpoint on line 5, and read the value of the local " +
     "variable total there. Reply with TOTAL=<value>.")
   const runs = await recordShellRuns(host, session, "dap")
-  const run = runs.find((item) => item.command.includes("dap.mjs") && /STOP: stopped reason=breakpoint/.test(item.text) &&
-    /^EVAL\t42$/m.test(item.text))
-  check(run !== undefined, `no dap.mjs shell call stopped at the breakpoint and printed EVAL\t42: ${JSON.stringify(runs.map((item) => item.command))}`)
+  check(dapEvalRun(runs) !== undefined, "no dap.mjs shell call ran `eval total`, stopped at the breakpoint, and printed EVAL\t42: " +
+    JSON.stringify(runs.map((item) => item.command)))
 }
 
 // E193: 모델이 `skill` 도구로 네 스킬을 하나씩 불러온다. 결과마다 스킬 본문이 있고 senpi 호환 절, `background_output(`, `call_omo_agent(`이
