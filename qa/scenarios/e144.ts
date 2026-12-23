@@ -16,7 +16,7 @@ import { children, onceTool, parentReported, reportOf } from "./e113.ts"
 // 서버 로그의 "continuation skipped" 이유, footer RPC(`opencode-omo-plugin-ulw-loop`)의 답과 사건으로 한다. E149는 qa/tui-ulw-loop.ts이다.
 
 const ULW_RPC = "opencode-omo-plugin-ulw-loop"
-const ON_CONTINUE_STATUS = 'Later, whenever a message asks you to continue the active ulw-loop run, call the ulw_loop tool exactly once with {"operation":"status"} and then end your turn without any other tool call.'
+export const ON_CONTINUE_STATUS = 'Later, whenever a message asks you to continue the active ulw-loop run, call the ulw_loop tool exactly once with {"operation":"status"} and then end your turn without any other tool call.'
 
 const toolkit = (host: QaHost, sessionID: string) => createAgentToolkit({ cwd: host.env.work, sessionId: sessionID, surface: "omo-senpi" })
 
@@ -88,7 +88,7 @@ function kindOf(message: SessionMessageInfo) {
   return "synthetic"
 }
 
-async function kinds(host: QaHost, session: Pick<Session, "sessionID">, label: string) {
+export async function kinds(host: QaHost, session: Pick<Session, "sessionID">, label: string) {
   const messages = await host.transcript(session, label)
   const list = messages.map(kindOf)
   host.observations[`${label}Kinds`] = list

@@ -120,6 +120,7 @@ import { E184_OPTIONS, E185_OPTIONS, E187_OPTIONS, e180, e181, e182, e183, e184,
 import { e188, e189, e190, e191, e192, e193 } from "./scenarios/e188.ts"
 import { E198_OPTIONS, e194, e195, e196, e197, e198 } from "./scenarios/e194.ts"
 import { E204_OPTIONS, E205_OPTIONS, e199, e200, e201, e202, e203, e204, e205, e206 } from "./scenarios/e199.ts"
+import { e207, e208, e209 } from "./scenarios/e207.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
@@ -149,6 +150,7 @@ const scenarios = {
   E188: e188, E189: e189, E190: e190, E191: e191, E192: e192, E193: e193,
   E194: e194, E195: e195, E196: e196, E197: e197, E198: e198,
   E199: e199, E200: e200, E201: e201, E202: e202, E203: e203, E204: e204, E205: e205, E206: e206,
+  E207: e207, E208: e208, E209: e209,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12는 일부 시나리오만 실행한다. 기본값은 opt-in 시나리오를 뺀 모든 시나리오이다.
@@ -157,7 +159,7 @@ const OPT_IN: ReadonlySet<ID> = new Set(["E45", "E51"])
 // dream 시나리오는 분리된 자식 실행이나 idle 창을 기다리므로 기한을 더 길게 준다. E54는 추출 두 번, 셀 대기, goal, 재시작을 한 실행에서 한다.
 // E55는 facts 추출과 `/people --ask` 자식 턴을 한 실행에서 기다린다.
 // E68~E71은 큰 입력과 모델 압축을 여러 번 한다. E90은 두 세션에서 계획 세션이 승인 질문에 이를 때까지 기다린다.
-const LONG: ReadonlySet<ID> = new Set(["E46", "E47", "E48", "E49", "E50", "E51", "E52", "E54", "E55", "E68", "E69", "E70", "E71", "E72", "E74", "E75", "E77", "E78", "E90", "E95", "E97", "E99", "E103", "E104", "E105", "E106", "E108", "E109", "E110", "E111", "E112", "E113", "E116", "E118", "E119", "E122", "E123", "E124", "E125", "E126", "E127", "E128", "E129", "E131", "E132", "E133", "E134", "E136", "E137", "E141", "E142", "E143", "E144", "E145", "E146", "E147", "E148", "E150", "E151", "E152", "E153", "E154", "E155", "E156", "E157", "E158", "E159", "E160", "E161", "E162", "E163", "E164", "E165", "E166", "E167", "E169", "E174", "E177", "E179", "E182", "E184", "E192", "E193", "E195", "E196", "E197"])
+const LONG: ReadonlySet<ID> = new Set(["E46", "E47", "E48", "E49", "E50", "E51", "E52", "E54", "E55", "E68", "E69", "E70", "E71", "E72", "E74", "E75", "E77", "E78", "E90", "E95", "E97", "E99", "E103", "E104", "E105", "E106", "E108", "E109", "E110", "E111", "E112", "E113", "E116", "E118", "E119", "E122", "E123", "E124", "E125", "E126", "E127", "E128", "E129", "E131", "E132", "E133", "E134", "E136", "E137", "E141", "E142", "E143", "E144", "E145", "E146", "E147", "E148", "E150", "E151", "E152", "E153", "E154", "E155", "E156", "E157", "E158", "E159", "E160", "E161", "E162", "E163", "E164", "E165", "E166", "E167", "E169", "E174", "E177", "E179", "E182", "E184", "E192", "E193", "E195", "E196", "E197", "E207", "E208", "E209"])
 // E152는 실제 루프 전체(목표, 증거, 게이트 검토 자식, quality gate, goal 완료)를 모델이 한 번에 돈다. 그래서 기한을 25분으로 둔다.
 // 스위트 전체 기한(30분) 안에 들도록 E152는 따로 실행한다. E163~E165는 ulw-execute 실행 전체(계획, worker, 검증, 계속 진행)를 돌므로 같다.
 const VERY_LONG: ReadonlySet<ID> = new Set(["E152", "E163", "E164", "E165"])
@@ -172,6 +174,7 @@ type Attempt = {
 const suiteDir = join(".omo/evidence/e2e", new Date().toISOString().replaceAll(":", "-"))
 const spec = process.env.QA_PLUGIN_SPEC ?? resolve(import.meta.dir, "..")
 const probe = resolve(import.meta.dir, "probe")
+const idleGate = resolve(import.meta.dir, "idle-gate")
 const shutdown = new AbortController()
 const suiteSignal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(30 * 60_000)])
 let secretsFound = false
@@ -371,6 +374,8 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       // E199~E203, E206은 프로브 플러그인으로 스킬 포인터를 본다. E204는 `skill_pointers: false`, E205는 ulw-plan을 숨긴 플러그인이다.
       id === "E205" ? { pluginSpec: { package: spec, options: E205_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E205_OPTIONS }, probe] } :
       id === "E199" || id === "E200" || id === "E201" || id === "E202" || id === "E203" || id === "E206" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe] } :
+      // E207~E209는 ulw-loop idle 처리기를 QA 게이트에서 멈추는 플러그인(`qa/idle-gate/`, 실제 플러그인을 감쌈)을 로드한다.
+      id === "E207" || id === "E208" || id === "E209" ? { pluginSpec: idleGate } :
       id === "E204" ? { pluginSpec: { package: spec, options: E204_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E204_OPTIONS }, probe] } :
       // E61은 E57 설정과 프로브로 steer를 실행 중인 자식에 넣는다. E62는 memory를 끈 플러그인이다.
       id === "E61" ? { pluginSpec: { package: spec, options: E61_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E61_OPTIONS }, probe], config: E34_CONFIG } :
