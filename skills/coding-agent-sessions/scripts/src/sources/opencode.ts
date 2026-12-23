@@ -13,6 +13,8 @@ const MAX_OPENCODE_CLI_SESSIONS = 100
 const OPENCODE_TIMEOUT_MS = 8000
 const SESSION_COLUMNS =
   "id, title, directory, time_created, time_updated, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, model"
+// opencode-omo-plugin: opencode 2.5 writes sessions to `session_v2` and leaves `session` as it was at the migration.
+const SESSION_V2_SQL = `select ${SESSION_COLUMNS}, parent_id, agent from session_v2 where time_archived is null order by time_updated desc limit ${MAX_OPENCODE_SESSIONS}`
 const SESSION_SQL = `select ${SESSION_COLUMNS}, parent_id, agent from session where time_archived is null order by time_updated desc limit ${MAX_OPENCODE_SESSIONS}`
 const LEGACY_SESSION_SQL = `select ${SESSION_COLUMNS} from session where time_archived is null order by time_updated desc limit 2000`
 const USAGE_COLUMNS: readonly (readonly [string, string])[] = [
@@ -60,6 +62,11 @@ async function dbPath(ctx: ScanContext): Promise<string | undefined> {
 }
 
 function sessionRows(db: ReadDb): readonly SqlRow[] {
+  try {
+    return db.all(SESSION_V2_SQL)
+  } catch (error) {
+    if (!(error instanceof Error)) throw error
+  }
   try {
     return db.all(SESSION_SQL)
   } catch (error) {
