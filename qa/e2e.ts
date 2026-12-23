@@ -116,7 +116,7 @@ import { e163, e164, e165 } from "./scenarios/e163.ts"
 import { e166, e167 } from "./scenarios/e166.ts"
 import { E168_OPTIONS, E169_OPTIONS, E170_OPTIONS, E171_OPTIONS, E172_OPTIONS, E173_OPTIONS, E174_OPTIONS, e168, e169, e170, e171, e172, e173, e174 } from "./scenarios/e168.ts"
 import { E178_OPTIONS, e175, e176, e177, e178, e179 } from "./scenarios/e175.ts"
-import { E184_OPTIONS, E185_OPTIONS, e180, e181, e182, e183, e184, e185 } from "./scenarios/e180.ts"
+import { E184_OPTIONS, E185_OPTIONS, E187_OPTIONS, e180, e181, e182, e183, e184, e185, e186, e187 } from "./scenarios/e180.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
@@ -142,7 +142,7 @@ const scenarios = {
   E166: e166, E167: e167,
   E168: e168, E169: e169, E170: e170, E171: e171, E172: e172, E173: e173, E174: e174,
   E175: e175, E176: e176, E177: e177, E178: e178, E179: e179,
-  E180: e180, E181: e181, E182: e182, E183: e183, E184: e184, E185: e185,
+  E180: e180, E181: e181, E182: e182, E183: e183, E184: e184, E185: e185, E186: e186, E187: e187,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12는 일부 시나리오만 실행한다. 기본값은 opt-in 시나리오를 뺀 모든 시나리오이다.
@@ -353,10 +353,13 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       // E178은 문서 스킬 4개를 `disabled_skills`로 숨긴 플러그인이다.
       id === "E178" ? { pluginSpec: { package: spec, options: E178_OPTIONS } } :
       // E181은 모델이 보낸 `skill` 입력을 보려고 프로브를 플러그인보다 먼저 로드한다. 플러그인의 `execute.before`가 입력을 바꾸기 전이다.
-      id === "E181" ? { pluginSpec, plugins: ["-opencode.goal", probe, pluginSpec] } :
+      // E186도 모델이 보낸 `read` 입력과 플러그인이 바꾸기 전의 결과를 보려고 같다.
+      id === "E181" || id === "E186" ? { pluginSpec, plugins: ["-opencode.goal", probe, pluginSpec] } :
       // E184는 `git_master`의 접두어를 끄고 co-author를 켠 플러그인, E185는 `git-master`를 숨긴 플러그인이다.
       id === "E184" ? { pluginSpec: { package: spec, options: E184_OPTIONS } } :
       id === "E185" ? { pluginSpec: { package: spec, options: E185_OPTIONS } } :
+      // E187은 co-author를 켠 플러그인이다.
+      id === "E187" ? { pluginSpec: { package: spec, options: E187_OPTIONS } } :
       // E61은 E57 설정과 프로브로 steer를 실행 중인 자식에 넣는다. E62는 memory를 끈 플러그인이다.
       id === "E61" ? { pluginSpec: { package: spec, options: E61_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E61_OPTIONS }, probe], config: E34_CONFIG } :
       id === "E62" ? { pluginSpec: { package: spec, options: E62_OPTIONS } } :

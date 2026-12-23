@@ -3,11 +3,12 @@ import { check, tools } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
 import { children, firstUserText, once, onceTool, taskResults } from "./e113.ts"
 
-// E180~E185는 git 스킬과 `git_master` 옵션(omo `omo-senpi/src/components/git-master/`)을 실제 opencode serve에서 본다. 판정은 서버의 스킬
-// 목록, `skill` 도구 결과, 모델이 부른 `shell` 명령, QA 저장소의 커밋, 자식 세션의 첫 프롬프트이다.
+// E180~E187은 git 스킬과 `git_master` 옵션(omo `omo-senpi/src/components/git-master/`)을 실제 opencode serve에서 본다. 판정은 서버의 스킬
+// 목록, `skill`·`read` 도구 결과, 모델이 부른 `shell` 명령, QA 저장소의 커밋, 자식 세션의 첫 프롬프트이다.
 
 export const E184_OPTIONS = { git_master: { git_env_prefix: "", include_co_authored_by: true } }
 export const E185_OPTIONS = { disabled_skills: ["git-master"] }
+export const E187_OPTIONS = { git_master: { include_co_authored_by: true } }
 
 const PREFIX_BLOCK = "<git_env_prefix>\nRun git with `GIT_MASTER=1` in its environment for the user's git hooks: `GIT_MASTER=1 git` on a `shell` line.\n</git_env_prefix>"
 const ATTRIBUTION = "<commit_attribution>"
@@ -93,10 +94,13 @@ export async function e182(host: QaHost) {
   check(loaded, "the model did not load the git skill with the skill tool")
   const commands = tools(messages, "shell").map((part) => String((part.state.input as { readonly command?: unknown }).command ?? ""))
   host.observations.shellCommands = commands
-  const commits = commands.filter((command) => /\bgit\b(?:\s+-C\s+\S+)?(?:\s+-c\s+\S+)*\s+commit\b/.test(command))
+  // 한 `shell` 명령에 git 명령이 여럿일 수 있다. 그래서 `&&`, `||`, `;`, `|`, 줄바꿈으로 나눈 조각마다 본다. 커밋 조각 자체가
+  // `GIT_MASTER=1 git`으로 시작해야 한다. `-C`의 경로는 따옴표 안에 공백이 있을 수 있다.
+  const commits = commands.flatMap((command) => command.split(/&&|\|\||[;|\n]/))
+    .filter((segment) => /\bgit\b(?:\s+-C\s+(?:"[^"]*"|'[^']*'|\S+))?(?:\s+-c\s+\S+)*\s+commit\b/.test(segment))
+  host.observations.commitSegments = commits
   check(commits.length >= 1, "the model ran no git commit command")
-  check(commits.every((command) => /(?:^|[;&|(]\s*|\n)GIT_MASTER=1 git\b/.test(command) || command.trimStart().startsWith("GIT_MASTER=1 git")),
-    `a git commit command has no GIT_MASTER=1 prefix: ${commits.join(" | ")}`)
+  check(commits.every((segment) => /^[\s({]*GIT_MASTER=1 git\b/.test(segment)), `a git commit command has no GIT_MASTER=1 prefix: ${commits.join(" | ")}`)
   const log = (await Bun.$`git -C ${work} log -1 --format=%B%n--%n%H -- e182.txt`.quiet().text()).trim()
   host.observations.lastCommit = log
   check(log.startsWith("add e182"), `the last commit of e182.txt is not "add e182": ${log}`)
@@ -126,6 +130,78 @@ export async function e184(host: QaHost) {
   const prompt = await childPrompt(host, await host.createSession(), "E184-CHILD-OK")
   check(!prompt.includes("<git_env_prefix>"), "the child's git skill still has a git_env_prefix block")
   check(prompt.includes(directive), "the child's git skill has no co-author directive")
+}
+
+/** 서버 스킬 목록에 있는 git 스킬 파일의 경로이다. 모델이 스킬 목록에서 보는 경로와 같다. */
+async function gitSkillPath(host: QaHost) {
+  const { data } = await host.client.skill.list({ location: { directory: host.env.work } }, host.options)
+  const entry = data.find((skill) => String(skill.id) === "git")
+  host.observations.gitSkillEntry = entry === undefined ? null : { ...entry, content: entry.content?.slice(0, 200) }
+  const path = entry?.path
+  check(typeof path === "string" && path.endsWith("/git/SKILL.md"), `the git skill has no SKILL.md path: ${String(path)}`)
+  host.observations.gitSkillPath = path
+  return path
+}
+
+/** 모델이 `read` 도구로 `path`를 한 번 읽게 하고 끝난 결과의 본문을 돌려준다. */
+async function readFile(host: QaHost, session: Session, path: string, label: string) {
+  await host.prompt(session, onceTool("read", { path }, "Do not call the skill tool. Then end your turn without any other tool call."))
+  const results = (await taskResults(host, session, `${label}:results`, "read")).filter((item) => item.status === "completed")
+  check(results.length === 1, `the session has ${results.length} completed read results for ${path}`)
+  host.observations[label] = results[0]!.text.slice(0, 6000)
+  return results[0]!.text
+}
+
+/**
+ * opencode `read`의 결과(`core/src/tool/plugin/read.ts`의 `toModelContent`)에 블록을 넣은 모양이다. 머리 줄 `Read file <path>, lines 1-N`,
+ * 줄마다 `N: `, 번호가 붙은 frontmatter 뒤에 번호 없는 블록과 빈 줄 하나가 온다.
+ */
+function expectedRead(path: string, file: string) {
+  const lines = file.split("\n").slice(0, file.endsWith("\n") ? -1 : undefined).map((line, index) => `${index + 1}: ${line}`)
+  const close = lines.findIndex((line, index) => index > 0 && line.endsWith(": ---"))
+  return [`Read file ${path}, lines 1-${lines.length}`, ...lines.slice(0, close + 1), PREFIX_BLOCK, "", ...lines.slice(close + 1)].join("\n")
+}
+
+// E186: 기본 설정에서 모델이 `read` 도구로 git 스킬의 SKILL.md를 읽으면, omo의 `read` 훅처럼 결과의 frontmatter 뒤에 GIT_MASTER=1 블록이
+// 하나 있고 지시문은 없다. 결과는 블록을 뺀 나머지가 opencode의 번호 붙은 출력 그대로이다. 플러그인보다 먼저 로드한 프로브가 바꾸기 전의
+// 결과 길이를 본다. 옛 경로 `.../git-master/SKILL.md`(없는 파일)를 읽어도 git 파일을 읽고 같은 모양이다.
+export async function e186(host: QaHost) {
+  const first = await host.createSession()
+  await host.plugin()
+  await host.plugin(host.env.work, "qa-tool-probe")
+  const path = await gitSkillPath(host)
+  const file = await Bun.file(path).text()
+  const legacy = path.replace(/\/git\/SKILL\.md$/, "/git-master/SKILL.md")
+  check(!(await Bun.file(legacy).exists()), `the legacy path exists: ${legacy}`)
+  for (const [requested, label] of [[path, "read:git"], [legacy, "read:git-master"]] as const) {
+    const session = requested === path ? first : await host.createSession()
+    const text = await readFile(host, session, requested, label)
+    const events = (await host.toolEvents(session, `toolEvents:${label}`)).filter((event) => event.tool === "read")
+    const sent = events.filter((event) => event.hook === "before").map((event) => (event.input as { readonly path?: unknown } | undefined)?.path)
+    check(sent.length === 1 && sent[0] === requested, `the model did not call read once with ${requested}: ${JSON.stringify(sent)}`)
+    const expected = expectedRead(path, file)
+    check(text === expected, `the ${label} result is not the numbered file with one GIT_MASTER=1 block after the frontmatter`)
+    const raw = events.find((event) => event.hook === "after") as { readonly contentLength?: unknown } | undefined
+    check(raw?.contentLength === expected.length - PREFIX_BLOCK.length - 2, `the raw read result length is ${String(raw?.contentLength)}`)
+    check(!text.includes(ATTRIBUTION), `the ${label} result has a commit attribution directive`)
+  }
+}
+
+// E187: co-author를 켠 설정에서 같은 세션의 모델이 `skill` 도구로 git을 불러온 뒤 `read` 도구로 같은 SKILL.md를 읽는다. omo처럼 결과마다
+// 블록 하나와 지시문 하나가 있고, 한 결과에 두 번 들어가지 않는다.
+export async function e187(host: QaHost) {
+  const session = await host.createSession()
+  await host.plugin()
+  const path = await gitSkillPath(host)
+  const count = (text: string, needle: string) => text.split(needle).length - 1
+  const skill = await loadSkill(host, session, "git", "load:git")
+  const read = await readFile(host, session, path, "read:git")
+  for (const [label, text] of [["skill", skill], ["read", read]] as const) {
+    check(count(text, "<git_env_prefix>") === 1, `the ${label} result has ${count(text, "<git_env_prefix>")} git_env_prefix blocks`)
+    check(count(text, ATTRIBUTION) === 1, `the ${label} result has ${count(text, ATTRIBUTION)} attribution directives`)
+    check(text.includes(`--trailer "${CO_AUTHOR}"`), `the ${label} result has no co-author directive`)
+  }
+  check(read.startsWith(`Read file ${path}, lines 1-`), "the read result does not start with the opencode read header")
 }
 
 // E185: `disabled_skills: ["git-master"]`는 omo 별칭 표처럼 git을 숨긴다. 다른 번들 스킬은 있다.
