@@ -20,10 +20,10 @@
 
 | 상태 | 개수 |
 |---|---|
-| 완료 | 178 |
+| 완료 | 180 |
 | 진행 중 | 0 |
 | 예정 | 0 |
-| 미정 | 38 |
+| 미정 | 36 |
 | 제외 | 24 |
 
 ## todo
@@ -309,7 +309,7 @@ omo ulw 개발 세션에서 동작하는 omo-senpi 컴포넌트 중 위 표에 �
 | 훅 | 근거 없는 완료 주장 기록(claim-receipt) | `components/claim-receipt/` | 미정 | — | — | 없음 | 보류: 기본값은 기록만 하는 shadow 모드임. 모델에 보이는 안내는 플래그로만 켬 | 검사 없이 "통과"를 말한 문장을 찾음. 이식할 때 압축에서 nudge epoch를 초기화하는 반응(`omoa:packages/omo-senpi/src/components/claim-receipt/index.ts:182-185`)도 같이 넣는다 |
 | 훅 | 편집 뒤 주석 검사(comment-checker) | `components/comment-checker/` | 완료 | #13 | `src/comment-checker/hook.ts`, `src/comment-checker/runner.ts`, `src/comment-checker/resolver.ts`, `src/server.ts` | 없음 | 이식: 편집 결과 훅 하나이고 외부 바이너리를 그대로 씀 | `write`·`edit`·`patch` 뒤 경고를 결과에 붙임. 바이너리는 `@code-yeongyu/comment-checker` 0.8.2 의존성에서 옴. 실행 중 다운로드는 없음. 폐쇄망 준비는 `docs/comment-checker-closed-network.md`. senpi-parity Comment checker 참고 |
 | 훅 | 편집 뒤 포매터 실행 | `components/formatter/formatter.ts`, `components/lsp/index.ts` | 제외 | — | — | 대체됨: `opencode:packages/core/src/formatter.ts`, `opencode:packages/core/src/formatter/builtins.ts`, `opencode:packages/core/src/file-write.ts` | 제외: opencode가 파일을 쓴 뒤 포매터를 실행함 | biome, prettier, rustfmt, gofmt, ruff 등 |
-| 훅 | git 스킬에 커밋 꼬리말 지시 붙임(git-master) | `components/git-master/` | 미정 | — | — | 없음 | 보류: git 스킬을 옮긴 뒤 정함. 기본 꼬리말은 omo 링크임 | git 스킬 `read` 결과에 붙음 |
+| 훅 | git 스킬에 `git_master` 설정 붙임(git-master: 환경 접두어 블록, 커밋 attribution 지시문)과 옵션 `git_master` | `components/git-master/`, `components/task/task-skill-loader.ts`, `omo-config-core/src/schema/git-master.ts` | 완료 | #56 | `src/git-master/injection.ts`, `src/git-master/register.ts`, `src/options.ts`, `src/workflow/register.ts`, `src/server.ts` | 없음 | 이식: git 스킬과 같은 컴포넌트임(오너 결정 Q2) | 플러그인 옵션 `git_master`(`git_env_prefix` 기본 `"GIT_MASTER=1"`, `include_co_authored_by` 기본 false, `commit_footer` 기본 false). `skill` 도구의 git 결과와 `task`·`workflow`의 `load_skills`가 실은 git 본문에 omo와 같은 블록과 지시문을 더함. `skill` 도구의 `git-master`는 `git`을 불러옴. omo와 다른 점: `include_co_authored_by` 기본값 false(omo true, 오너 결정), 블록은 `shell` 줄 형식만(X5), `read`로 직접 읽은 SKILL.md는 바꾸지 않음. [senpi-parity.md](senpi-parity.md#git-스킬과-git_master) 참고. E2E E181~E184 |
 | 훅 | `gh` 실행 뒤 github 스킬 리마인더 | `components/github-cli-reminder/` | 미정 | — | — | 없음 | 보류: github 스킬을 옮기는지에 따름 | 에이전트 실행마다 최대 한 번 |
 | 훅 | 모델 거부 뒤 architect 위임 지시(fallback-architect) | `components/fallback-architect/` | 미정 | — | — | 없음: `opencode:packages/core/src/model-retry.ts`는 같은 모델로 재시도만 함 | 보류: category 라우팅(#16)에는 모델 fallback이 없음. 모델 fallback이 먼저 필요함 | 숨은 메시지로 넣음 |
 | 도구 | 내장 MCP 서버(`context7`, `grep_app`) | `components/builtin-mcps/` | 미정 | — | — | 일부만: `opencode:packages/core/src/mcp/`는 설정한 원격 MCP를 연결함. 기본 서버는 없음 | 이식: 플러그인 설정 훅에서 서버 두 개를 추가하면 됨 | 처음 호출할 때 연결함 |
@@ -347,7 +347,7 @@ omo-senpi가 싣는 스킬이다. `omoa:packages/omo-senpi/skills/`의 스킬과
 | 스킬 | `hyperplan` | `senpi-skills/hyperplan/` | 미정 | — | — | 없음 | 보류: team 도구(미정)가 필요함 | |
 | 스킬 | `init-deep` | `senpi-skills/init-deep/` | 미정 | — | — | 일부만: `opencode:packages/core/src/plugin/command.ts`의 `/init` | 보류: `/init`과의 차이를 먼저 봄 | |
 | 스킬 | `ast-grep` | `shared-skills/ast-grep/` | 완료 | #11 | `skills/ast-grep/`, `src/skills/register.ts` | 없음 | 이식: 이미 있는 `ast_grep_*` 도구의 사용 지침임 | 모든 파일을 바꾸지 않고 실음(MIT) |
-| 스킬 | `git` | `shared-skills/git/` | 미정 | — | — | 없음 | 이식: 커밋·worktree 지침이고 전용 도구가 필요 없음 | |
+| 스킬 | `git` | `shared-skills/git/` | 완료 | #56 | `skills/git/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: 커밋·worktree 지침이고 전용 도구가 필요 없음 | omo 원본 `5579848571`의 senpi 변환본(원문과 같음, `agents/openai.yaml`은 싣지 않음). eval 셀 예시를 셸 줄로 바꿈(X5), 첫 문장은 `skill` 도구. `github` 스킬 언급은 그대로. 옛 이름 `git-master`는 `skill`·`load_skills`·`disabled_skills`·`enabled_skills`에서 `git`. `/git` 명령은 없음. ulw-execute 스킬의 git 문장을 원문으로 되돌림. 바꾼 줄은 [senpi-parity.md](senpi-parity.md#git-스킬과-git_master)에 있음. E2E E180~E185, E168 |
 | 스킬 | `github` | `shared-skills/github/` | 미정 | — | — | 없음 | 보류: 전용 Bun SDK에 의존함 | |
 | 스킬 | `debugging` | `shared-skills/debugging/` | 미정 | — | — | 없음 | 이식: 절차 문서이고 `eval`이 필요 없음 | |
 | 스킬 | `programming` | `shared-skills/programming/` | 완료 | #55 | `skills/programming/`(SKILL.md, references 58개, scripts 30개), `src/skills/register.ts` | 없음 | 이식: 언어별 규칙 문서이고 도구 의존이 없음 | omo 원본 `5579848571`의 senpi 변환본 원문(89파일, 빌드가 `*.test.ts` 6개를 뺌). `references/rust-ub/README.md`의 호환 절을 뺌. gate-reviewer가 `skill`로 불러옴(E2E E179). 바꾼 줄은 [senpi-parity.md](senpi-parity.md#programming-스킬)에 있음. E2E E175, E178, E179 |

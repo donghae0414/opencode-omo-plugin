@@ -111,6 +111,10 @@ Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, n
 
 `skills/programming/scripts/typescript/oxc/lint/oxlint-plugin/` is MIT (Copyright (c) 2026 T3 Tools Inc.), as its `LICENSE` file says; it ships unchanged.
 
+## senpi git skill and git-master settings (Sustainable Use License 1.0)
+
+Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 5579848571: `packages/shared-skills/skills/git/SKILL.md` as the senpi build (`packages/omo-senpi/plugin/scripts/sync-skills.mjs`) ships it, in `skills/git/SKILL.md`; the git-master settings code (`packages/omo-senpi/src/components/git-master/`, `packages/omo-senpi/src/components/task/task-skill-loader.ts`, `packages/skills-loader-core/src/features/opencode-skill-loader/git-master-template-injection.ts`, `packages/omo-config-core/src/schema/git-master.ts`), in `src/git-master/` and the `git_master` option in `src/options.ts`; and the directive test (`packages/omo-senpi/src/components/git-master/directive.test.ts`), in `test/git-master/`. The skill file has no license header, because the plugin gives the text to the model unchanged. Modified: the eval cell examples are shell lines, the skill is loaded with the `skill` tool, the env prefix block names only the `shell` line form, the settings are added to the `skill` tool result instead of the `read` result, and `include_co_authored_by` defaults to false. `docs/senpi-parity.md` lists each change with the original text.
+
 ## comment-checker
 
 Copyright (c) YeonGyu Kim. MIT License. The `@code-yeongyu/comment-checker` dependency provides the `comment-checker` binary; it is installed from npm, not copied into this package.
