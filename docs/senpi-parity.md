@@ -1149,6 +1149,8 @@ omo 원본 `5579848571`의 `packages/shared-skills/skills/programming/`를 senpi
 | `references/rust-ub/README.md`의 호환 절 | senpi 빌드가 넣음. 원문의 `ANY Rust task (not just audits)`가 `task (` 패턴과 맞아서 들어간다 | 없음 | adapted | 확정 X3. 절을 빼면 원문과 같다. |
 | `test` 파일 6개 | 원문에 있음 | 없음 | match | senpi도 싣지 않는다(위). 그래서 이 저장소의 `bun test`가 스킬 스크립트의 테스트를 돌리지 않는다. |
 | `frontend`·`visual-qa` 언급(`SKILL.md`) | 같음 | 같음 | match | 원문 그대로이다. 두 스킬은 아직 이 플러그인에 없다("when available" 규칙). |
+| `git`·`github` 언급(`SKILL.md` 69행) | 같음 | 같음 | match | 원문 그대로이다. 두 스킬은 아직 이 플러그인에 없다("when available" 규칙). |
+| `data-scientist` 언급(`references/python/data-processing.md` 22행, 133행) | 같음 | 같음 | match | 원문 그대로이다. 이 스킬은 아직 이 플러그인에 없다("when available" 규칙). |
 | `scripts/typescript/oxc/lint/oxlint-plugin/LICENSE`(MIT, T3 Tools Inc.) | 같음 | 같음 | match | 그대로 싣는다. NOTICE.md와 README의 라이선스 문장에 적었다. |
 | 등록 | `plugin-artifacts.ts`의 `skills/programming/` | `skills/programming/`, `src/skills/register.ts` | adapted | `BUNDLED_SKILLS`에 `programming`을 넣는다. 다른 번들 스킬과 같이 목록에 있고(E2E E175), `skill` 도구와 `task`·`workflow`의 `load_skills`로 불러오고, `disabled_skills`·`enabled_skills`가 숨긴다(E2E E178). |
 | 명령 `/programming` | omo-senpi `skill-commands`가 번들 스킬마다 맨 명령을 둔다 | 없음 | skipped | 스킬 문구가 쓰는 명령만 등록한다(위 ulw-plan 스킬의 "등록과 명령" 절, 오너 결정). |
