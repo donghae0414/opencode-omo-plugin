@@ -2,7 +2,7 @@
 
 ## 문체
 
-문서와 코드 주석은 ASD-STE100(Simplified Technical English)의 스타일을 따라 한국어로 쓴다. README.md만 영어로 쓰고, 같은 스타일을 따른다. `qa/` 아래 QA 스크립트의 주석도 같은 규칙에 따라 한국어로 쓴다.
+문서와 코드 주석은 ASD-STE100(Simplified Technical English)의 스타일을 따라 한국어로 쓴다. README.md와 기능별 README도 ASD-STE100 스타일의 한국어(합니다체)로 쓴다. `qa/` 아래 QA 스크립트의 주석도 같은 규칙에 따라 한국어로 쓴다.
 
 ## 하네스 현황
 
