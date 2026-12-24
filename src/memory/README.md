@@ -135,7 +135,7 @@ senpi의 데스크톱 동기화는 이식하지 않았습니다([docs/senpi-pari
 | `memory.recall.query_expansion` | `false` | 질의 확장을 켭니다. |
 | `memory.project_scope.nudge` | `true` | `false`이면 프로젝트 메모리 블록을 끕니다. |
 | `memory.project_scope.recall` | `true` | `false`이면 프로젝트 recall 입력을 끕니다. |
-| `memory.search.enabled` | `true` | 아무 코드도 읽지 않습니다. omo도 이 키를 읽지 않습니다. |
+| `memory.search.enabled` | `true` | 플러그인은 이 값을 읽고 검사만 합니다. 지금 효과는 없습니다. omo도 이 값으로 동작을 바꾸지 않습니다. |
 | `memory.agents.<identity>` | `{}` | identity 하나의 덮어쓰기: `reflection`, `soul`, `nudge`, `facts`, `dream`, `runtime`, `people`, `recall`, `search`, `write_notice`. |
 | `exclude_models` | `[]` | omo의 `exclude_models`. memory 모델 사다리(reflection, facts)의 모든 단에서 이 모델을 뺍니다. 아래 설명을 봅니다. |
 
