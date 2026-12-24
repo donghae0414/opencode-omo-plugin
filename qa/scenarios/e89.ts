@@ -26,7 +26,7 @@ const CONSULT = once({ subagent_type: "plan-consultant", task_summary: "gap anal
 export const NON_INTERACTIVE_CANCEL =
   "This non-interactive run cannot ask the user questions, so the question was cancelled. Continue without an answer; make reasonable assumptions and state them."
 
-function assistantTexts(messages: Awaited<ReturnType<QaHost["transcript"]>>) {
+export function assistantTexts(messages: Awaited<ReturnType<QaHost["transcript"]>>) {
   return messages.flatMap((message) => message.type === "assistant" ?
     [message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")] : []).filter((text) => text.trim() !== "")
 }
