@@ -330,10 +330,15 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
       },
     }
     subscribers.add(entry)
+    // 실제 구독처럼 signal이 끝나면 사건을 더 받지 않는다. 닫은 구독이 사건을 가져가면 `deliver`가 끝나지 않는다.
+    subscribeOptions?.signal?.addEventListener("abort", () => {
+      subscribers.delete(entry)
+      wake?.()
+    }, { once: true })
     return {
       async *[Symbol.asyncIterator]() {
         try {
-          for (;;) {
+          while (!subscribeOptions?.signal?.aborted) {
             const next = queue.shift()
             if (next) {
               yield next.event
