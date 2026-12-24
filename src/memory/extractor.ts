@@ -77,6 +77,8 @@ export async function registerFactsExtractor(
   },
 ) {
   const runs = new Map<string, Run>()
+  // 서버가 다시 실행한 남은 추출 세션이다(아래 `context` 훅). 플러그인의 다른 세션 훅도 `isExtraction`으로 그 요청을 건너뛴다.
+  const resumed = new Set<string>()
   const inFlight = new Set<Promise<unknown>>()
   const track = <T>(work: Promise<T>) => {
     inFlight.add(work)
@@ -234,13 +236,31 @@ export async function registerFactsExtractor(
     event.effect = "deny"
     event.message = event.agent === FACTS_AGENT ? `The ${FACTS_AGENT} agent can only record facts and agreements.` : `${event.action} is only for memory facts extraction.`
   })
-  await ctx.session.hook("context", (event: Pick<SessionContext, "sessionID" | "tools" | "system">) => {
-    const extraction = runs.has(event.sessionID)
-    for (const name of Object.keys(event.tools))
-      if ((FACTS_TOOLS as readonly string[]).includes(name) !== extraction) delete event.tools[name]
-    // senpi의 facts 자식은 persona와 두 record 도구만 받는다. opencode가 모든 세션에 넣는 system 부분(모델 이름, Code Mode 도구 목록 등)과
-    // 다른 도구는 추출 요청에서 뺀다. 뺀 도구는 opencode가 실행하지 않는다.
-    if (extraction) event.system.splice(0, event.system.length, ...event.system.filter((part) => part.type === "text" && part.text === persona))
+  await ctx.session.hook("context", (event: Pick<SessionContext, "sessionID" | "agent" | "tools" | "system">) => {
+    const run = runs.get(event.sessionID)
+    // 관리 서비스는 부팅 때 claim이 남은 세션의 turn을 다시 실행한다(opencode `packages/core/src/session/execution/restart.ts`).
+    // 추출 도중 서버가 죽으면 그 추출 turn이 이 플러그인 밖에서 다시 돈다(QA E212 실측: run이 없으므로 모든 도구를 받은 모델 요청
+    // 네 번). 훅은 turn을 실행하는 프로세스에서만 도므로, run이 없는 추출 에이전트의 요청은 그런 turn이다. 도구를 모두 빼고 그 세션을 지운다.
+    // 세션을 지우면 opencode는 그 요청을 보내지 않는다(E212: 공급자 HTTP 요청 0번). 훅은 지우기를 기다리지 않는다.
+    // 남은 추출 기록은 `reconcilePending`이 복구한다.
+    if (run === undefined && event.agent === FACTS_AGENT) {
+      for (const name of Object.keys(event.tools)) delete event.tools[name]
+      if (resumed.has(event.sessionID)) return
+      resumed.add(event.sessionID)
+      deps.log(`facts: removed the resumed extraction session ${event.sessionID}`)
+      void ctx.session.remove({ sessionID: event.sessionID }).catch(deps.warn)
+      return
+    }
+    // senpi의 facts 자식은 persona와 그 run의 record 도구만 받는다(`buildStart`의 `toolAllowlist: ownTools`). agreements를 끄면
+    // run의 도구는 record_fact 하나이다. opencode가 모든 세션에 넣는 system 부분(모델 이름, Code Mode 도구 목록 등)과 다른 도구는
+    // 추출 요청에서 뺀다. 뺀 도구는 opencode가 실행하지 않는다. 다른 세션에서는 두 record 도구를 뺀다.
+    const keep = (name: string) => run === undefined ? !(FACTS_TOOLS as readonly string[]).includes(name) : run.tools.some((tool) => tool.name === name)
+    for (const name of Object.keys(event.tools)) if (!keep(name)) delete event.tools[name]
+    if (run === undefined) return
+    const own = event.system.filter((part) => part.type === "text" && part.text === persona)
+    // opencode가 에이전트 system 부분을 바꿔 넣으면 같은 문자열을 찾지 못한다. 그때 system을 비우지 않고 그대로 보내고 경고를 남긴다.
+    if (own.length === 0) deps.warn(new Error(`${FACTS_AGENT}: the facts persona is not a system part of the extraction request, so the system is sent unchanged`))
+    else event.system.splice(0, event.system.length, ...own)
   })
   // 앞의 서버가 추출 도중 죽어 남은 내부 작업 세션을 지운다. 목록을 모두 읽은 뒤에 지운다(지우면서 페이지를 넘기면 항목을 건너뛸 수 있다).
   // 마지막 갱신이 추출 기한보다 오래된 세션만 지운다. 다른 opencode 프로세스가 같은 DB에서 지금 추출하는 세션은 남긴다.
@@ -268,7 +288,7 @@ export async function registerFactsExtractor(
   }
   void track(sweep().catch(deps.warn))
   return {
-    isExtraction: (sessionID: string) => runs.has(sessionID),
+    isExtraction: (sessionID: string) => runs.has(sessionID) || resumed.has(sessionID),
     /** journal을 reconcile한 뒤의 정상 settle이다(omo `facts.onSettled`). */
     async onSettled(sessionID: string) {
       await (await conversation(sessionID))?.onSettled(sessionID)

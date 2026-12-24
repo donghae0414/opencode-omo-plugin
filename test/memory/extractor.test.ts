@@ -42,9 +42,10 @@ async function fixture({ seedRepo = true, sessionModel = true, deadlineMs = unde
   const host = createFakeServerContext({ directory: work })
   const memory = readSettings({ memory: { facts: { debounce_settles: 1 }, ...memoryOptions } }, (problem) => { throw new Error(problem) }).memory
   const warnings: unknown[] = []
+  const logs: string[] = []
   const registered = await registerMemory(host.context, memory, {
     warn: (error) => void warnings.push(error),
-    log: () => {},
+    log: (message) => void logs.push(message),
     notify: async () => {},
     memoryRoot: join(root, "memory"),
     excludeModels,
@@ -60,7 +61,7 @@ async function fixture({ seedRepo = true, sessionModel = true, deadlineMs = unde
   host.setMessages("s1", conversation as never)
   host.setModels([luna] as never)
   const paths = (await registered.sessions.get("s1"))!.paths
-  return { host, registered, call, repo: paths.repo, paths, warnings }
+  return { host, registered, call, repo: paths.repo, paths, warnings, logs }
 }
 
 /**
@@ -281,6 +282,63 @@ describe("facts extractor", () => {
     // then
     expect(request.system).toEqual([{ type: "text", text: persona }])
     expect(Object.keys(request.tools)).toEqual(["record_fact", "record_agreement"])
+  })
+
+  it("gives the extraction request only record_fact when agreements are off", async () => {
+    // given: agreements를 끈 설정에서도 opencode는 등록된 두 record 도구를 context 훅에 넘긴다(QA E211에서 본 추출 요청)
+    const { host, registered, warnings } = await fixture({ memoryOptions: { agreements: { enabled: false } } })
+    const request = { system: [] as unknown[], tools: { record_fact: {}, record_agreement: {}, read: {} }, messages: [] }
+    host.setWait(async ({ sessionID }) => {
+      request.system = [{ type: "text", text: host.agents().get(FACTS_AGENT)!.system! }]
+      await host.fire("context", { ...request, sessionID } as never)
+      host.setSession(sessionID, { id: sessionID, metadata: internalSessionMetadata(FACTS_AGENT), outcome: "succeeded" } as unknown as SessionInfo)
+    })
+
+    // when
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts!.settled()
+
+    // then
+    expect(host.creates).toHaveLength(1)
+    expect(Object.keys(request.tools)).toEqual(["record_fact"])
+    expect(warnings).toEqual([])
+  })
+
+  it("removes an extraction session whose turn the restarted server resumed outside a run", async () => {
+    // given: 관리 서비스가 다시 실행한 남은 추출 세션의 요청. 이 프로세스의 run은 없고 모든 도구가 온다(QA E212)
+    const { host, warnings, logs } = await fixture()
+    host.setSession("ses_leftover", { id: "ses_leftover", agent: FACTS_AGENT, metadata: internalSessionMetadata(FACTS_AGENT) } as unknown as SessionInfo)
+    const request = { sessionID: "ses_leftover", agent: FACTS_AGENT, system: [], tools: { shell: {}, task: {}, read: {}, execute: {} }, messages: [] }
+
+    // when
+    await host.fire("context", request as never)
+
+    // then: 도구를 모두 빼고 그 세션을 지운다
+    expect(Object.keys(request.tools)).toEqual([])
+    expect(host.removes.map((input) => input.sessionID)).toEqual(["ses_leftover"])
+    expect(logs).toEqual(["facts: removed the resumed extraction session ses_leftover"])
+    expect(warnings.map((error) => (error as Error).message)).toEqual([])
+  })
+
+  it("keeps the extraction system and warns when the persona part is not in it", async () => {
+    // given: 에이전트 system 부분이 persona 문자열과 다르다
+    const { host, registered, warnings } = await fixture()
+    const system = [{ type: "text", text: "# Facts extractor (changed)" }, { type: "text", text: "# Your Model\n- Name: GPT-6 Luna" }]
+    const request = { system: [...system], tools: { record_fact: {}, record_agreement: {} }, messages: [] }
+    host.setWait(async ({ sessionID }) => {
+      await host.fire("context", { ...request, sessionID } as never)
+      host.setSession(sessionID, { id: sessionID, metadata: internalSessionMetadata(FACTS_AGENT), outcome: "succeeded" } as unknown as SessionInfo)
+    })
+
+    // when
+    await host.fire("experimental.idle", { sessionID: "s1", background: [] } as never)
+    await registered.facts!.settled()
+
+    // then
+    expect(request.system).toEqual(system)
+    expect(warnings.map((error) => (error as Error).message)).toEqual([
+      "memory-facts: the facts persona is not a system part of the extraction request, so the system is sent unchanged",
+    ])
   })
 
   it("uses the model of the last turn and creates the repository when nothing wrote memory yet", async () => {
