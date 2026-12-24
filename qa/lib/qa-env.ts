@@ -185,13 +185,19 @@ type QaConfig = {
    * 사용자 서비스가 없고 옛 auth.json의 수명이 끝난 때에도 그 시나리오를 실행할 수 있다.
    */
   readonly login?: boolean
+  /**
+   * true이면 서버를 관리 서비스 모드(`opencode serve --service`)로 시작한다. 사용자 서비스와 같은 모드이다. 이 모드만 부팅 때 claim이 남은
+   * 세션의 turn을 다시 실행한다(opencode `packages/server/src/process.ts`의 `installRestartContinuity`). 등록 파일은 실행 루트의
+   * `XDG_STATE_HOME` 아래에 있고 포트는 0이므로 사용자 서비스와 겹치지 않는다.
+   */
+  readonly service?: boolean
 }
 
 /**
  * 모든 시나리오에서 서버의 HOME(Windows는 USERPROFILE)을 실행 루트 아래 `home`으로 바꾼다. memory는 기본으로 켜져 있고 모델이
  * 어느 시나리오에서나 memory 도구를 부를 수 있다. 그래서 실제 홈의 `~/.opencode-omo/memory`에 쓰지 않게 한다. 인증은 XDG 경로로 따로 옮긴다.
  */
-export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", pluginSpec], config: extra = {}, env: override = {}, login = true }: QaConfig) {
+export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", pluginSpec], config: extra = {}, env: override = {}, login = true, service = false }: QaConfig) {
   const root = await mkdtemp(join(tmpdir(), "opencode-omo-plugin-"))
   const work = join(root, "work")
   const runID = randomBytes(16).toString("hex")
@@ -232,7 +238,7 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
     // stderr도 끝에 덧붙인다. "w"로 열면 stderr가 자기 위치에 써서, 끝에 덧붙인 stdout 줄(플러그인 info 로그)을 덮어쓴다.
     await writeFile(serverLog, "", { mode: 0o600 })
     await using log = await open(serverLog, "a", 0o600)
-    server = track(Bun.spawn(["opencode", "serve", "--hostname", "127.0.0.1", "--port", "0", "--print-logs"], {
+    server = track(Bun.spawn(["opencode", "serve", ...(service ? ["--service"] : []), "--hostname", "127.0.0.1", "--port", "0", "--print-logs"], {
       cwd: work, env, stdin: "ignore", stdout: "pipe", stderr: log.fd,
     }))
     const ready = Promise.withResolvers<string>()
@@ -290,6 +296,9 @@ export async function createQaEnv({ pluginSpec, plugins = ["-opencode.goal", plu
     await writeFile(join(config, "opencode.json"), JSON.stringify({
       $schema: "https://opencode.ai/config.json", model, small_model: model, permission: "allow", plugins, ...extra,
     }))
+    // 관리 서비스는 `OPENCODE_SERVER_PASSWORD` 대신 서비스 설정 파일의 password를 쓴다(opencode `packages/cli/src/server-process.ts`,
+    // `packages/cli/src/services/service-config.ts`). 그래서 실행 비밀번호를 그 파일에 둔다.
+    if (service) await writeFile(join(config, "service.json"), JSON.stringify({ password }), { mode: 0o600 })
     // 살아 있는 사용자 서비스의 로그인을 먼저 쓴다. 서비스는 OAuth 토큰을 갱신하므로, 옛 경로의 auth.json은 오래되어 401을 줄 수 있다.
     // 옛 파일은 서비스가 없을 때만 쓴다.
     const source = login ? await userService() : undefined
