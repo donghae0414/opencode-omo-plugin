@@ -7,6 +7,7 @@ import { join } from "node:path"
 import { check, isRecord } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
 import { until } from "./e36.ts"
+import { extractionSession } from "./e211.ts"
 
 // E54는 facts 추출 세션의 푸시 알림과 정리를 실제 서버에서 본다. 단위 테스트 `test/memory/extractor.test.ts`의 푸시·sweep 테스트와
 // `test/helpers/fake-context.ts`의 `session.list`는 여기서 본 동작을 따른다.
@@ -183,11 +184,7 @@ export async function e54(host: QaHost) {
 
     // 실행 1: 사용자 turn 하나. 그 settle이 추출 세션을 돌리고 지운다.
     await host.prompt(talk, TURN)
-    const childID = await until(async () => {
-      const seen = await host.client.rpc.call({ rpcID: "qa-tool-probe", method: "sessions", location: { directory: host.env.work }, input: {} }, host.options)
-      const ids = isRecord(seen.output) && Array.isArray(seen.output.sessionIDs) ? seen.output.sessionIDs as string[] : []
-      return ids.find((sessionID) => sessionID !== talk.sessionID)
-    }, EXTRACTION_DEADLINE_MS, host.options.signal)
+    const childID = await until(() => extractionSession(host, talk), EXTRACTION_DEADLINE_MS, host.options.signal)
     check(childID !== undefined, "no extraction session made a model request")
     host.observations.childID = childID
     const deleted = await until(async () => (await sessions(host)).some((session) => session.id === childID) ? undefined : true, EXTRACTION_DEADLINE_MS, host.options.signal)

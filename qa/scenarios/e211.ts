@@ -27,11 +27,20 @@ async function probedSessions(host: QaHost) {
   return isRecord(seen.output) && Array.isArray(seen.output.sessionIDs) ? seen.output.sessionIDs as string[] : []
 }
 
-async function internalSessions(host: QaHost) {
+async function internalSessions(host: QaHost, purpose = FACTS_PURPOSE) {
   const listed = await host.client.session.list({ directory: host.env.work }, host.options)
   return listed.data
-    .filter((session) => (session.metadata as Record<string, unknown> | undefined)?.[INTERNAL_KEY] === FACTS_PURPOSE)
+    .filter((session) => (session.metadata as Record<string, unknown> | undefined)?.[INTERNAL_KEY] === purpose)
     .map((session) => session.id)
+}
+
+/**
+ * 모델 요청을 본 세션 중 사용자 세션과 kibitzer 상주 세션이 아닌 세션(추출 세션)이다. kibitzer도 사용자 turn 뒤에 모델 요청을
+ * 보낸다(E54 재실행의 첫 시도가 그 세션을 골랐다). 추출 세션은 곧 지워지므로 목록의 표시로 고르지 않고 상주 세션을 뺀다.
+ */
+export async function extractionSession(host: QaHost, talk: { readonly sessionID: string }) {
+  const kibitzer = await internalSessions(host, "memory-kibitzer")
+  return (await probedSessions(host)).find((sessionID) => sessionID !== talk.sessionID && !kibitzer.includes(sessionID))
 }
 
 // session.context의 메시지를 역할, 시각, 텍스트 머리로 줄인다.
@@ -49,7 +58,7 @@ export async function e211(host: QaHost) {
   await host.plugin()
   await host.plugin(host.env.work, "qa-tool-probe")
   await host.prompt(talk, TURN)
-  const childID = await until(async () => (await probedSessions(host)).find((sessionID) => sessionID !== talk.sessionID), EXTRACTION_DEADLINE_MS, host.options.signal)
+  const childID = await until(() => extractionSession(host, talk), EXTRACTION_DEADLINE_MS, host.options.signal)
   check(childID !== undefined, "no extraction session made a model request")
   host.observations.childID = childID
   const requests = await host.contexts({ sessionID: childID }, "extractionRequests")
