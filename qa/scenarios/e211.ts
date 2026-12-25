@@ -91,9 +91,12 @@ export async function e212(host: QaHost) {
   host.observations.replies = replies
   host.observations.run = { status: done.status, nodes: done.nodes.map((item) => ({ id: item.id, state: item.state })) }
   host.observations.nodeOrder = sessionOrder(feed.events, nodeSession.id)
-  await host.idle(session)
+  // hold는 노드의 `interrupted` 사건에서 찍힌다. run의 끝은 그 뒤에 온다(노드 결과 처리). 그래서 run이 끝난 뒤에 읽는다.
   const holds = holdRecords(host)
   host.observations.holds = Object.fromEntries(holds)
+  // 실패한 노드를 본 부모는 일을 계속할 수 있다(실측: 부모 idle 대기가 제한 시간을 넘음). hold를 읽은 뒤에 부모를 멈추고 기다린다.
+  await host.env.request(`/api/session/${session.sessionID}/interrupt`, { method: "POST" })
+  await host.idle(session)
   check(replies.length > 0, "the node never asked for the shell permission")
   check(stopped.data?.["reason"] === "user", `the denied node session was interrupted for ${String(stopped.data?.["reason"])}`)
   const ledger = holds.get(nodeSession.id) as { readonly holds?: readonly { readonly kind?: string }[] } | undefined
