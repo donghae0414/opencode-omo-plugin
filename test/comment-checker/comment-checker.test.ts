@@ -250,7 +250,7 @@ describe("resolveCommentCheckerBinary", () => {
     expect([relative, missing]).toEqual(["/pkg/cc", "/pkg/cc"])
   })
 
-  test("without the env path and the npm package, the result is null even if the dependency's platform package is missing", () => {
+  test("without a usable env path, the result is null when the npm package or its platform package is missing", () => {
     const noPlatform = resolveCommentCheckerBinary({
       env: {}, existsSync: () => true, requireModule: () => ({ getBinaryPath: () => { throw new Error("no platform package") } }),
     })
