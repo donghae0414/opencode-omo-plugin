@@ -10,6 +10,7 @@ import type { ServerEvent } from "../../helpers/fake-context.ts"
 import { RESUME_NODE_PROMPT } from "../../../src/workflow/adapter/run-pause"
 import { WORKFLOW_PROMPT_METADATA } from "../../../src/workflow/adapter/opencode-sessions"
 import { createOpencodeTaskManager } from "../../../src/workflow/adapter/task-manager"
+import { internalSessionMetadata } from "../../../src/internal-session"
 import type { DagRunId, DagRunRecordV1 } from "../../../src/workflow/engine/dag/index"
 import { AdmissionBarrier } from "../../../src/workflow/engine/pause/admission-barrier"
 import { createDagRuntime } from "../../../src/workflow/runtime/dag-runtime"
@@ -31,8 +32,16 @@ afterEach(async () => {
 
 const interrupted = (sessionID: string) =>
   ({ type: "session.execution.interrupted", data: { sessionID, reason: "user" } }) as unknown as ServerEvent
-const prompt = (sessionID: string, metadata?: Record<string, unknown>) =>
-  ({ sessionID, messageID: "msg_user", prompt: { text: "continue please" }, delivery: "steer", metadata }) as never
+const prompt = (sessionID: string, metadata?: Record<string, unknown>, messageID = "msg_user") =>
+  ({ sessionID, messageID, prompt: { text: "continue please" }, delivery: "steer", metadata }) as never
+const started = (sessionID: string) => ({ type: "session.execution.started", data: { sessionID } }) as unknown as ServerEvent
+const delivered = (sessionID: string, inboxID = "msg_user") =>
+  ({ type: "session.inbox.delivered", data: { sessionID, inboxID } }) as unknown as ServerEvent
+/** 사람의 메시지이다. opencode는 `prompt` 훅을 부른 뒤 그 메시지를 inbox에 넣고, 실행이 그 메시지를 `session.inbox.delivered`로 받는다. */
+async function send(host: ReturnType<typeof createFakeServerContext>, sessionID: string) {
+  await host.fire("prompt", prompt(sessionID))
+  await host.deliver(delivered(sessionID))
+}
 
 /** 한 서버 프로세스의 workflow이다. 같은 `host`(저장소)와 상태 디렉터리로 다시 열면 재시작이다. */
 async function open(host: ReturnType<typeof createFakeServerContext>, stateDir: string, runner: ControlledRunner, concurrency = 4) {
@@ -154,7 +163,7 @@ test("#given a user-stopped run #when the user sends the parent a message #then 
   await s.host.deliver(interrupted(PARENT))
   await within(s.w.settledPause(), "the Stop")
 
-  await s.host.fire("prompt", prompt(PARENT))
+  await send(s.host, PARENT)
   await within(s.w.settledResume(), "the Resume")
 
   expect(s.runner.child("b").prompts.at(-1)?.text).toBe(RESUME_NODE_PROMPT)
@@ -182,7 +191,7 @@ test("#given a resumed run #when the holds are released #then the node's empty h
   await s.w.holds.settled()
   expect(await s.host.context.storage.get(SESSION_HOLD_KEY_PREFIX + nodeSession)).toBeDefined()
 
-  await s.host.fire("prompt", prompt(PARENT))
+  await send(s.host, PARENT)
   await within(s.w.settledResume(), "the Resume")
   await s.w.holds.settled()
   expect(await s.host.context.storage.get(SESSION_HOLD_KEY_PREFIX + nodeSession)).toBeUndefined()
@@ -265,6 +274,7 @@ test("#given a running workflow #when the plugin interrupts a session itself, pr
   await s.host.deliver(interrupted(PARENT))
   await within(s.w.settledPause(), "the Stop")
   await s.host.fire("prompt", prompt(PARENT, { [WORKFLOW_PROMPT_METADATA]: true }))
+  await s.host.deliver(delivered(PARENT))
   expect(s.w.holds.isHeld(PARENT)).toBe(true)
   expect(s.read().status).toBe("paused")
 })
@@ -288,7 +298,7 @@ test("#given a user-stopped run #when the server restarts #then the Stop is rest
   expect(after.taskManager.get(s.bTask())?.status).toBe("paused")
   expect(s.runner.child("b").prompts.at(-1)?.text).toBe("do b")
 
-  await s.host.fire("prompt", prompt(PARENT))
+  await send(s.host, PARENT)
   await within(after.settledResume(), "the Resume after restart")
   expect(s.runner.child("b").prompts.at(-1)?.text).toBe(RESUME_NODE_PROMPT)
   s.runner.settle("b", completed("b"))
@@ -353,7 +363,7 @@ test("#given one slot, A running and B queued #when the user stops the parent an
   expect((after.runtime.manager.record(runId, PARENT) as DagRunRecordV1).status).toBe("paused")
   expect(runner.startedSpecs.map((spec) => spec.prompt)).toEqual(["do a"])
 
-  await host.fire("prompt", prompt(PARENT))
+  await send(host, PARENT)
   await within(after.settledResume(), "the Resume after restart")
   runner.settle("a", completed("a"))
   await within(runner.whenStarted(2), "node b starts after the Resume")
@@ -362,4 +372,60 @@ test("#given one slot, A running and B queued #when the user stops the parent an
   expect(runner.startedSpecs.map((spec) => spec.prompt)).toEqual(["do a", "do b"])
   // 재시작 복구가 멈춘 A의 slot을 먼저 잡는다(`recovery.ts`). 그래서 B는 Stop 동안 slot을 받아 세션만 만들고 다시 시작되지 않는다.
   expect([...runner.sessions.values()].filter((session) => session.creation.title === "b")).toHaveLength(1)
+})
+
+// 실측 E211(#40): Resume을 interrupt API 응답 바로 뒤에 보내면 부모 사건은 이 순서이다. 사람 메시지가 inbox에 들어감(`prompt` 훅) →
+// `interrupted`(user) → Stop 깨우기가 inbox에 들어감 → 새 실행의 `started` → 사람 메시지의 `inbox.delivered` → 깨우기의 `inbox.delivered`.
+test("#given B running #when the user's next message reaches the prompt hook before the Stop's interrupted event #then that message still resumes the run once it is delivered", async () => {
+  const s = await stoppedOnB()
+
+  await s.host.fire("prompt", prompt(PARENT))
+  await s.host.deliver(interrupted(PARENT))
+  await within(s.w.settledPause(), "the Stop")
+  expect(s.read().status).toBe("paused")
+  await s.host.deliver(started(PARENT))
+  await s.host.deliver(delivered(PARENT))
+  await within(s.w.settledResume(), "the Resume")
+  await s.host.deliver(delivered(PARENT, "msg_workflow_stop_wake"))
+
+  expect(s.runner.child("b").prompts.at(-1)?.text).toBe(RESUME_NODE_PROMPT)
+  expect(s.read().status).toBe("running")
+  expect(s.w.holds.isHeld(PARENT)).toBe(false)
+  s.runner.settle("b", completed("b"))
+  await within(s.runner.whenStarted(3), "node c starts")
+  s.runner.settle("c", completed("c"))
+  expect((await within(s.w.runtime.wait(s.runId, PARENT), "the run")).status).toBe("completed")
+})
+
+// 이 시험은 #40 수정 전 코드에서도 통과한다. 목적은 해제 시점이 사람 메시지의 전달에서 부모의 새 실행 `started`로
+// 바뀌는 회귀를 막는 것이다. started에는 그 실행을 연 입력이 없으므로, 플러그인 입력(깨우기)만 받는 실행도 Stop을 풀게 된다.
+test("#given a message the running turn already took #when the user stops the parent and a later turn delivers only plugin input #then the Stop stays (guards against releasing on started)", async () => {
+  const s = await stoppedOnB()
+
+  await send(s.host, PARENT)
+  await s.host.deliver(interrupted(PARENT))
+  await within(s.w.settledPause(), "the Stop")
+  await s.host.deliver(started(PARENT))
+  await s.host.deliver(delivered(PARENT, "msg_workflow_stop_wake"))
+  await s.host.deliver(delivered(PARENT))
+
+  expect(s.w.holds.isHeld(PARENT)).toBe(true)
+  expect(s.read().status).toBe("paused")
+  expect(s.runner.child("b").prompts.at(-1)?.text).toBe("do b")
+})
+
+// opencode는 노드 도구의 권한 요청을 사람이 거절하면 노드 세션을 스스로 `stop(user)`로 멈춘다(core `session/runner/step.ts`). 노드
+// 세션은 이 location의 내부 세션이다(`executions.ts`의 metadata). 그 Stop은 플러그인이 보낸 interrupt가 아니지만 사람의 Stop도 아니다.
+test("#given B running in its workflow node session #when opencode stops the node session for a declined tool #then no user Stop hold is stamped and the run keeps running", async () => {
+  const s = await stoppedOnB()
+  const nodeSession = s.w.taskManager.get(s.bTask())?.child_session_id ?? ""
+  s.host.setSession(nodeSession, {
+    id: nodeSession, location: { directory: s.host.context.location.directory }, metadata: internalSessionMetadata("workflow"),
+  } as never)
+
+  await s.host.deliver(interrupted(nodeSession))
+
+  expect(s.w.holds.getPauseState(nodeSession).holds).toEqual([])
+  expect(s.w.holds.isHeld(PARENT)).toBe(false)
+  expect(s.read().status).toBe("running")
 })

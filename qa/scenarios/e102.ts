@@ -5,12 +5,12 @@ import { until } from "./e36.ts"
 import { existsSync, watch } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
-import { dagRoot, node, nodePrompt, runEvents, runs, startText, waitForRun, workflowSessions, type WorkflowDefinition } from "./workflow-support.ts"
+import { dagRoot, node, nodePrompt, runEvents, runs, startText, waitForRun, workflowSessions, type RunRecord, type WorkflowDefinition } from "./workflow-support.ts"
 
 // E102~E106: workflow 사용자 Stop/Resume(omo `dag-run-pause-source.ts`, `dag-runtime-pause-wiring.ts`).
 // 사용자 Stop은 부모 세션의 interrupt(TUI Esc와 같은 API)이고, Resume은 부모 세션에 사람이 보내는 다음 메시지이다.
 
-const DEFINITION = {
+export const DEFINITION = {
   key: "e102-stop",
   name: "E102 stop",
   nodes: [
@@ -21,18 +21,24 @@ const DEFINITION = {
 const RESUME_NODE_PROMPT = "Continue the interrupted task from where you left off."
 
 type Event = { readonly type: string; readonly data?: { readonly sessionID?: string; readonly reason?: string } }
-const of = (sessionID: string) => (event: unknown) => (event as Event).data?.sessionID === sessionID
+export const of = (sessionID: string) => (event: unknown) => (event as Event).data?.sessionID === sessionID
 
-/** 부모가 run을 시작하고 기다리는 동안(`wait`, detach false) 노드 long이 실행 중일 때 부모를 사용자 Stop으로 멈춘다. */
-async function stopWhileWaiting(host: QaHost, definition: WorkflowDefinition = DEFINITION) {
+/** 부모가 run을 시작하고 기다리는 동안(`wait`, detach false) 노드 `nodeId`가 실행 중이 될 때까지 간다. */
+export async function startWaiting(host: QaHost, definition: WorkflowDefinition = DEFINITION, nodeId = "long") {
   const session = await host.createSession()
   await host.plugin()
   const feed = await host.events()
   await host.client.session.prompt({ sessionID: session.sessionID,
     text: startText(definition, "Then call the workflow tool once more with action \"wait\", that run_id and detach false. Then end your turn.") }, host.options)
-  const running = await waitForRun(host, "running", (run) => run.runKey === definition.key && node(run, "long").state === "running")
-  const longSession = (await workflowSessions(host)).find((item) => item.metadata?.["nodeId"] === "long")
-  check(longSession !== undefined, "the long node has no session")
+  const running = await waitForRun(host, "running", (run) => run.runKey === definition.key && node(run, nodeId).state === "running")
+  const nodeSession = (await workflowSessions(host)).find((item) => item.metadata?.["nodeId"] === nodeId)
+  check(nodeSession !== undefined, `the ${nodeId} node has no session`)
+  return { session, feed, running, nodeSession }
+}
+
+/** 부모가 run을 시작하고 기다리는 동안(`wait`, detach false) 노드 long이 실행 중일 때 부모를 사용자 Stop으로 멈춘다. */
+async function stopWhileWaiting(host: QaHost, definition: WorkflowDefinition = DEFINITION) {
+  const { session, feed, running, nodeSession: longSession } = await startWaiting(host, definition)
   const cursor = feed.events.length
   const answer = await host.env.request(`/api/session/${session.sessionID}/interrupt`, { method: "POST" }) as { readonly interrupted?: boolean }
   host.observations.interrupt = answer
@@ -75,9 +81,15 @@ async function checkStopped(host: QaHost, stopped: Awaited<ReturnType<typeof sto
   check(parentTurns.length === 0, "the Stop wake started a parent turn")
 }
 
+export const RESUME_TEXT = "The workflow run resumes on its own now. Reply with the single word OK and call no tools."
+
 async function resumeAndFinish(host: QaHost, session: Session, runId: string, longSessionID: string) {
-  await host.prompt(session, "The workflow run resumes on its own now. Reply with the single word OK and call no tools.")
-  const done = await waitForRun(host, "done", (run) => run.runId === runId && run.status === "completed", 360_000)
+  await host.prompt(session, RESUME_TEXT)
+  await checkFinished(host, runId, longSessionID, await waitForRun(host, "done", (run) => run.runId === runId && run.status === "completed", 360_000))
+}
+
+/** Resume 뒤에 끝난 run을 본다: 두 노드가 끝났고, long은 이어 가라는 프롬프트를 받았고, run은 user_stop으로 멈춘 뒤 다시 시작했다. */
+export async function checkFinished(host: QaHost, runId: string, longSessionID: string, done: RunRecord) {
   check(node(done, "long").state === "completed" && node(done, "long").output?.includes("LONG-DONE"), "long did not finish after Resume")
   check(node(done, "after").state === "completed" && node(done, "after").output?.includes("AFTER-DONE"), "after did not run after Resume")
   const longMessages = await host.transcript({ sessionID: longSessionID }, "long-node")
@@ -178,11 +190,16 @@ const NAMESPACE = `plugin:${"opencode-omo-plugin".split("").map((char) => char.c
 const HOLD_PREFIX = "workflow-hold:"
 
 function holdSessions(host: QaHost): string[] {
+  return [...holdRecords(host).keys()]
+}
+
+/** 세션마다의 hold 기록(`session-holds.ts`의 기록, JSON)이다. */
+export function holdRecords(host: QaHost): Map<string, unknown> {
   const db = new Database(String(host.env.env.OPENCODE_DB), { readonly: true })
   try {
-    const rows = db.query("SELECT key FROM kv WHERE key >= ? AND key < ? ORDER BY key")
-      .all(NAMESPACE + HOLD_PREFIX, `${NAMESPACE + HOLD_PREFIX}\uffff`) as { key: string }[]
-    return rows.map((row) => row.key.slice(NAMESPACE.length + HOLD_PREFIX.length))
+    const rows = db.query("SELECT key, value FROM kv WHERE key >= ? AND key < ? ORDER BY key")
+      .all(NAMESPACE + HOLD_PREFIX, `${NAMESPACE + HOLD_PREFIX}\uffff`) as { key: string; value: string }[]
+    return new Map(rows.map((row) => [row.key.slice(NAMESPACE.length + HOLD_PREFIX.length), JSON.parse(row.value) as unknown]))
   } finally {
     db.close()
   }

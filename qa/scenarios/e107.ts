@@ -77,6 +77,16 @@ const E108_DEFINITION = {
 } as const
 const WORKFLOW_RPC = "opencode-omo-plugin-workflow"
 
+/** 부모가 `workflow` 도구의 `wait`를 실행하는 중이 될 때까지 기다린다. */
+export async function parentWaiting(host: QaHost, session: Session) {
+  // 모델은 `workflow`를 직접 부르거나 Code Mode `execute` 안에서 부른다(실측 E93). 두 경우의 실행 중인 `wait`를 본다.
+  const waitCall = /action\\?"?\s*:\s*\\?"wait/
+  const waiting = await until(async () => (await host.transcript(session, "parent calls")).some((message) => message.type === "assistant" &&
+    message.content.some((part) => part.type === "tool" && (part.name === "workflow" || part.name === "execute") &&
+      part.state.status === "running" && waitCall.test(JSON.stringify(part.state.input)))) || undefined, 120_000, host.options.signal)
+  check(waiting, "the parent never waited on the run")
+}
+
 export async function e108(host: QaHost) {
   await host.plugin()
   const feed = await host.events()
@@ -116,12 +126,7 @@ export async function e108(host: QaHost) {
 
   // 사용자 Stop(부모 interrupt): run은 paused이고 줄은 남는다. omo처럼 멈춘 run도 살아 있는 run이다.
   // E102처럼 부모가 `wait`(detach false)로 run을 기다리는 동안 멈춘다. `start` 호출 중의 interrupt는 곧 다시 이어 갔다(실측).
-  // 모델은 `workflow`를 직접 부르거나 Code Mode `execute` 안에서 부른다(실측 E93). 두 경우의 실행 중인 `wait`를 본다.
-  const waitCall = /action\\?"?\s*:\s*\\?"wait/
-  const waiting = await until(async () => (await host.transcript(session, "parent calls")).some((message) => message.type === "assistant" &&
-    message.content.some((part) => part.type === "tool" && (part.name === "workflow" || part.name === "execute") &&
-      part.state.status === "running" && waitCall.test(JSON.stringify(part.state.input)))) || undefined, 120_000, host.options.signal)
-  check(waiting, "the parent never waited on the run")
+  await parentWaiting(host, session)
   const stopCursor = feed.events.length
   const answer = await host.env.request(`/api/session/${session.sessionID}/interrupt`, { method: "POST" }) as { readonly interrupted?: boolean }
   check(answer.interrupted === true, "the parent was not running when the user stopped it")
