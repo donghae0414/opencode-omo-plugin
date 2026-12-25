@@ -44,7 +44,9 @@ export async function e211(host: QaHost) {
     host.observations.runEventsAtTimeout = (await runEvents(host, running.runId)).map((event) => ({ seq: event.seq, type: event.type, nodeId: event.nodeId }))
   }
   check(!(done instanceof Error), `the run is ${String((host.observations.runAtTimeout as { status?: string } | undefined)?.status)} after a Resume sent right after the Stop`)
-  check(resumeAt >= 0 && stopAt > resumeAt, "inconclusive: the Resume did not reach the parent before its Stop event")
+  // 경쟁은 기계 속도에 달렸다. 경쟁이 없으면 이 실행은 #40을 재현하지 못한 것이고 제품 결함은 아니다.
+  check(resumeAt >= 0 && stopAt > resumeAt,
+    `race not reproduced (not a product defect): the Resume did not reach the parent before its Stop event (resumeAt ${resumeAt}, stopAt ${stopAt})`)
   await checkFinished(host, running.runId, nodeSession.id, done as Exclude<typeof done, Error>)
   await host.idle(session)
 }
@@ -62,15 +64,20 @@ const E212_DEFINITION = {
   ],
 } as const
 
+/** E212 run 대기의 기한이다. 권한 거절 루프도 같은 기한에 멈춘다. */
+const RUN_WAIT_MS = 240_000
+
 export async function e212(host: QaHost) {
   const { session, feed, running, nodeSession } = await startWaiting(host, E212_DEFINITION, "ask")
   // 권한 요청은 사건 feed에 오지 않았다(실측: shell 호출은 `running`인데 `permission.asked`가 없음). 그래서 노드 세션의 권한 목록을 읽는다.
-  // 노드가 다시 시도하면 권한을 다시 묻는다. run이 끝날 때까지 노드 세션의 모든 권한 요청을 거절한다.
+  // 사건이 없으므로 500ms마다 폴링한다. 노드가 다시 시도하면 권한을 다시 묻는다. run이 끝날 때까지 노드 세션의 모든 권한 요청을
+  // 거절한다. 루프는 run 대기가 끝나면(성공, 실패, 기한 초과) 멈춘다. 루프 자체의 상한은 run 대기 기한이다.
   type Request = { readonly id: string; readonly action?: string; readonly resources?: readonly string[] }
   const replies: unknown[] = []
   const ended = new AbortController()
+  const deadline = Date.now() + RUN_WAIT_MS
   const rejecting = (async () => {
-    while (!ended.signal.aborted) {
+    while (!ended.signal.aborted && Date.now() < deadline) {
       for (const item of await workflowSessions(host)) {
         const { data } = await host.env.request(`/api/session/${item.id}/permission`) as { readonly data: readonly Request[] }
         for (const request of data) {
@@ -84,12 +91,15 @@ export async function e212(host: QaHost) {
     }
   })()
   rejecting.catch((error: unknown) => { host.observations.rejectError = String(error) })
-  const stopped = await feed.wait("session.execution.interrupted", { after: 0, match: of(nodeSession.id) }) as unknown as Event
-  host.observations.nodeInterrupted = stopped
-  const done = await waitForRun(host, "ended", (run) => run.runId === running.runId && TERMINAL_DAG_RUN_STATUSES.has(run.status as never))
-  ended.abort()
+  const done = await (async () => {
+    const stopped = await feed.wait("session.execution.interrupted", { after: 0, match: of(nodeSession.id) }) as unknown as Event
+    host.observations.nodeInterrupted = stopped
+    return { stopped, run: await waitForRun(host, "ended", (run) => run.runId === running.runId &&
+      TERMINAL_DAG_RUN_STATUSES.has(run.status as never), Math.max(0, deadline - Date.now())) }
+  })().finally(() => ended.abort())
+  const { stopped } = done
   host.observations.replies = replies
-  host.observations.run = { status: done.status, nodes: done.nodes.map((item) => ({ id: item.id, state: item.state })) }
+  host.observations.run = { status: done.run.status, nodes: done.run.nodes.map((item) => ({ id: item.id, state: item.state })) }
   host.observations.nodeOrder = sessionOrder(feed.events, nodeSession.id)
   // hold는 노드의 `interrupted` 사건에서 찍힌다. run의 끝은 그 뒤에 온다(노드 결과 처리). 그래서 run이 끝난 뒤에 읽는다.
   const holds = holdRecords(host)

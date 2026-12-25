@@ -397,7 +397,9 @@ test("#given B running #when the user's next message reaches the prompt hook bef
   expect((await within(s.w.runtime.wait(s.runId, PARENT), "the run")).status).toBe("completed")
 })
 
-test("#given a message the running turn already took #when the user stops the parent and a later turn delivers only plugin input #then the Stop stays", async () => {
+// 이 시험은 #40 수정 전 코드에서도 통과한다. 목적은 해제 시점이 사람 메시지의 전달에서 부모의 새 실행 `started`로
+// 바뀜는 회귀를 막는 것이다. started에는 그 실행을 연 입력이 없으므로, 플러그인 입력(깨우기)만 받는 실행도 Stop을 풀게 된다.
+test("#given a message the running turn already took #when the user stops the parent and a later turn delivers only plugin input #then the Stop stays (guards against releasing on started)", async () => {
   const s = await stoppedOnB()
 
   await send(s.host, PARENT)

@@ -2,8 +2,10 @@
 // `session_hold_changed`, `session_start`, `before_agent_start`)을 opencode 사건에 맞췄다.
 // - Stop: 부모 세션의 `session.execution.interrupted`(reason `user`)이다. TUI Esc와 interrupt API가 이것을 만든다.
 //   플러그인이 노드 세션에 보낸 interrupt도 같은 사건이므로 뺀다(`ownInterrupt`). 쉬고 있는 세션의 interrupt는 사건이 없다.
-//   사람이 입력할 곳이 없는 내부 세션(workflow 노드)의 Stop은 다루지 않는다. opencode는 노드 도구의 권한 요청을 거절하거나 question을
-//   취소하면 그 세션을 스스로 `stop(user)`로 멈춘다(core `session/runner/step.ts`). omo는 Stop 호출 안에서만 hold를 찍는다(senpi `AgentSession.stop`).
+//   플러그인 내부 세션 전부(`isInternalSession`: workflow 노드, facts 추출, `/people --ask`, kibitzer)의 Stop은 다루지 않는다.
+//   이 세션들에는 사람이 입력할 곳이 없다. 노드 밖의 내부 세션은 자기 도구 외의 모든 도구를 거부하므로 workflow를 띄울 수 없다.
+//   opencode는 노드 도구의 권한 요청을 거절하거나 question을 취소하면 그 세션을 스스로 `stop(user)`로 멈춘다(core
+//   `session/runner/step.ts`). omo는 Stop 호출 안에서만 hold를 찍는다(senpi `AgentSession.stop`).
 // - Resume: 그 세션에 사람이 보낸 프롬프트이다(`prompt` 훅). synthetic 메시지는 이 훅을 지나지 않는다(opencode core `session/prompt.ts`).
 //   hold는 그 프롬프트가 실행에 전달될 때(`session.inbox.delivered`) 푼다. opencode interrupt API는 중단을 받아들이면 바로 답하고,
 //   그 실행의 `interrupted` 사건은 실행 정리가 끝난 뒤에 온다. 그 사이에 온 사람 프롬프트의 `prompt` 훅은 Stop 사건보다 먼저 불린다(#40,
@@ -62,8 +64,11 @@ export async function wireUserStop(ctx: Pick<Plugin.Context, "event"> & {
     return session.location.directory === ctx.location.directory ? "ours" : "other"
   }
   const ours = async (sessionID: string) => await locate(sessionID) === "ours"
-  // 사람이 보낸 프롬프트 중 아직 실행에 전달되지 않은 것이다(세션마다 messageID). opencode가 메모리에 두는 inbox와 같이
-  // 재시작하면 사라진다(AGENTS.md 상태 저장 규칙 3). inbox id는 `prompt` 훅의 messageID이다(core `session.ts`의 `prompt`).
+  // 사람이 보낸 프롬프트 중 아직 실행에 전달되지 않은 것이다(세션마다 messageID). inbox id는 `prompt` 훅의 messageID이다
+  // (core `session.ts`의 `prompt`). 이 기록은 플러그인 메모리에만 있다. opencode inbox는 DB 테이블이므로(core `session/inbox.ts`)
+  // 재시작 뒤에도 남는다. 알려진 제한: 사람 메시지가 inbox에 들어간 뒤 전달되기 전에 서버가 다시 시작하면, 그 메시지는 재시작 뒤에
+  // 전달되지만 Resume이 되지 않는다. run은 다음 사람 메시지까지 멈춘 채로 남는다(docs/senpi-parity.md).
+  // `prompt` 훅 뒤에 inbox에 들어가지 못한 메시지(예: `prepare` 실패)의 id는 지우지 않는다. 동작에는 영향이 없다.
   const pending = new Map<string, Set<string>>()
   const settle = (sessionID: string, messageID: string) => {
     const messages = pending.get(sessionID)
