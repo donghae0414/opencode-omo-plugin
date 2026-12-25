@@ -44,6 +44,10 @@ export const toolProbeRpc = Rpc.define({
       input: { type: "object", properties: { fail: { type: "boolean" } } },
       output: { type: "object", required: ["attempts"], properties: { attempts: { type: "number" } } },
     },
+    httpEvents: {
+      input: { type: "object", required: ["sessionID"], properties: { sessionID: { type: "string" } } },
+      output: { type: "object", required: ["events"], properties: { events: { type: "array", items: { type: "object" } } } },
+    },
     generateReplies: {
       input: { type: "object" },
       output: { type: "object", required: ["replies"], properties: { replies: { type: "array", items: { type: "string" } } } },
@@ -100,7 +104,12 @@ export default Plugin.define({
     // 그대로 쓴다(`packages/core/src/session/model-request.ts:557-562`). 시도 수를 센다.
     let failGenerate = false
     let generateAttempts = 0
+    // E212: 세션마다 공급자 HTTP 요청과 응답의 종류와 시각을 남긴다. 응답이 있으면 그 요청은 모델까지 갔다.
+    const httpEvents = new Map<string, Array<{ readonly phase: string; readonly kind: string; readonly at: number; readonly status?: number }>>()
+    const recordHttp = (sessionID: string, entry: { readonly phase: string; readonly kind: string; readonly status?: number }) =>
+      httpEvents.set(sessionID, [...httpEvents.get(sessionID) ?? [], { ...entry, at: Date.now() }])
     await ctx.session.hook("http.request", async (event) => {
+      recordHttp(event.sessionID, { phase: "request", kind: event.kind })
       // E94: workflow 노드 세션의 주 요청 본문에 이 표시가 있으면 보내지 않고 400 오류로 답한다. 그 노드의 실행은 실패로 끝난다.
       // 부모 세션의 요청도 정의 JSON으로 같은 표시를 가지므로 노드 세션(내부 세션 표시 `workflow`)만 본다.
       if (event.kind === "primary" && (await event.request.clone().text()).includes("E94-FAIL-MARKER") &&
@@ -120,6 +129,7 @@ export default Plugin.define({
     // `generate` 요청(플러그인의 압축 요약)마다 공급자 응답 본문의 원문을 남긴다. 복제본을 읽으므로 opencode가 받는 응답은 바뀌지 않는다.
     const generateReplies: Array<Promise<string>> = []
     await ctx.session.hook("http.response", (event) => {
+      recordHttp(event.sessionID, { phase: "response", kind: event.kind, status: event.response.status })
       if (event.kind === "generate") generateReplies.push(event.response.clone().text())
     })
     await ctx.session.hook("title", (event) => capture("title", event))
@@ -189,6 +199,10 @@ export default Plugin.define({
       },
       async generateReplies() {
         return { replies: await Promise.all(generateReplies) }
+      },
+      async httpEvents(input) {
+        const { sessionID } = input as { readonly sessionID: string }
+        return { events: httpEvents.get(sessionID) ?? [] }
       },
       async permissions(input) {
         const { sessionID } = input as { readonly sessionID: string }

@@ -7,6 +7,7 @@ import { join } from "node:path"
 import { check, isRecord } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
 import { until } from "./e36.ts"
+import { extractionSession } from "./e213.ts"
 
 // E54는 facts 추출 세션의 푸시 알림과 정리를 실제 서버에서 본다. 단위 테스트 `test/memory/extractor.test.ts`의 푸시·sweep 테스트와
 // `test/helpers/fake-context.ts`의 `session.list`는 여기서 본 동작을 따른다.
@@ -183,18 +184,16 @@ export async function e54(host: QaHost) {
 
     // 실행 1: 사용자 turn 하나. 그 settle이 추출 세션을 돌리고 지운다.
     await host.prompt(talk, TURN)
-    const childID = await until(async () => {
-      const seen = await host.client.rpc.call({ rpcID: "qa-tool-probe", method: "sessions", location: { directory: host.env.work }, input: {} }, host.options)
-      const ids = isRecord(seen.output) && Array.isArray(seen.output.sessionIDs) ? seen.output.sessionIDs as string[] : []
-      return ids.find((sessionID) => sessionID !== talk.sessionID)
-    }, EXTRACTION_DEADLINE_MS, host.options.signal)
+    const childID = await until(() => extractionSession(host, talk), EXTRACTION_DEADLINE_MS, host.options.signal)
     check(childID !== undefined, "no extraction session made a model request")
     host.observations.childID = childID
     const deleted = await until(async () => (await sessions(host)).some((session) => session.id === childID) ? undefined : true, EXTRACTION_DEADLINE_MS, host.options.signal)
     check(deleted === true, "the extraction session was not removed")
 
     // 실행 1b: 내부 작업 표시를 단 세션(이 프로세스가 만든 적이 없음)의 turn 하나. 세션은 지우지 않는다.
-    const created = await api(host, "/api/session", { method: "POST", body: JSON.stringify({ location: { directory: host.env.work }, metadata: { [INTERNAL_KEY]: "qa-marked" } }) })
+    // 부팅 sweep은 facts와 people-ask 표시만 기한으로 지운다(#28부터). 그래서 추출 세션과 같은 표시 값을 단다. 에이전트는 기본(build)이므로
+    // 추출기의 재개 turn 처리(`memory-facts` 에이전트의 요청만 봄)는 이 세션을 지우지 않는다.
+    const created = await api(host, "/api/session", { method: "POST", body: JSON.stringify({ location: { directory: host.env.work }, metadata: { [INTERNAL_KEY]: FACTS_PURPOSE } }) })
     check(isRecord(created) && isRecord(created.data) && typeof created.data.id === "string", "invalid created marked session")
     const marked = { sessionID: created.data.id, directory: host.env.work }
     host.observations.markedID = marked.sessionID
@@ -246,9 +245,9 @@ export async function e54(host: QaHost) {
     await host.client.session.prompt({ sessionID: talk.sessionID, text: SECOND_TURN }, host.options)
     const listed = await poll(async () => {
       const now = await sessions(host)
-      return now.some((session) => session.internal === FACTS_PURPOSE) ? now : undefined
+      return now.some((session) => session.internal === FACTS_PURPOSE && session.id !== marked.sessionID) ? now : undefined
     }, EXTRACTION_DEADLINE_MS, host.options.signal)
-    const leftoverID = listed?.find((session) => session.internal === FACTS_PURPOSE)?.id
+    const leftoverID = listed?.find((session) => session.internal === FACTS_PURPOSE && session.id !== marked.sessionID)?.id
     host.observations.sessionsBeforeKill = listed ?? await sessions(host)
     const killedPid = host.env.serverPid
     const { stoppedAt } = await host.restart({ graceful: false })
@@ -272,7 +271,12 @@ export async function e54(host: QaHost) {
     check(afterRestart.findIndex((session) => session.id === marked.sessionID) >= 50, "the aged marked session was not on a later page")
     check(swept !== undefined, "the marked internal session past the deadline was not removed at plugin registration")
     check(swept.some((session) => session.id === leftoverID), "the extraction session within the deadline was removed at plugin registration")
-    check(afterRestart.every((session) => session.id === marked.sessionID || swept.some((left) => left.id === session.id)), "a session other than the aged marked session was removed")
+    // 죽은 서버의 kibitzer 상주 세션은 소유자가 없으므로 sweep이 지운다(#28, `deps.sweepKibitzer`). 그래서 그 세션은 이 확인에서 뺀다.
+    // 허용하는 id는 새 서버가 플러그인을 로드하기 전의 목록에 있던 kibitzer 세션(죽은 서버의 것)뿐이다.
+    const kibitzerOf = (listed: ReadonlyArray<{ id: string; internal: unknown }>) => new Set(listed.filter((session) => session.internal === "memory-kibitzer").map((session) => session.id))
+    const deadKibitzer = kibitzerOf(afterRestart)
+    host.observations.deadKibitzer = [...deadKibitzer]
+    check(afterRestart.every((session) => session.id === marked.sessionID || deadKibitzer.has(session.id) || swept.some((left) => left.id === session.id)), "a session other than the aged marked session was removed")
 
     // 실행 5: 남은 추출 세션을 기한 밖으로 만들고 서버를 다시 켠다
     await host.restart()
@@ -286,7 +290,9 @@ export async function e54(host: QaHost) {
 
     // 확인 5
     check(sweptAgain !== undefined, "the leftover extraction session past the deadline was not removed at plugin registration")
-    check(swept.every((session) => session.id === leftoverID || sweptAgain.some((left) => left.id === session.id)), "the second sweep removed a session other than the aged extraction session")
+    // 두 번째 서버는 이 restart로 끝났다. 그 서버의 kibitzer 세션은 sweep 결과 목록(`swept`)에 있던 것이다.
+    const secondKibitzer = kibitzerOf(swept)
+    check(swept.every((session) => session.id === leftoverID || secondKibitzer.has(session.id) || sweptAgain.some((left) => left.id === session.id)), "the second sweep removed a session other than the aged extraction session")
   } finally {
     phone.stop()
   }
