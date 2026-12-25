@@ -78,6 +78,7 @@ opencode는 한 spec에 대해 설치한 커밋을 계속 씁니다. 버전을 �
 | workflow | 노드의 의존 그래프를 실행하는 `workflow` 도구와 `/dag` 명령을 줍니다. | `task.default_concurrency`, `task.state_dir`, `task.dag` | [src/workflow](src/workflow/README.md) |
 | task | omo의 `task`, `task_send`, `task_output`, `task_cancel` 도구와 `/tasks` 명령을 줍니다. | `task.max_depth`, `task.resume_children`, `agents` | [src/task](src/task/README.md) |
 | 주석 검사기 | 편집한 파일에서 필요 없는 주석을 찾고 도구 결과에 경고를 더합니다. | 없음 | [src/comment-checker](src/comment-checker/README.md) |
+| 규칙 주입 | 규칙 폴더(`.opencode-omo/rules`, `.omo/rules`, `.claude/rules` 등)의 규칙을 시스템 프롬프트에 넣고, `read`·`edit`·`write`·`patch`한 파일에 맞는 규칙을 도구 결과 뒤에 넣습니다. | `rules` | [src/rules](src/rules/README.md) |
 | 루프 가드 | 에이전트가 같은 도구 호출을 되풀이하면 리마인더를 주고, 계속하면 호출과 턴을 멈춥니다. | 없음 | [src/loop-guard](src/loop-guard/README.md) |
 | 압축 | senpi의 압축 정책(요약 프롬프트, 남기는 꼬리, 자동 압축 기준, `/compact`, 도구 결과 줄이기)을 적용합니다. | 없음 | [src/compaction](src/compaction/README.md) |
 | memory | senpi의 영구 memory(메모 저장소, `memory` 도구, 프롬프트 투영, recall)를 줍니다. | `memory`, `exclude_models` | [src/memory](src/memory/README.md) |
@@ -128,6 +129,7 @@ opencode는 한 spec에 대해 설치한 커밋을 계속 씁니다. 버전을 �
         "ulw_loop": true,
         "ulw_execute": true,
         "skill_pointers": true,
+        "rules": { "mode": "both", "max_rule_chars": 12000, "max_result_chars": 40000 },
         "evidence_retention_days": 30,
         "categories": {},
         "exclude_models": [],

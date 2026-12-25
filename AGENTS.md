@@ -14,7 +14,7 @@
 
 상태는 omo에서 그 상태가 사는 기간과 같게 둔다.
 
-1. 에이전트가 읽거나 고치는 작업 상태(계획, 기록, loop 상태)는 `.opencode-omo/` 아래의 파일에 둔다. omo는 같은 상태를 `.omo/`에 둔다. 플러그인은 프로젝트의 `.omo/`를 읽거나 쓰지 않는다. 이 규칙은 플러그인이 실행 중에 쓰는 상태에 적용한다. 이 저장소를 개발하는 omo의 파일(`.omo/plans/`, `.omo/rules/`, `qa/e2e.ts`의 `.omo/evidence/e2e/` 기록)은 `.omo/`에 그대로 둔다.
+1. 에이전트가 읽거나 고치는 작업 상태(계획, 기록, loop 상태)는 `.opencode-omo/` 아래의 파일에 둔다. omo는 같은 상태를 `.omo/`에 둔다. 플러그인은 프로젝트의 `.omo/`를 읽거나 쓰지 않는다. 이 규칙은 플러그인이 실행 중에 쓰는 상태에 적용한다. 이 저장소를 개발하는 omo의 파일(`.omo/plans/`, `.omo/rules/`, `qa/e2e.ts`의 `.omo/evidence/e2e/` 기록)은 `.omo/`에 그대로 둔다. 예외: 규칙 주입(`src/rules/`)은 omo처럼 사용자가 쓴 규칙 파일 `.omo/rules/`와 `~/.omo/rules/`를 읽는다. 이 파일은 상태가 아니고 설정이다. 플러그인은 이 폴더를 읽기만 하고 쓰지 않는다.
 2. 서버를 다시 시작해도 남아야 하는 플러그인 상태는 `ctx.storage`의 `"<기능>:<sessionID>"` 키에 둔다. 예: `src/goal/store.ts`의 `goal:<sessionID>`, `src/todo/first-turn.ts`의 첫 턴 리마인더 무장 기록 `first-turn:<sessionID>`(senpi는 이 리마인더를 세션 기록에 남긴다).
 3. omo가 메모리에 두는 상태(재시작하면 사라지는 상태)는 같은 방식으로 메모리의 Map이나 Set에 sessionID 키로 둔다. omo가 지우는 시점(압축 등)에 같이 지운다. 예: `src/todo/fanout-reminder.ts`의 todo fan-out 리마인더 "이미 줬음" 기록.
 4. 대화에서 바로 도출할 수 있는 값은 따로 저장하지 않는다. 요청마다 메시지 기록에서 다시 도출한다. 예: `src/ultrawork/inject.ts`의 ultrawork 무장 여부.
