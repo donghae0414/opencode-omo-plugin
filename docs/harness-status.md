@@ -23,8 +23,8 @@
 | 완료 | 188 |
 | 진행 중 | 0 |
 | 예정 | 0 |
-| 미정 | 26 |
-| 제외 | 28 |
+| 미정 | 24 |
+| 제외 | 30 |
 
 ## todo
 
@@ -284,11 +284,11 @@ omo 원본 `573e7885f6`의 ulw-loop 엔진(`omo-codex/plugin/components/ulw-loop
 
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | 비고 |
 |---|---|---|---|---|---|---|
-| 도구 | `monitor` | `builtin/terminal/` | 미정 | — | — | 명령·파일·세션 변화 구독. #11의 ultrawork 지시문은 대신 셸 `background: true`의 until 게이트를 안내함. 없는 기능(줄 필터 이벤트, 다른 세션 감시, persistent)은 senpi-parity Ultrawork 참고 |
+| 도구 | `monitor` | `builtin/terminal/` | 제외 | — | — | 오너 결정. 조건이 맞으면 끝나는 백그라운드 셸 명령(`shell`의 `background: true`)으로 대체함. 지시문과 스킬이 그렇게 안내함. 없는 기능(줄 필터 이벤트, 다른 세션 감시, persistent)은 senpi-parity Ultrawork 참고 |
 | 훅 | notepad(작업 메모 파일 규약) | `omoa:packages/omo-senpi/src/components/ultrawork/` | 완료 | #11 | `skills/ultrawork/SKILL.md` | 지시문의 규칙으로만 있음. 전용 도구는 없음 |
 | 도구 | team (`team_create` 등) | `omoa:packages/senpi-task/src/tools/team/` | 미정 | — | — | #11의 ultrawork 지시문에서 team 문단을 뺌. 다른 에이전트가 필요한 기능을 만들 때 위임 방식을 다시 정함. `workflow`는 team에 기대지 않음. mass-ulw 스킬의 team 문장은 뺌(senpi-parity) |
 | 옵션 | category 라우팅(category 서브에이전트 9개, `categories` 옵션) | `omoa:packages/senpi-task/src/category/`, `omoa:packages/senpi-task/src/tools/task/description.ts` | 완료 | #16, #25 | `src/category/definitions.ts`, `src/category/register.ts`, `src/options.ts`, `src/server.ts`, `skills/ultrawork/SKILL.md`, `src/ultrawork/directive.ts` | senpi category마다 opencode 서브에이전트 하나(설명 + callerGuidance). 모델은 `categories.<이름>.model`, 없으면 메인 세션 모델. 모델 게이트와 fallback 체인은 없음. 새 자식의 첫 프롬프트에 senpi의 일반 category 문구와 `prompt_append`를 붙임. `disable`, `description`, `tools`도 받음. ultrawork 지시문과 fan-out 리마인더의 category 문장을 되돌림. senpi-parity Category 라우팅 참고 |
-| 도구 | `eval` | `senpi:packages/senpi-codemode/src/` | 미정 | — | — | opencode에는 자체 Code Mode가 있음. [README](../README.md#설치)의 설치 절은 opencode 실험 플래그 `full_codemode`·`codemode_repl`을 켜도록 권장함 |
+| 도구 | `eval` | `senpi:packages/senpi-codemode/src/` | 제외 | — | — | 오너 결정. opencode 자체 Code Mode `execute`로 대체함(분리한 셀은 백그라운드 Code Mode 작업). 지시문과 스킬이 그렇게 안내함(senpi-parity Ultrawork 참고). [README](../README.md#설치)의 설치 절은 opencode 실험 플래그 `full_codemode`·`codemode_repl`을 켜도록 권장함 |
 
 ## ulw 세션: omo 훅·도구
 
