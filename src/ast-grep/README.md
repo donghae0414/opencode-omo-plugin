@@ -26,6 +26,6 @@
 
 플러그인에는 바이너리가 들어 있습니다. `@ast-grep/cli` 의존성이 사용자의 플랫폼에 맞는 네이티브 `ast-grep` 바이너리를 설치합니다. 플러그인은 이 바이너리를 절대 경로로 실행합니다. 플러그인은 `PATH`의 `sg`를 실행하지 않습니다. Linux에서 `sg`는 보통 shadow-utils 명령입니다.
 
-네이티브 패키지가 없으면, 호출마다 `BINARY_NOT_FOUND`와 그 이유를 돌려줍니다. 선택 의존성 없이 플러그인을 설치하면 이렇게 됩니다.
+네이티브 패키지가 없으면, 호출마다 `BINARY_NOT_FOUND`와 그 이유를 돌려줍니다. 선택 의존성 없이 플러그인을 설치하면 이렇게 됩니다. Linux에서는 libc가 다른 머신에서 설치한 디렉터리(예: glibc 머신에서 설치하고 musl 머신에서 실행)도 이렇게 됩니다. 다른 플랫폼용 디렉터리를 만드는 방법은 [docs/comment-checker-closed-network.md](../../docs/comment-checker-closed-network.md)에 있습니다.
 
 도구를 없애려면 그 이름을 `disabled_tools`에 넣습니다.

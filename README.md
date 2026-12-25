@@ -28,6 +28,8 @@ todo와 goal 코드는 [opencode-todo-goal](https://github.com/donghae0414/openc
 
 opencode는 한 spec에 대해 설치한 커밋을 계속 씁니다. 버전을 고정하거나 올리려면 `#` 뒤에 커밋 SHA나 태그를 씁니다.
 
+폐쇄망 PC에서는 인터넷에 연결된 머신에서 `bun install`까지 마친 플러그인 디렉터리를 옮기고, `plugins`에 그 디렉터리의 절대 경로를 넣습니다. 절차는 [docs/comment-checker-closed-network.md](docs/comment-checker-closed-network.md)에 있습니다.
+
 다음 세 설정도 권장합니다.
 
 - `~/.config/opencode/cli.json`의 `plugins`에 `"-opencode.sidebar.todo"`를 더합니다. 이 파일은 `opencode.json`과 같은 설정 디렉터리에 있습니다.

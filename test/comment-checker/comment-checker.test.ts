@@ -6,9 +6,7 @@ import { join } from "node:path"
 import {
   COMMENT_CHECKER_COULD_NOT_RUN, COMMENT_CHECKER_FEEDBACK_HEADER, COMMENT_CHECKER_UNAVAILABLE, createCommentChecker,
 } from "../../src/comment-checker/hook"
-import {
-  COMMENT_CHECKER_ENV_KEY, COMMENT_CHECKER_VERSION_MARKER, resolveCommentCheckerBinary,
-} from "../../src/comment-checker/resolver"
+import { COMMENT_CHECKER_ENV_KEY, resolveCommentCheckerBinary } from "../../src/comment-checker/resolver"
 import { parsePatchEdits, runCommentChecker, type CheckResult, type HookInput } from "../../src/comment-checker/runner"
 import { currentBoot } from "../../src/goal/store"
 import { setupPlugin } from "../../src/server"
@@ -237,61 +235,45 @@ describe("parsePatchEdits", () => {
 })
 
 describe("resolveCommentCheckerBinary", () => {
-  const none = { existsSync: () => false, requireModule: () => { throw new Error("missing") }, pathLookup: () => null }
-
-  test("an absolute OMO_COMMENT_CHECKER_BIN that exists wins over every other location", () => {
+  test("an absolute OMO_COMMENT_CHECKER_BIN that exists wins over the npm package", () => {
     const found = resolveCommentCheckerBinary({
       env: { [COMMENT_CHECKER_ENV_KEY]: "/opt/cc" }, existsSync: (path) => path === "/opt/cc",
-      requireModule: () => ({ getBinaryPath: () => "/pkg/cc" }), pathLookup: () => "/usr/bin/comment-checker",
+      requireModule: () => ({ getBinaryPath: () => "/pkg/cc" }),
     })
     expect(found).toBe("/opt/cc")
   })
 
-  test("a relative or missing env path falls through to the npm package, then PATH", () => {
-    const pkg = resolveCommentCheckerBinary({
-      env: { [COMMENT_CHECKER_ENV_KEY]: "cc" }, existsSync: (path) => path === "/pkg/cc" || path === "cc",
-      requireModule: () => ({ getBinaryPath: () => "/pkg/cc" }), pathLookup: () => "/usr/bin/comment-checker",
+  test("a relative or missing env path falls through to the npm package", () => {
+    const pkg = { existsSync: (path: string) => path === "/pkg/cc" || path === "cc", requireModule: () => ({ getBinaryPath: () => "/pkg/cc" }) }
+    const relative = resolveCommentCheckerBinary({ ...pkg, env: { [COMMENT_CHECKER_ENV_KEY]: "cc" } })
+    const missing = resolveCommentCheckerBinary({ ...pkg, env: { [COMMENT_CHECKER_ENV_KEY]: "/opt/none" } })
+    expect([relative, missing]).toEqual(["/pkg/cc", "/pkg/cc"])
+  })
+
+  test("without a usable env path, the result is null when the npm package or its platform package is missing", () => {
+    const noPlatform = resolveCommentCheckerBinary({
+      env: {}, existsSync: () => true, requireModule: () => ({ getBinaryPath: () => { throw new Error("no platform package") } }),
     })
-    const fromPath = resolveCommentCheckerBinary({
-      ...none, env: {}, requireModule: () => ({ getBinaryPath: () => { throw new Error("no platform package") } }),
-      pathLookup: () => "/usr/bin/comment-checker",
-    })
-    expect([pkg, fromPath]).toEqual(["/pkg/cc", "/usr/bin/comment-checker"])
+    const noPackage = resolveCommentCheckerBinary({ env: {}, existsSync: () => true, requireModule: () => { throw new Error("missing") } })
+    expect([noPlatform, noPackage]).toEqual([null, null])
   })
 
-  test("the omo cache under XDG_CACHE_HOME is the last location, and nothing found is null", () => {
-    const cached = "/xdg/oh-my-opencode/bin/comment-checker"
-    expect(resolveCommentCheckerBinary({
-      ...none, env: { XDG_CACHE_HOME: "/xdg" }, platform: "linux", existsSync: (path) => path === cached,
-      readFile: (path) => path === `/xdg/oh-my-opencode/bin/${COMMENT_CHECKER_VERSION_MARKER}` ? "0.8.0\n" : "",
-    })).toBe(cached)
-    expect(resolveCommentCheckerBinary({ ...none, env: {}, homedir: "/home/u", platform: "linux" })).toBeNull()
-  })
-
-  test("a cached binary without the 0.8.0 version marker, or with another version, is not used", () => {
-    const options = { ...none, env: { XDG_CACHE_HOME: "/xdg" }, platform: "linux" as const, existsSync: () => true }
-    const missing = resolveCommentCheckerBinary({ ...options, readFile: () => { throw new Error("ENOENT") } })
-    const older = resolveCommentCheckerBinary({ ...options, readFile: () => "0.7.0\n" })
-    expect([missing, older]).toEqual([null, null])
-  })
-
-  test("a package load error that is not a missing module is thrown; a missing module falls through to PATH", () => {
-    const pathLookup = () => "/usr/bin/comment-checker"
+  test("a package load error that is not a missing module is thrown; a missing module is null", () => {
     expect(() => resolveCommentCheckerBinary({
-      ...none, env: {}, pathLookup, requireModule: () => { throw { code: "ERR_REQUIRE_ESM" } },
+      env: {}, requireModule: () => { throw { code: "ERR_REQUIRE_ESM" } },
     })).toThrow()
     expect(resolveCommentCheckerBinary({
-      ...none, env: {}, pathLookup, requireModule: () => { throw { code: "MODULE_NOT_FOUND" } },
-    })).toBe("/usr/bin/comment-checker")
+      env: {}, requireModule: () => { throw { code: "MODULE_NOT_FOUND" } },
+    })).toBeNull()
   })
 
   test("the npm dependency provides a binary for this platform", () => {
-    expect(resolveCommentCheckerBinary({ env: {}, pathLookup: () => null })).toMatch(/comment-checker(\.exe)?$/)
+    expect(resolveCommentCheckerBinary({ env: {} })).toMatch(/comment-checker(\.exe)?$/)
   })
 })
 
 describe("runCommentChecker with the real binary", () => {
-  const binary = resolveCommentCheckerBinary({ env: {}, pathLookup: () => null })
+  const binary = resolveCommentCheckerBinary({ env: {} })
   const input = (content: string): HookInput => ({
     session_id: "s", tool_name: "write", transcript_path: "", cwd: "/tmp", hook_event_name: "PostToolUse",
     tool_input: { file_path: "/tmp/a.ts", content },

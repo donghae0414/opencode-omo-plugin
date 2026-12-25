@@ -57,7 +57,7 @@ Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, n
 
 ## senpi comment-checker (Sustainable Use License 1.0)
 
-Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 3979885dd1, `packages/omo-senpi/src/components/comment-checker/` and `packages/comment-checker-core/src/`: the hook, the binary lookup, the checker runner and the patch parser in `src/comment-checker/` (`hook.ts`, `resolver.ts`, `runner.ts`). Modified: an opencode `execute.after` hook instead of a senpi `tool_result` handler, no binary download, and patch edits sent with their content. Each file's header names its changes.
+Copyright (c) Yeongyu Kim and senpi contributors. Sustainable Use License 1.0, not MIT: see [LICENSES/SUL-1.0.md](LICENSES/SUL-1.0.md). Upstream code-yeongyu/oh-my-openagent commit 3979885dd1, `packages/omo-senpi/src/components/comment-checker/` and `packages/comment-checker-core/src/`: the hook, the binary lookup, the checker runner and the patch parser in `src/comment-checker/` (`hook.ts`, `resolver.ts`, `runner.ts`). Modified: an opencode `execute.after` hook instead of a senpi `tool_result` handler, no binary download, a binary lookup limited to `OMO_COMMENT_CHECKER_BIN` and the npm dependency (no `PATH` or shared cache), and patch edits sent with their content. Each file's header names its changes.
 
 ## senpi plan gate (Sustainable Use License 1.0)
 
