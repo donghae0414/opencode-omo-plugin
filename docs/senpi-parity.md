@@ -192,7 +192,8 @@ oh-my-openagent 커밋 `e702578`의 senpi `packages/omo-senpi/src/components/ski
 | senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
 |---|---|---|---|
 | `TARGETS`의 mass-ulw, ulw-plan, ulw-loop 패턴(`MASS_ALIAS`, `skillNamePattern`), 겹치는 언급은 표 순서로 모두 받음 | `src/skill-pointers/pointers.ts` | match | 패턴과 순서가 같다. omo 테스트 표의 세 스킬 줄을 `test/skill-pointers/skill-pointers.test.ts`로 옮겼다. |
-| `TARGETS`의 ulw-research, omo-relay와 동반 스킬(browser, ultimate-browsing) | 없음 | skipped | 이번 범위가 아니다(오너 결정). 세 스킬은 이 플러그인에 없다. mass-ulw 바인딩 형식의 `... mass ulw research` 합성 형태는 mass-ulw 모드만 넣는다. 스킬을 옮기면 원본 표의 행과 `companionPointer`를 같이 옮긴다. |
+| `TARGETS`의 omo-relay | 없음 | skipped | 오너 결정. 가리킬 omo-relay 스킬을 싣지 않는다(아래 [번들 스킬](#번들-스킬) 표). 그래서 이 포인터도 옮기지 않는다. |
+| `TARGETS`의 ulw-research와 동반 스킬(browser, ultimate-browsing) | 없음 | skipped | 이번 범위가 아니다(오너 결정). 세 스킬은 이 플러그인에 없다. mass-ulw 바인딩 형식의 `... mass ulw research` 합성 형태는 mass-ulw 모드만 넣는다. 스킬을 옮기면 원본 표의 행과 `companionPointer`를 같이 옮긴다. |
 | `bindingForms`(슬래시 명령, 영어 동사, 한국어 어미, 질문은 바인딩하지 않음)과 `<omo-mass-ulw-mode>` 블록 | `src/skill-pointers/pointers.ts` | match | 형식과 문구가 같다. ulw-research 모드의 `mass-ulw mode is active in the same message` 문장은 대상이 없어서 없다. |
 | `strip-quoted-regions.ts`(ultrawork와 공유) | `src/ultrawork/classify.ts` | match | 복사본을 만들지 않고 ultrawork의 가리기와 식별자 경계를 쓴다. 같이 `e702578`의 #9746(`not`, `instead of`, `an?` 부정)을 넣었다. 그래서 ultrawork 키워드도 "not an ulw task", "instead of ulw"에서 무장하지 않는다(omo와 같음). |
 | 포인터의 `read the built-in \`<이름>\` skill with the read tool and follow it`, mode 블록의 `read the built-in \`mass-ulw\` skill and its references/planning.md in full with the read tool` | `src/skill-pointers/pointers.ts` | adapted | 이름으로 부를 수 있는 스킬은 `load the built-in \`<이름>\` skill with the skill tool and follow it`, mode 블록은 `load the built-in \`mass-ulw\` skill with the skill tool, then read its references/planning.md in full with the read tool`이다(오너 결정 d72). senpi는 스킬을 read 도구로 읽고, opencode는 이름으로 skill 도구로 불러온다. skill 도구는 본문만 싣으므로 planning.md는 read 도구로 읽는 두 번째 단계이다. 숨긴 스킬과 가려진 스킬은 원문처럼 SKILL.md 경로를 read 도구로 읽는다. 실측: skill 도구는 `disabled_skills`로 숨긴 스킬을 이름으로도 SKILL.md 경로로도 불러오지 못하고(`Unable to load skill ulw-plan`, E2E E205), 프로젝트의 같은 이름 스킬이 있으면 그 스킬을 불러온다(E2E E206). |
@@ -295,6 +296,9 @@ oh-my-openagent 커밋 `ceec5ecc4b`의 `packages/senpi-task/src/category/`(`goog
 | `omo-senpi/skills/omo-relay/` | 없음 | skipped | 오너 결정. omo 계정의 relay(bunshin SDK)와 `tool.thread_*`로 다른 기기를 다루는 스킬이다. 이 플러그인과 opencode에는 omo 계정 relay가 없다. |
 | `omo-senpi/skills/visualize/` | 없음 | skipped | 오너 결정. omo의 `show_html_page`·`desktop_html_preview`(대화 안 HTML 표시)에 기대는 스킬이다. opencode에는 대화 안에 HTML 페이지를 보이는 도구가 없다. |
 | `omo-senpi/src/components/x-search/skill/`(xAI 연결 때만 싣는 스킬) | 없음 | skipped | 오너 결정. omo `x-search` 컴포넌트의 `x_search` 도구와 `tool_search`에 기대는 스킬이다. 이 플러그인에는 그 도구가 없다. |
+| `shared-skills/skills/ultimate-browsing/` | 없음 | skipped | 오너 결정. senpi 브라우저 스택(omowright와 `eval` JS 커널) 전용 스킬이다. 이 플러그인에는 그 스택이 없다. |
+| `omo-senpi/skills/give-me-tips/` | 없음 | skipped | 오너 결정. senpi TUI의 팁 줄을 설명하는 스킬이다. opencode TUI에는 그 팁이 없다. |
+| `omo-senpi/skills/onboarding/` | 없음 | skipped | 오너 결정. omo를 처음 쓰는 사용자의 설정을 안내하는 스킬이다. 이 플러그인의 설치와 설정은 [README](../README.md#설치)에 있다. |
 | 지시문의 ulw-loop·ulw-execute 조건 문단 | `skills/ultrawork/SKILL.md` | match | 원문 그대로이다. |
 | `omo-senpi/skills/ultrawork/SKILL.md` | `skills/ultrawork/SKILL.md`, `src/skills/register.ts`, `src/ultrawork/directive.ts` | adapted | senpi처럼 스킬로 싣는다. frontmatter(`name`, `description`, `metadata`)는 원문 그대로이다. 본문은 위 Ultrawork 절의 지시문 줄 표대로 바꾼 지시문이다. 키워드 훅은 이 본문을 지시문으로 넣는다. 스킬을 불러온 기록에는 다시 넣지 않는다(Ultrawork 동작 표). `references/gpt.md`는 싣지 않는다. |
 | ultrawork·ulw-execute의 프로젝트 폴더(`.omo/plans`, `.omo/ulw-execute/ledger.jsonl`) | `skills/ultrawork/SKILL.md`, `skills/ulw-execute/SKILL.md` | adapted | 경로 문자열만 `.opencode-omo/`로 바꾸었다. ulw-execute 스킬의 Boulder 경로는 이 플러그인이 읽는 `.opencode-omo/boulder.json`이다(`src/boulder/`, 아래 "ulw-execute 스킬" 절). 실제 omo(senpi)와 같은 프로젝트에서 파일이 섞이지 않게 하려고, 이 플러그인이 쓰고 읽는 프로젝트 폴더는 omo의 `.omo/` 대신 `.opencode-omo/`이다(오너 결정). 플러그인은 프로젝트의 `.omo/`를 읽지도 쓰지도 않는다. |
@@ -384,6 +388,17 @@ oh-my-openagent 커밋 `3979885dd1`의 `packages/omo-senpi/src/components/format
 | senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
 |---|---|---|---|
 | 편집 뒤 포매터 실행(biome, prettier, rustfmt, gofmt, ruff 등) | 없음 | skipped | opencode가 파일을 쓴 뒤 포매터를 실행한다(`opencode:packages/core/src/formatter.ts`, `opencode:packages/core/src/formatter/builtins.ts`, `opencode:packages/core/src/file-write.ts`). |
+
+## 가져오지 않는 훅·도구·옵션
+
+oh-my-openagent 커밋 `5579848571`의 `packages/omo-senpi/src/components/`와 senpi 커밋 `7740b8f6dc`의 `packages/coding-agent/src/core/extensions/builtin/`에서 오너 결정으로 옮기지 않는 항목이다.
+
+| senpi 파일 / 동작 | 플러그인 파일 | 상태 | 이유 |
+|---|---|---|---|
+| `components/github-cli-reminder/`(`gh` 실행 뒤 github 스킬 리마인더) | 없음 | skipped | 오너 결정. 리마인더가 가리키는 `github` 스킬을 싣지 않는다([번들 스킬](#번들-스킬) 표). 이 플러그인은 GitHub 작업을 GitHub CLI(`gh`)로 한다. |
+| `components/builtin-mcps/`(내장 MCP 서버 `context7`, `grep_app`) | 없음 | skipped | 오너 결정. 두 서버는 원격 HTTP MCP이다(`index.ts`의 `https://mcp.context7.com/mcp`, `https://mcp.grep.app`). 인터넷 연결이 필요하므로 닫힌 네트워크에서 쓸 수 없다. 사용자는 opencode 설정의 `mcp`에 같은 서버를 넣을 수 있다. |
+| `components/js-kernel-guard/`(JS 커널 `process.exit` 보호 prelude) | 없음 | skipped | 오너 결정. senpi `eval` JS 커널 전용이다. `eval` 도구는 제외이고(위 Ultrawork 절), opencode Code Mode에는 이 커널이 없다. |
+| `builtin/hooks/`(설정 파일의 명령 훅: PreToolUse 등, 프로젝트 훅 신뢰 해시) | 없음 | skipped | 오너 결정. opencode 사용자는 플러그인 훅 API(`opencode:packages/plugin/src/`)로 같은 일을 한다. |
 
 ## Plan 게이트
 
