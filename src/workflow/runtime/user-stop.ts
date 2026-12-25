@@ -66,8 +66,11 @@ export async function wireUserStop(ctx: Pick<Plugin.Context, "event"> & {
   const ours = async (sessionID: string) => await locate(sessionID) === "ours"
   // 사람이 보낸 프롬프트 중 아직 실행에 전달되지 않은 것이다(세션마다 messageID). inbox id는 `prompt` 훅의 messageID이다
   // (core `session.ts`의 `prompt`). 이 기록은 플러그인 메모리에만 있다. opencode inbox는 DB 테이블이므로(core `session/inbox.ts`)
-  // 재시작 뒤에도 남는다. 알려진 제한: 사람 메시지가 inbox에 들어간 뒤 전달되기 전에 서버가 다시 시작하면, 그 메시지는 재시작 뒤에
-  // 전달되지만 Resume이 되지 않는다. run은 다음 사람 메시지까지 멈춘 채로 남는다(docs/senpi-parity.md).
+  // 재시작 뒤에도 남는다. 알려진 제한: 사람 메시지가 inbox에 들어간 뒤 전달되기 전에 서버가 다시 시작하면, 그 메시지는 Resume이 되지
+  // 않는다. 실행 claim이 남은 경우에는 opencode가 재시작 때 그 턴을 다시 잇고(core `session/execution/restart.ts`의
+  // `resumeSuspendedSessions`), 그 턴이 메시지를 전달한다. claim을 쓰기 전에 서버가 멈춘 경우에는 재시작이 세션을 깨우지 않는다
+  // (`wake_on_restart`는 job 알림에만 참이다, core `job.ts`). 그 메시지는 다음 실행과 같이 전달된다. 두 경우 모두 run은 다음
+  // 사람 메시지까지 멈춘 채로 남는다(docs/senpi-parity.md).
   // `prompt` 훅 뒤에 inbox에 들어가지 못한 메시지(예: `prepare` 실패)의 id는 지우지 않는다. 동작에는 영향이 없다.
   const pending = new Map<string, Set<string>>()
   const settle = (sessionID: string, messageID: string) => {

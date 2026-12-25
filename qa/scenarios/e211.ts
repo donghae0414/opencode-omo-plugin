@@ -64,14 +64,14 @@ const E212_DEFINITION = {
   ],
 } as const
 
-/** E212 run 대기의 기한이다. 권한 거절 루프도 같은 기한에 멈춘다. */
+/** E212의 기한이다. 노드 Stop 대기, run 대기, 권한 거절 루프가 모두 같은 기한에 멈춘다. */
 const RUN_WAIT_MS = 240_000
 
 export async function e212(host: QaHost) {
   const { session, feed, running, nodeSession } = await startWaiting(host, E212_DEFINITION, "ask")
   // 권한 요청은 사건 feed에 오지 않았다(실측: shell 호출은 `running`인데 `permission.asked`가 없음). 그래서 노드 세션의 권한 목록을 읽는다.
   // 사건이 없으므로 500ms마다 폴링한다. 노드가 다시 시도하면 권한을 다시 묻는다. run이 끝날 때까지 노드 세션의 모든 권한 요청을
-  // 거절한다. 루프는 run 대기가 끝나면(성공, 실패, 기한 초과) 멈춘다. 루프 자체의 상한은 run 대기 기한이다.
+  // 거절한다. 루프는 run 대기가 끝나면(성공, 실패, 기한 초과) 멈춘다. 루프 자체의 상한은 같은 기한이다.
   type Request = { readonly id: string; readonly action?: string; readonly resources?: readonly string[] }
   const replies: unknown[] = []
   const ended = new AbortController()
@@ -92,7 +92,13 @@ export async function e212(host: QaHost) {
   })()
   rejecting.catch((error: unknown) => { host.observations.rejectError = String(error) })
   const done = await (async () => {
-    const stopped = await feed.wait("session.execution.interrupted", { after: 0, match: of(nodeSession.id) }) as unknown as Event
+    // 노드가 멈추지 않으면 사건 대기는 끝나지 않는다. 그래서 같은 기한에 FAIL로 끝낸다.
+    const late = AbortSignal.timeout(Math.max(0, deadline - Date.now()))
+    const stopped = await Promise.race([
+      feed.wait("session.execution.interrupted", { after: 0, match: of(nodeSession.id) }),
+      new Promise<never>((_, reject) => late.addEventListener("abort", () =>
+        reject(new Error("the node session was not interrupted in time")), { once: true })),
+    ]) as unknown as Event
     host.observations.nodeInterrupted = stopped
     return { stopped, run: await waitForRun(host, "ended", (run) => run.runId === running.runId &&
       TERMINAL_DAG_RUN_STATUSES.has(run.status as never), Math.max(0, deadline - Date.now())) }
