@@ -23,8 +23,8 @@
 | 완료 | 188 |
 | 진행 중 | 0 |
 | 예정 | 0 |
-| 미정 | 30 |
-| 제외 | 24 |
+| 미정 | 26 |
+| 제외 | 28 |
 
 ## todo
 
@@ -350,7 +350,7 @@ omo-senpi가 싣는 스킬이다. `omoa:packages/omo-senpi/skills/`의 스킬과
 | 스킬 | `init-deep` | `senpi-skills/init-deep/` | 미정 | — | — | 일부만: `opencode:packages/core/src/plugin/command.ts`의 `/init` | 보류: `/init`과의 차이를 먼저 봄 | |
 | 스킬 | `ast-grep` | `shared-skills/ast-grep/` | 완료 | #11 | `skills/ast-grep/`, `src/skills/register.ts` | 없음 | 이식: 이미 있는 `ast_grep_*` 도구의 사용 지침임 | 모든 파일을 바꾸지 않고 실음(MIT) |
 | 스킬 | `git` | `shared-skills/git/` | 완료 | #56 | `skills/git/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: 커밋·worktree 지침이고 전용 도구가 필요 없음 | omo 원본 `5579848571`의 senpi 변환본(원문과 같음, `agents/openai.yaml`은 싣지 않음). eval 셀 예시를 셸 줄로 바꿈(X5), 첫 문장은 `skill`·`read` 도구. `github` 스킬 언급은 그대로. 옛 이름 `git-master`는 `skill`·`read`·`load_skills`·`disabled_skills`·`enabled_skills`에서 `git`. `/git` 명령은 없음. ulw-execute 스킬의 git 문장을 원문으로 되돌림. 바꾼 줄은 [senpi-parity.md](senpi-parity.md#git-스킬과-git_master)에 있음. E2E E180~E187, E168 |
-| 스킬 | `github` | `shared-skills/github/` | 미정 | — | — | 없음 | 보류: 전용 Bun SDK에 의존함 | |
+| 스킬 | `github` | `shared-skills/github/` | 제외 | — | — | 없음 | 보류: 전용 Bun SDK에 의존함 | 오너 결정. GitHub 작업은 GitHub CLI(`gh`)로 함. senpi-parity 참고 |
 | 스킬 | `debugging` | `shared-skills/debugging/` | 완료 | #57, #61 | `skills/debugging/`(SKILL.md, references 21개, scripts 2개), `src/skills/register.ts` | 없음 | 이식: 절차 문서이고 `eval`이 필요 없음 | omo 원본 `5579848571`의 senpi 변환본 원문(24파일, 빌드가 `dap.test.ts`를 뺨). 호환 절 3개를 뺨, `oracle`은 `category="deep"`(senpi 빌드 변환), team 경로(Path A)와 Phase 3 표의 team 문구를 뺨(N1). DAP 클라이언트 절은 원문 그대로(오너 결정 Q4), 실측에서 셀 한 번의 파이프로 중단점과 변수 읽기가 됨. omowright 참고 문서는 그대로. `/debugging` 명령은 없음. 바꾼 줄은 [senpi-parity.md](senpi-parity.md#debugging-스킬)에 있음. E2E E188, E192, E193. E192는 `dap.mjs`의 `EVAL\t42` 줄과, 같은 호출의 명령에 있는 `eval total`을 판정한다 |
 | 스킬 | `programming` | `shared-skills/programming/` | 완료 | #55 | `skills/programming/`(SKILL.md, references 58개, scripts 30개), `src/skills/register.ts` | 없음 | 이식: 언어별 규칙 문서이고 도구 의존이 없음 | omo 원본 `5579848571`의 senpi 변환본 원문(89파일, 빌드가 `*.test.ts` 6개를 뺌). `references/rust-ub/README.md`의 호환 절을 뺌. gate-reviewer가 `skill`로 불러옴(E2E E179). 바꾼 줄은 [senpi-parity.md](senpi-parity.md#programming-스킬)에 있음. E2E E175, E178, E179 |
 | 스킬 | `refactor` | `shared-skills/refactor/` | 완료 | #55 | `skills/refactor/SKILL.md`, `src/skills/register.ts` | 없음 | 이식: 절차 문서이고 서브에이전트 도구만 씀 | omo 원본 `5579848571`의 senpi 변환본 원문. 호환 절을 뺌, `call_omo_agent`·`background_output`·`bash(`를 `task`·`task_output`·`shell(`로 바꿈, team mode 절을 뺌(N1), rename 줄은 `lsp_find_references`와 `edit`(또는 `ast_grep_rewrite`)(오너 결정 Q3). `/refactor` 명령은 없음. 바꾼 줄은 [senpi-parity.md](senpi-parity.md#refactor-스킬)에 있음. E2E E175, E177, E178 |
@@ -365,6 +365,6 @@ omo-senpi가 싣는 스킬이다. `omoa:packages/omo-senpi/skills/`의 스킬과
 | 스킬 | `data-scientist` | `shared-skills/data-scientist/` | 완료 | #57 | `skills/data-scientist/`(SKILL.md, references 5개, scripts 5개), `src/skills/register.ts` | 없음 | 보류: 상주 커널(DuckDB, Polars)에 의존함 | omo 원본 `5579848571`의 senpi 변환본 원문 그대로(상주 커널 문장 포함, 오너 결정 Q12). 모델은 스킬의 "No kernel" 경로(`bun -e`, `uv run`)를 씁. [senpi-parity.md](senpi-parity.md#data-scientist-스킬) 참고. E2E E188, E190, E193 |
 | 스킬 | `give-me-tips` | `senpi-skills/give-me-tips/` | 미정 | — | — | 없음 | 제외: senpi TUI 팁 전용임 | |
 | 스킬 | `onboarding` | `senpi-skills/onboarding/` | 미정 | — | — | 없음 | 제외: omo 첫 설정 안내 전용임 | |
-| 스킬 | `omo-relay` | `senpi-skills/omo-relay/` | 미정 | — | — | 없음 | 제외: omo 계정의 relay 전용임 | |
-| 스킬 | `visualize` | `senpi-skills/visualize/` | 미정 | — | — | 없음 | 제외: omo 스레드의 HTML 미리보기 전용임 | |
-| 스킬 | `x-search` | `omoa:packages/omo-senpi/src/components/x-search/skill/` | 미정 | — | — | 없음 | 제외: xAI 연결과 `x_search` 도구 전용임 | |
+| 스킬 | `omo-relay` | `senpi-skills/omo-relay/` | 제외 | — | — | 없음 | 제외: omo 계정의 relay 전용임 | 오너 결정. senpi-parity 참고 |
+| 스킬 | `visualize` | `senpi-skills/visualize/` | 제외 | — | — | 없음 | 제외: omo 스레드의 HTML 미리보기 전용임 | 오너 결정. senpi-parity 참고 |
+| 스킬 | `x-search` | `omoa:packages/omo-senpi/src/components/x-search/skill/` | 제외 | — | — | 없음 | 제외: xAI 연결과 `x_search` 도구 전용임 | 오너 결정. senpi-parity 참고 |
