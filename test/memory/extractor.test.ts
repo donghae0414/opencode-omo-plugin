@@ -285,7 +285,7 @@ describe("facts extractor", () => {
   })
 
   it("gives the extraction request only record_fact when agreements are off", async () => {
-    // given: agreements를 끈 설정에서도 opencode는 등록된 두 record 도구를 context 훅에 넘긴다(QA E211에서 본 추출 요청)
+    // given: agreements를 끈 설정에서도 opencode는 등록된 두 record 도구를 context 훅에 넘긴다(QA E213에서 본 추출 요청)
     const { host, registered, warnings } = await fixture({ memoryOptions: { agreements: { enabled: false } } })
     const request = { system: [] as unknown[], tools: { record_fact: {}, record_agreement: {}, read: {} }, messages: [] }
     host.setWait(async ({ sessionID }) => {
@@ -305,7 +305,7 @@ describe("facts extractor", () => {
   })
 
   it("removes an extraction session whose turn the restarted server resumed outside a run", async () => {
-    // given: 관리 서비스가 다시 실행한 남은 추출 세션의 요청. 이 프로세스의 run은 없고 모든 도구가 온다(QA E212)
+    // given: 관리 서비스가 다시 실행한 남은 추출 세션의 요청. 이 프로세스의 run은 없고 모든 도구가 온다(QA E214)
     const { host, warnings, logs } = await fixture()
     host.setSession("ses_leftover", { id: "ses_leftover", agent: FACTS_AGENT, metadata: internalSessionMetadata(FACTS_AGENT) } as unknown as SessionInfo)
     const request = { sessionID: "ses_leftover", agent: FACTS_AGENT, system: [], tools: { shell: {}, task: {}, read: {}, execute: {} }, messages: [] }
@@ -320,13 +320,29 @@ describe("facts extractor", () => {
     expect(warnings.map((error) => (error as Error).message)).toEqual([])
   })
 
-  it("keeps the extraction system and warns when the persona part is not in it", async () => {
-    // given: 에이전트 system 부분이 persona 문자열과 다르다
+  it("keeps a client session of the facts agent that has no internal-work mark", async () => {
+    // given: 클라이언트가 `POST /api/session {agent: "memory-facts"}`로 만든 세션의 요청(QA E215). 내부 작업 표시가 없다
+    const { host, warnings, logs } = await fixture()
+    host.setSession("ses_client", { id: "ses_client", agent: FACTS_AGENT, location: { directory: work } } as unknown as SessionInfo)
+    const request = { sessionID: "ses_client", agent: FACTS_AGENT, system: [], tools: { record_fact: {}, record_agreement: {}, read: {} }, messages: [] }
+
+    // when
+    await host.fire("context", request as never)
+
+    // then: 다른 세션처럼 record 도구만 빼고 세션은 지우지 않는다
+    expect(Object.keys(request.tools)).toEqual(["read"])
+    expect(host.removes).toEqual([])
+    expect(logs).toEqual([])
+    expect(warnings).toEqual([])
+  })
+
+  it("replaces the extraction system with the persona and warns once per run when the persona part is not in it", async () => {
+    // given: 에이전트 system 부분이 persona 문자열과 다르다. 추출 turn은 모델 요청을 두 번 보낸다(QA E213)
     const { host, registered, warnings } = await fixture()
     const system = [{ type: "text", text: "# Facts extractor (changed)" }, { type: "text", text: "# Your Model\n- Name: GPT-6 Luna" }]
-    const request = { system: [...system], tools: { record_fact: {}, record_agreement: {} }, messages: [] }
+    const requests = [0, 1].map(() => ({ system: [...system], tools: { record_fact: {}, record_agreement: {} }, messages: [] }))
     host.setWait(async ({ sessionID }) => {
-      await host.fire("context", { ...request, sessionID } as never)
+      for (const request of requests) await host.fire("context", Object.assign(request, { sessionID }) as never)
       host.setSession(sessionID, { id: sessionID, metadata: internalSessionMetadata(FACTS_AGENT), outcome: "succeeded" } as unknown as SessionInfo)
     })
 
@@ -335,9 +351,10 @@ describe("facts extractor", () => {
     await registered.facts!.settled()
 
     // then
-    expect(request.system).toEqual(system)
+    const persona = host.agents().get(FACTS_AGENT)!.system!
+    for (const request of requests) expect(request.system).toEqual([{ type: "text", text: persona }])
     expect(warnings.map((error) => (error as Error).message)).toEqual([
-      "memory-facts: the facts persona is not a system part of the extraction request, so the system is sent unchanged",
+      "memory-facts: the facts persona is not a system part of the extraction request, so the system is replaced with the persona",
     ])
   })
 

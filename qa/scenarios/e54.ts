@@ -7,7 +7,7 @@ import { join } from "node:path"
 import { check, isRecord } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
 import { until } from "./e36.ts"
-import { extractionSession } from "./e211.ts"
+import { extractionSession } from "./e213.ts"
 
 // E54는 facts 추출 세션의 푸시 알림과 정리를 실제 서버에서 본다. 단위 테스트 `test/memory/extractor.test.ts`의 푸시·sweep 테스트와
 // `test/helpers/fake-context.ts`의 `session.list`는 여기서 본 동작을 따른다.
@@ -272,8 +272,11 @@ export async function e54(host: QaHost) {
     check(swept !== undefined, "the marked internal session past the deadline was not removed at plugin registration")
     check(swept.some((session) => session.id === leftoverID), "the extraction session within the deadline was removed at plugin registration")
     // 죽은 서버의 kibitzer 상주 세션은 소유자가 없으므로 sweep이 지운다(#28, `deps.sweepKibitzer`). 그래서 그 세션은 이 확인에서 뺀다.
-    const kibitzer = (session: { internal: unknown }) => session.internal === "memory-kibitzer"
-    check(afterRestart.every((session) => session.id === marked.sessionID || kibitzer(session) || swept.some((left) => left.id === session.id)), "a session other than the aged marked session was removed")
+    // 허용하는 id는 새 서버가 플러그인을 로드하기 전의 목록에 있던 kibitzer 세션(죽은 서버의 것)뿐이다.
+    const kibitzerOf = (listed: ReadonlyArray<{ id: string; internal: unknown }>) => new Set(listed.filter((session) => session.internal === "memory-kibitzer").map((session) => session.id))
+    const deadKibitzer = kibitzerOf(afterRestart)
+    host.observations.deadKibitzer = [...deadKibitzer]
+    check(afterRestart.every((session) => session.id === marked.sessionID || deadKibitzer.has(session.id) || swept.some((left) => left.id === session.id)), "a session other than the aged marked session was removed")
 
     // 실행 5: 남은 추출 세션을 기한 밖으로 만들고 서버를 다시 켠다
     await host.restart()
@@ -287,7 +290,9 @@ export async function e54(host: QaHost) {
 
     // 확인 5
     check(sweptAgain !== undefined, "the leftover extraction session past the deadline was not removed at plugin registration")
-    check(swept.every((session) => session.id === leftoverID || kibitzer(session) || sweptAgain.some((left) => left.id === session.id)), "the second sweep removed a session other than the aged extraction session")
+    // 두 번째 서버는 이 restart로 끝났다. 그 서버의 kibitzer 세션은 sweep 결과 목록(`swept`)에 있던 것이다.
+    const secondKibitzer = kibitzerOf(swept)
+    check(swept.every((session) => session.id === leftoverID || secondKibitzer.has(session.id) || sweptAgain.some((left) => left.id === session.id)), "the second sweep removed a session other than the aged extraction session")
   } finally {
     phone.stop()
   }

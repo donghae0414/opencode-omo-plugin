@@ -12,8 +12,10 @@ export function internalSessionMetadata(purpose: string): Record<string, string>
   return { [INTERNAL_SESSION_KEY]: purpose }
 }
 
-export function isInternalSession(session: SessionMarks): boolean {
-  return session.metadata?.[INTERNAL_SESSION_KEY] !== undefined
+/** `purpose`를 주면 그 작업이 만든 내부 작업 세션인지만 본다. */
+export function isInternalSession(session: SessionMarks, purpose?: string): boolean {
+  const mark = session.metadata?.[INTERNAL_SESSION_KEY]
+  return purpose === undefined ? mark !== undefined : mark === purpose
 }
 
 /** 사용자가 직접 쓰는 최상위 세션이다. 자식 세션과 이 플러그인의 내부 작업 세션은 아니다. */

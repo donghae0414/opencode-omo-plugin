@@ -3,16 +3,20 @@ import { check, isRecord } from "../lib/e2e-host.ts"
 import type { QaHost } from "../lib/e2e-host.ts"
 import { until } from "./e36.ts"
 
-// E211은 agreements를 끈 설정에서 facts 추출 요청의 도구를 실제 서버에서 본다(#20). 추출 세션의 요청에는 그 run의 도구인
+// E213은 agreements를 끈 설정에서 facts 추출 요청의 도구를 실제 서버에서 본다(#20). 추출 세션의 요청에는 그 run의 도구인
 // record_fact만 있고 record_agreement는 없다. system은 persona 하나이다. `test/memory/extractor.test.ts`의 agreements 끔 테스트가
 // 여기서 본 요청 모양(opencode가 등록된 두 record 도구를 context 훅에 넘김)을 따른다.
 //
-// E212는 추출 도중 관리 서비스가 SIGKILL로 죽고 추출 기한(15분) 안에 다시 켜질 때 opencode의 부팅 재개가 그 추출 turn을 다시
+// E214는 추출 도중 관리 서비스가 SIGKILL로 죽고 추출 기한(15분) 안에 다시 켜질 때 opencode의 부팅 재개가 그 추출 turn을 다시
 // 돌리는지 본다(#26). 사용자 서비스처럼 `opencode serve --service`로 켜고, 플러그인은 처음부터 설정에 있다. opencode는 관리
 // 서비스 모드에서만 부팅 때 claim이 남은 세션을 다시 실행한다(`packages/server/src/process.ts`의 `installRestartContinuity`).
+//
+// E215은 클라이언트가 `POST /api/session {agent: "memory-facts"}`로 만든 세션(내부 작업 표시 없음)에서 turn 하나를 돌린다(#26).
+// opencode에서 `hidden`은 기본 에이전트 선택에서만 빠지므로 이런 세션을 만들 수 있다. 추출기는 이 세션을 재개된 추출 세션으로 보고 지우면 안 된다.
+// `test/memory/extractor.test.ts`의 표시 없는 세션 테스트가 여기서 본 동작을 따른다.
 
-export const E211_OPTIONS = { memory: { facts: { debounce_settles: 1 }, agreements: { enabled: false } } }
-export const E212_OPTIONS = { memory: { facts: { debounce_settles: 1 } } }
+export const E213_OPTIONS = { memory: { facts: { debounce_settles: 1 }, agreements: { enabled: false } } }
+export const E214_OPTIONS = { memory: { facts: { debounce_settles: 1 } } }
 const TURN = "Two project facts for the record: The project uses Bun. The project lints with Biome. Reply with the single word OK and call no tools."
 const INTERNAL_KEY = "opencode-omo-plugin.internal"
 const FACTS_PURPOSE = "memory-facts"
@@ -53,7 +57,7 @@ function digest(messages: unknown) {
   })
 }
 
-export async function e211(host: QaHost) {
+export async function e213(host: QaHost) {
   const talk = await host.createSession()
   await host.plugin()
   await host.plugin(host.env.work, "qa-tool-probe")
@@ -70,7 +74,7 @@ export async function e211(host: QaHost) {
   check(talkRequests.every((request) => !request.tools.includes("record_fact") && !request.tools.includes("record_agreement")), "the user session saw the record tools")
 }
 
-export async function e212(host: QaHost) {
+export async function e214(host: QaHost) {
   const talk = await host.createSession()
   await host.plugin()
   await host.plugin(host.env.work, "qa-tool-probe")
@@ -125,4 +129,28 @@ export async function e212(host: QaHost) {
   check(removedLine !== undefined, "the extractor did not see a resumed turn of the leftover extraction session")
   check(!httpEvents.some((event) => event.kind === "primary"), `the restarted server sent ${httpEvents.filter((event) => event.kind === "primary").length} model HTTP event(s) for the leftover extraction session`)
   check(!state.exists, "the leftover extraction session was not removed after the resumed turn")
+}
+
+export async function e215(host: QaHost) {
+  await host.plugin()
+  await host.plugin(host.env.work, "qa-tool-probe")
+  const created = await host.env.request("/api/session", { method: "POST", body: JSON.stringify({ location: { directory: host.env.work }, agent: FACTS_PURPOSE }) })
+  check(isRecord(created) && isRecord(created.data) && typeof created.data.id === "string", "invalid created memory-facts session")
+  const client = { sessionID: created.data.id, directory: host.env.work }
+  host.observations.clientID = client.sessionID
+  host.observations.created = { agent: created.data.agent, metadata: created.data.metadata ?? null }
+  await host.prompt(client, "Reply with the single word OK.").catch((error: unknown) => {
+    host.observations.promptError = String(error)
+  })
+  const requests = await host.contexts(client, "clientRequests")
+  host.observations.clientRequests = requests.map((request) => ({ tools: request.tools, system: request.system.map((part) => part.head.slice(0, 40)) }))
+  const session = await host.client.session.get({ sessionID: client.sessionID }, host.options).then((value) => value as unknown, () => undefined)
+  host.observations.afterTurn = isRecord(session) ? { exists: true, outcome: session.outcome } : { exists: false }
+  const removedLine = (await readFile(host.env.serverLog, "utf8")).split("\n").find((line) => line.includes(`facts: removed the resumed extraction session ${client.sessionID}`))
+  host.observations.removedLine = removedLine?.slice(0, 300)
+
+  check(requests.length > 0, "the memory-facts client session made no model request")
+  check(session !== undefined, "the unmarked memory-facts session was removed")
+  check(removedLine === undefined, "the extractor took the unmarked memory-facts session for a resumed extraction session")
+  check(requests.every((request) => !request.tools.includes("record_fact") && !request.tools.includes("record_agreement")), "the unmarked memory-facts session saw the record tools")
 }
