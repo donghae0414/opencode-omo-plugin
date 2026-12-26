@@ -39,8 +39,9 @@ const fill = (name: string, value: string) => view.evaluate(`(() => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(value)})
   field.dispatchEvent(new Event('input', { bubbles: true }))
 })()`)
-const center = (selector: string) => view.evaluate<{ x: number; y: number } | null>(`(() => {
-  const box = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect()
+/** `element`는 요소 하나를 돌려주는 페이지 안의 식이다. */
+const center = (element: string) => view.evaluate<{ x: number; y: number } | null>(`(() => {
+  const box = (${element})?.getBoundingClientRect()
   return box ? { x: box.x + Math.min(40, box.width / 2), y: box.y + Math.min(10, box.height / 2) } : null
 })()`)
 const path = () => view.evaluate<string>("location.pathname")
@@ -57,11 +58,13 @@ await require("!document.body.innerText.includes('Connect to a server')", "the s
 // 세션 경로는 `/server/<서버 주소의 base64url>/session/<id>`이다(실측).
 const sessionPath = (id: string) => `/server/${Buffer.from(input.url).toString("base64url")}/session/${id}`
 await view.navigate(new URL(sessionPath(input.parent), input.url).href)
-await require("[...document.querySelectorAll('[data-component=tool-part-wrapper]')].some((e) => e.textContent.includes('task'))", "the task row")
-const row = await view.evaluate<string>("document.querySelector('[data-component=tool-part-wrapper]').innerText")
+// 부모는 task 전에 다른 도구(예: todo)를 부를 수 있다. 그래서 첣 wrapper가 아니라 task를 포함한 wrapper를 고른다.
+const TASK_ROW = "[...document.querySelectorAll('[data-component=tool-part-wrapper]')].find((e) => /\\btask\\b/.test(e.textContent))"
+await require(TASK_ROW, "the task row")
+const row = await view.evaluate<string>(`(${TASK_ROW}).innerText`)
 await shoot("web-session")
 
-const at = await center("[data-component=tool-part-wrapper]")
+const at = await center(TASK_ROW)
 if (!at) throw new Error("the task row has no box")
 await view.click(at.x, at.y)
 const rowOpened = await until(`location.pathname.endsWith(${JSON.stringify(input.child)})`, NAVIGATION_WINDOW_MS)
@@ -71,7 +74,7 @@ if (rowOpened) await view.navigate(new URL(sessionPath(input.parent), input.url)
 const notice = await until("document.querySelector('a[data-slot=session-timeline-notice]')", input.phase === "done" ? CAP_MS : NAVIGATION_WINDOW_MS)
 let noticeOpened = false
 if (notice) {
-  const link = await center("a[data-slot=session-timeline-notice]")
+  const link = await center("document.querySelector('a[data-slot=session-timeline-notice]')")
   if (!link) throw new Error("the notice link has no box")
   await view.click(link.x, link.y)
   noticeOpened = await until(`location.pathname.endsWith(${JSON.stringify(input.child)})`)

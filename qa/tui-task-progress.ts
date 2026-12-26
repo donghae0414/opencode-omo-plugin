@@ -99,68 +99,95 @@ async function taskMetadata(host: QaHost, sessionID: string) {
 async function run(): Promise<number> {
   const env = await createQaEnv({ pluginSpec: { package: spec, options: { backstop: false } } })
   try {
+    // 검사가 던져도 열린 TUI(PTY), 사건 스트림, progress 구독을 닫는다. 닫지 않으면 bun 프로세스가 끝나지 않는다.
+    await using scope = new AsyncDisposableStack()
     const host = new QaHost(env, AbortSignal.timeout(RUN_CAP_MS))
+    scope.defer(() => host.close())
     const feed = await host.events()
     await host.plugin()
     // `session.tool.progress`는 저장되지 않는 실시간 사건이다(opencode `publish-stream-event.ts` `progress`). 시작 전에 구독한다.
-    const progress: { readonly sessionID: string; readonly metadata: Readonly<Record<string, unknown>> }[] = []
-    const progressed = Promise.withResolvers<void>()
-    void (async () => {
-      for await (const event of host.client.event.subscribe({ types: ["session.tool.progress"], signal: host.options.signal })) {
+    const unsubscribe = new AbortController()
+    type Progress = { readonly sessionID: string; readonly metadata: Readonly<Record<string, unknown>> }
+    const progress: Progress[] = []
+    const waiters = new Set<() => void>()
+    const subscription = (async () => {
+      const signal = AbortSignal.any([host.options.signal, unsubscribe.signal])
+      for await (const event of host.client.event.subscribe({ types: ["session.tool.progress"], signal })) {
         const data: unknown = event.data
         if (isRecord(data) && typeof data.sessionID === "string" && isRecord(data.metadata)) {
           progress.push({ sessionID: data.sessionID, metadata: data.metadata })
-          progressed.resolve()
+          for (const wake of waiters) wake()
         }
       }
-    })().catch(progressed.reject)
+    })()
+    // 스택은 거꾸로 닫는다. 먼저 구독을 끊고(abort) 그 뒤에 루프가 끝나기를 기다린다.
+    scope.defer(() => subscription.catch(() => undefined))
+    scope.defer(() => unsubscribe.abort())
+    /** `sessionID` 세션의 첫 progress 사건이다. 다른 세션(자식의 shell 등)의 progress는 보지 않는다. */
+    const progressOf = (sessionID: string) => new Promise<Progress>((resolve) => {
+      const look = () => {
+        const hit = progress.find((entry) => entry.sessionID === sessionID)
+        if (hit === undefined) return
+        waiters.delete(look)
+        resolve(hit)
+      }
+      waiters.add(look)
+      look()
+    })
     const receipt: Record<string, unknown> = { plugin: host.pluginSources[env.work], baseline, size: SIZE }
 
     // given: TUI 프롬프트로 foreground task 자식 하나를 시작한다
-    let tui = await openTui(env, SIZE)
-    const cursor = feed.events.length
-    await tui.type(START, PARENT_TEXT)
-    tui.terminal.write("\r")
-    const roots = async () => (await host.client.session.list({ directory: env.work }, host.options)).data
-    const started = await feed.wait("session.execution.started", { after: cursor })
-    const root = (started.data as { readonly sessionID: string }).sessionID
-    const childStart = await feed.wait("session.execution.started", { after: cursor, match: (event) => !sessionEvent(root)(event) })
-    const child = (childStart.data as { readonly sessionID: string }).sessionID
-    const childInfo = (await roots()).find((item) => item.id === child)
-    check(childInfo?.parentID === root, `the task child ${child} is not a child of ${root}`)
-    receipt.sessions = { parent: root, child }
+    let root = "", child = "", runningOpened = false
+    {
+      await using tui = await openTui(env, SIZE)
+      const cursor = feed.events.length
+      await tui.type(START, PARENT_TEXT)
+      tui.terminal.write("\r")
+      const roots = async () => (await host.client.session.list({ directory: env.work }, host.options)).data
+      const started = await feed.wait("session.execution.started", { after: cursor })
+      root = (started.data as { readonly sessionID: string }).sessionID
+      const childStart = await feed.wait("session.execution.started", { after: cursor, match: (event) => !sessionEvent(root)(event) })
+      child = (childStart.data as { readonly sessionID: string }).sessionID
+      const childInfo = (await roots()).find((item) => item.id === child)
+      check(childInfo?.parentID === root, `the task child ${child} is not a child of ${root}`)
+      receipt.sessions = { parent: root, child }
 
-    // then: 플러그인이 자식 세션 id를 progress로 보낸다(고치기 전 플러그인은 보내지 않는다)
-    if (!baseline) {
-      await progressed.promise
-      const sent = progress.find((entry) => entry.sessionID === root)
-      check(sent?.metadata.sessionID === child && sent.metadata.status === "running", `the progress metadata is ${JSON.stringify(sent)}`)
-      receipt.progress = sent.metadata
+      // then: 플러그인이 자식 세션 id를 progress로 보낸다(고치기 전 플러그인은 보내지 않는다)
+      if (!baseline) {
+        // 플러그인은 자식 프롬프트 직후에 보낸다. 자식이 끝날 때까지 부모의 progress가 없으면 실패다.
+        const ended = feed.wait(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"],
+          { after: cursor, match: sessionEvent(child) }).then(() => undefined)
+        const sent = await Promise.race([progressOf(root), ended])
+        check(sent?.metadata.sessionID === child && sent.metadata.status === "running", `the progress metadata is ${JSON.stringify(sent)}`)
+        receipt.progress = sent.metadata
+      }
+
+      // then: 도는 줄은 스피너를 돌린다. 접힌 묶음 줄을 찍고 펼 뒤, 줄의 텍스트가 바뀐 두 화면을 찍는다.
+      const folded = await seen(tui, "the running tool group", (rows) => rows.some((row) => ROW.test(row) || GROUP.test(row)), env)
+      if (!folded!.screen.some((row) => ROW.test(row))) {
+        await shoot(env, tui.screen, "tui-running-group", folded!)
+        receipt.group = folded!.screen.find((row) => GROUP.test(row))?.trim()
+        tui.terminal.write(click(tui.screen, GROUP))
+      }
+      const first = await seen(tui, "the running task row", (rows) => rowText(rows) !== undefined, env)
+      await shoot(env, tui.screen, "tui-running-1", first!)
+      const firstRow = rowText(first!.screen)
+      const second = await seen(tui, "the next spinner frame", (rows) => rowText(rows) !== undefined && rowText(rows) !== firstRow, env)
+      await shoot(env, tui.screen, "tui-running-2", second!)
+      receipt.spinner = [firstRow, rowText(second!.screen)]
+
+      // when / then: 도는 줄을 누르면 자식 세션이 열린다(고치기 전: 열리지 않는다)
+      const runningClick = await clickRow(tui, "Run the shell command `sleep 60`")
+      await shoot(env, tui.screen, "tui-running-click", runningClick.shown)
+      receipt.runningClick = runningClick.opened
+      runningOpened = runningClick.opened
+      check(runningClick.opened === !baseline, `a click on the running row ${runningClick.opened ? "opened" : "did not open"} the child`)
     }
 
-    // then: 도는 줄은 스피너를 돌린다. 접힌 묶음 줄을 찍고 펼 뒤, 줄의 텍스트가 바뀐 두 화면을 찍는다.
-    const folded = await seen(tui, "the running tool group", (rows) => rows.some((row) => ROW.test(row) || GROUP.test(row)), env)
-    if (!folded!.screen.some((row) => ROW.test(row))) {
-      await shoot(env, tui.screen, "tui-running-group", folded!)
-      receipt.group = folded!.screen.find((row) => GROUP.test(row))?.trim()
-      tui.terminal.write(click(tui.screen, GROUP))
-    }
-    const first = await seen(tui, "the running task row", (rows) => rowText(rows) !== undefined, env)
-    await shoot(env, tui.screen, "tui-running-1", first!)
-    const firstRow = rowText(first!.screen)
-    const second = await seen(tui, "the next spinner frame", (rows) => rowText(rows) !== undefined && rowText(rows) !== firstRow, env)
-    await shoot(env, tui.screen, "tui-running-2", second!)
-    receipt.spinner = [firstRow, rowText(second!.screen)]
-
-    // when / then: 도는 줄을 누르면 자식 세션이 열린다(고치기 전: 열리지 않는다)
-    const runningClick = await clickRow(tui, "Run the shell command `sleep 60`")
-    await shoot(env, tui.screen, "tui-running-click", runningClick.shown)
-    receipt.runningClick = runningClick.opened
-    check(runningClick.opened === !baseline, `a click on the running row ${runningClick.opened ? "opened" : "did not open"} the child`)
-    await tui[Symbol.asyncDispose]()
-
-    // when / then: 웹 UI의 도는 줄
-    receipt.webRunning = await web(env, { parent: root, child, phase: "running" })
+    // when / then: 웹 UI의 도는 줄. 웹은 task를 일반 도구 카드로 그리므로 눌러도 자식으로 가지 않는다.
+    const webRunning = await web(env, { parent: root, child, phase: "running" })
+    receipt.webRunning = webRunning
+    check(webRunning.rowOpened === false, `the web task card opened the child: ${JSON.stringify(webRunning)}`)
 
     // then: 자식이 끝나면 결과 metadata에도 자식 세션 id가 있다
     await host.idle({ sessionID: root })
@@ -170,16 +197,19 @@ async function run(): Promise<number> {
       `the task result is ${JSON.stringify(done)}`)
 
     // when / then: 부모 세션을 다시 연 TUI에서 끝난 줄을 누르면 자식의 답이 보인다
-    tui = await openTui(env, SIZE, ["--session", root])
-    const listed = await seen(tui, "the finished task row or its group", (rows) => rows.some((row) => ROW.test(row) || GROUP.test(row)), env)
-    if (!listed!.screen.some((row) => ROW.test(row))) tui.terminal.write(click(tui.screen, GROUP))
-    const finished = await seen(tui, "the finished task row", (rows) => rows.some((row) => ROW.test(row) && row.includes("✓")), env)
-    await shoot(env, tui.screen, "tui-done", finished!)
-    const doneClick = await clickRow(tui, "PROGRESS-PROBE-DONE")
-    await shoot(env, tui.screen, "tui-done-click", doneClick.shown)
-    receipt.doneClick = doneClick.opened
-    check(doneClick.opened === !baseline, `a click on the finished row ${doneClick.opened ? "opened" : "did not open"} the child`)
-    await tui[Symbol.asyncDispose]()
+    let doneOpened = false
+    {
+      await using tui = await openTui(env, SIZE, ["--session", root])
+      const listed = await seen(tui, "the finished task row or its group", (rows) => rows.some((row) => ROW.test(row) || GROUP.test(row)), env)
+      if (!listed!.screen.some((row) => ROW.test(row))) tui.terminal.write(click(tui.screen, GROUP))
+      const finished = await seen(tui, "the finished task row", (rows) => rows.some((row) => ROW.test(row) && row.includes("✓")), env)
+      await shoot(env, tui.screen, "tui-done", finished!)
+      const doneClick = await clickRow(tui, "PROGRESS-PROBE-DONE")
+      await shoot(env, tui.screen, "tui-done-click", doneClick.shown)
+      receipt.doneClick = doneClick.opened
+      doneOpened = doneClick.opened
+      check(doneClick.opened === !baseline, `a click on the finished row ${doneClick.opened ? "opened" : "did not open"} the child`)
+    }
 
     // when / then: 웹 UI의 끝난 줄과 완료 알림 링크
     const webDone = await web(env, { parent: root, child, phase: "done" })
@@ -188,7 +218,7 @@ async function run(): Promise<number> {
 
     await writeEvidence(join(evidence, "receipt.json"), `${JSON.stringify({ pass: true, ...receipt }, null, 2)}\n`)
     console.log(`PASS progress ${baseline ? "was not sent" : `sent ${JSON.stringify(receipt.progress)}`}; spinner ${JSON.stringify(receipt.spinner)}`)
-    console.log(`PASS TUI row click opened the child: running=${runningClick.opened} done=${doneClick.opened}`)
+    console.log(`PASS TUI row click opened the child: running=${runningOpened} done=${doneOpened}`)
     console.log(`PASS web: running ${JSON.stringify(receipt.webRunning)}; done ${JSON.stringify(webDone)}`)
     console.log(`evidence: ${evidence}`)
     return 0
