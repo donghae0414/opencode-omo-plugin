@@ -30,6 +30,7 @@
     "@ast-grep/cli": "0.51.3",
     "@code-yeongyu/comment-checker": "0.8.2",
     "jsonc-parser": "^3",
+    "picomatch": "4.0.7",
     "strip-ansi": "^7.2.0"
   },
   "peerDependencies": {
@@ -54,6 +55,7 @@
     "@opentui/core": "*",
     "@opentui/solid": "*",
     "@types/bun": "latest",
+    "@types/picomatch": "4.0.3",
     "@xterm/xterm": "^5",
     "solid-js": "^1.9.0",
     "typescript": "^5",

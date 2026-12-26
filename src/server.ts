@@ -26,6 +26,7 @@ import { readSettings } from "./options.ts"
 import { registerPlanAgents } from "./plan-agents/register.ts"
 import { registerPlanGate } from "./plan-gate/register.ts"
 import { todoRpc } from "./rpc.ts"
+import { registerRules } from "./rules/register.ts"
 import type { TodoSnapshot } from "./rpc.ts"
 import { registerSkillCommands } from "./skills/command.ts"
 import { registerBundledSkills, registerSkillAllowList } from "./skills/register.ts"
@@ -69,7 +70,7 @@ type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick
   readonly skill: Pick<Plugin.Context["skill"], "transform" | "list">
   readonly agent: Pick<Plugin.Context["agent"], "transform" | "list">
   readonly permission: Pick<Plugin.Context["permission"], "assert" | "hook">
-  readonly location: { readonly directory: string }
+  readonly location: { readonly directory: string; readonly project: { readonly directory: string } }
   readonly session: Pick<Plugin.Context["session"], "interrupt" | "wait" | "list" | "create" | "prompt" | "remove" | "generate" | "compact">
   readonly model: Pick<Plugin.Context["model"], "list">
   readonly experimental: { readonly push: Pick<Plugin.Context["experimental"]["push"], "hook"> }
@@ -180,6 +181,7 @@ export async function setupPlugin(host: PluginContext, options: PluginOptions = 
   const hiddenSkills = await registerSkillAllowList(ctx, settings.skills, options.warn)
   await registerSkillCommands(ctx.command, ctx.session, settings.skills)
   await registerGitMaster(ctx, settings.gitMaster, { warn: options.warn, log: options.log ?? log })
+  await registerRules(ctx, settings.rules, { warn: options.warn, log: options.log ?? log, notify: todo.notify })
   if (settings.ultrawork) {
     await ctx.session.hook("prompt", safeHook(options.warn, createUltraworkMarker(ctx.session)))
     await ctx.session.hook("context", safeHook(options.warn, injectUltrawork))

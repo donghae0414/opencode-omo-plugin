@@ -124,6 +124,7 @@ import { e207, e208, e209 } from "./scenarios/e207.ts"
 import { E210_OPTIONS, e210 } from "./scenarios/e210.ts"
 import { E212_CONFIG, e211, e212 } from "./scenarios/e211.ts"
 import { E213_OPTIONS, E214_OPTIONS, e213, e214, e215 } from "./scenarios/e213.ts"
+import { e216, e217, e218, e219, e220, e221 } from "./scenarios/e216.ts"
 
 const scenarios = {
   E1: e1, E2: e2, E3: e3, E4: e4, E5: e5, E6: e6, E7: e7, E8: e8, E9: e9, E10: e10, E11: e11, E12: e12, E13: e13, E14: e14, E15: e15, E16: e16, E17: e17, E18: e18, E19: e19,
@@ -157,6 +158,7 @@ const scenarios = {
   E210: e210,
   E211: e211, E212: e212,
   E213: e213, E214: e214, E215: e215,
+  E216: e216, E217: e217, E218: e218, E219: e219, E220: e220, E221: e221,
 } as const
 type ID = keyof typeof scenarios
 // QA_SCENARIOS=E11,E12는 일부 시나리오만 실행한다. 기본값은 opt-in 시나리오를 뺀 모든 시나리오이다.
@@ -389,6 +391,8 @@ async function attempt(id: ID, index: number, signal: AbortSignal): Promise<Atte
       id === "E210" ? { pluginSpec: { package: spec, options: E210_OPTIONS } } :
       // E212는 노드의 shell 호출 하나에 권한을 묻게 하는 규칙을 더한다.
       id === "E212" ? { pluginSpec, config: E212_CONFIG } :
+      // E216은 프로브로 주 요청의 system part(규칙 블록과 opencode 지시문 경로)를 본다.
+      id === "E216" ? { pluginSpec, plugins: ["-opencode.goal", pluginSpec, probe] } :
       // E213은 agreements를 끈 facts 설정과 프로브를 로드한다. E214는 같은 모양으로 agreements를 켠 서버를 관리 서비스 모드로 켠다.
       id === "E213" ? { pluginSpec: { package: spec, options: E213_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E213_OPTIONS }, probe] } :
       id === "E214" ? { pluginSpec: { package: spec, options: E214_OPTIONS }, plugins: ["-opencode.goal", { package: spec, options: E214_OPTIONS }, probe], service: true } :

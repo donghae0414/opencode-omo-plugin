@@ -1,5 +1,7 @@
 import type { PluginOptions } from "@opencode/plugin"
 import { CATEGORIES } from "./category/definitions.ts"
+import { DEFAULT_MAX_RESULT_CHARS, DEFAULT_MAX_RULE_CHARS } from "./rules/constants.ts"
+import type { RulesMode, RulesSettings } from "./rules/types.ts"
 import { resolveSkillAlias } from "./skills/register.ts"
 import type { SkillFilter } from "./skills/register.ts"
 import { DAG_SETTINGS_DEFAULTS } from "./workflow/engine/dag/types"
@@ -55,6 +57,7 @@ export type Settings = {
   /** omo.json `agents.<이름>`의 키 중 `task` 도구의 깊이 판정이 읽는 키이다. 설정이 없는 에이전트는 키가 없다. */
   readonly agents: Readonly<Record<string, AgentTaskSettings>>
   readonly gitMaster: GitMasterSettings
+  readonly rules: RulesSettings
 }
 
 /**
@@ -85,6 +88,19 @@ function readGitMaster(value: unknown, report: (problem: string) => void): GitMa
     include_co_authored_by: section.pick("include_co_authored_by", isBoolean, GIT_MASTER_DEFAULTS.include_co_authored_by, "true or false"),
     git_env_prefix: section.pick("git_env_prefix", isGitEnvPrefix, GIT_MASTER_DEFAULTS.git_env_prefix,
       'empty or shell-safe env assignments like "GIT_MASTER=1"'),
+  }
+}
+
+const RULES_MODES: ReadonlySet<unknown> = new Set<RulesMode>(["static", "dynamic", "both", "off"])
+
+/** senpi `pi-rules-mode`(기본 `both`)와 `PI_RULES_MAX_RULE_CHARS`(12000), `PI_RULES_MAX_RESULT_CHARS`(40000)이다. `off`가 `pi-rules-disabled`를 대신한다. */
+function readRules(value: unknown, report: (problem: string) => void): RulesSettings {
+  const section = readSection("rules", value, new Set(["mode", "max_rule_chars", "max_result_chars"]), report)
+  const limit = (key: string, fallback: number) => section.pick(key, (item): item is number => isCount(item, 1), fallback, "a positive integer")
+  return {
+    mode: section.pick("mode", (item): item is RulesMode => RULES_MODES.has(item), "both", '"static", "dynamic", "both" or "off"'),
+    maxRuleChars: limit("max_rule_chars", DEFAULT_MAX_RULE_CHARS),
+    maxResultChars: limit("max_result_chars", DEFAULT_MAX_RESULT_CHARS),
   }
 }
 
@@ -721,7 +737,7 @@ function readSkillFilter(options: PluginOptions | undefined, report: (problem: s
 }
 
 /**
- * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `disabled_skills`, `enabled_skills`, `keyword_detector`, `todo_fanout_reminder`, `ulw_loop`, `ulw_execute`, `skill_pointers`, `evidence_retention_days`, `categories`, `exclude_models`, `memory`, `task`, `agents`, `git_master`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
+ * `lsp.enabled`, `lsp.diagnostics`, `disabled_tools`, `disabled_skills`, `enabled_skills`, `keyword_detector`, `todo_fanout_reminder`, `ulw_loop`, `ulw_execute`, `skill_pointers`, `evidence_retention_days`, `categories`, `exclude_models`, `memory`, `task`, `agents`, `git_master`, `rules`를 읽는다. 잘못된 값은 보고하고 기본값을 쓴다.
  */
 export function readSettings(options: PluginOptions | undefined, report: (problem: string) => void): Settings {
   const lsp = options?.lsp
@@ -765,5 +781,6 @@ export function readSettings(options: PluginOptions | undefined, report: (proble
     task: readTask(options?.task, report),
     agents: readAgentTaskSettings(options?.agents, report),
     gitMaster: readGitMaster(options?.git_master, report),
+    rules: readRules(options?.rules, report),
   }
 }

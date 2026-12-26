@@ -20,10 +20,10 @@
 
 | 상태 | 개수 |
 |---|---|
-| 완료 | 188 |
+| 완료 | 192 |
 | 진행 중 | 0 |
 | 예정 | 0 |
-| 미정 | 17 |
+| 미정 | 16 |
 | 제외 | 38 |
 
 ## todo
@@ -325,8 +325,11 @@ senpi가 모든 세션에서 켜는 builtin 확장 중 ulw 세션의 동작을 �
 
 | 종류 | 이름 | senpi 원본 위치 | 상태 | PR | 구현 파일 | opencode 대체 | 추천 | 비고 |
 |---|---|---|---|---|---|---|---|---|
-| 훅 | 규칙 파일 정적 주입(rules, static) | `builtin/rules/` | 미정 | — | — | 일부만: `opencode:packages/core/src/instruction-discovery.ts`, `opencode:packages/core/src/config/plugin/instruction.ts`(AGENTS.md, CLAUDE.md, 설정의 `instructions`) | 보류: opencode 지시문으로 대부분 됨. senpi 규칙 파일 형식이 필요한지 먼저 정함 | `pi-rules-mode` 기본값 `both` |
-| 훅 | 규칙 파일 동적 주입(rules, dynamic) | `builtin/rules/`, `builtin/rule-activation/` | 미정 | — | — | 없음: opencode 지시문은 세션 단위이고 도구가 다룬 경로로 고르지 않음 | 보류: 정적 주입을 정한 뒤 | 도구가 다룬 경로에 맞는 규칙을 live context에 넣음 |
+| 훅 | 규칙 파일 정적 주입(rules, static) | `builtin/rules/` | 완료 | #70 | `src/rules/register.ts`, `src/rules/engine.ts`, `src/rules/finder.ts`, `src/rules/parser.ts`, `src/rules/format.ts`, `src/rules/constants.ts`, `src/rules/types.ts`, `src/server.ts` | 일부만: `opencode:packages/core/src/instruction-discovery.ts`, `opencode:packages/core/src/config/plugin/instruction.ts`(AGENTS.md, CLAUDE.md, 설정의 `instructions`) | 이식: 오너 결정(정적·동적 둘 다) | `context` 훅이 모든 요청의 시스템 프롬프트 끝에 `<project_rules>` 블록(루트 한 파일 규칙, `alwaysApply` 규칙, 홈 규칙)을 text part로 넣음. opencode가 시스템 프롬프트에 넣은 지시문 파일(`Instructions from: <경로>`)은 뺀다. 규칙 폴더는 senpi와 같고(`.omo/rules`와 `~/.omo/rules`는 읽기만 함), 이 플러그인의 `.opencode-omo/rules`와 `~/.opencode-omo/rules`를 맨 앞에 더함(오너 결정). senpi-parity 규칙 주입 참고. E2E E216 |
+| 훅 | 규칙 파일 동적 주입(rules, dynamic) | `builtin/rules/` | 완료 | #70 | `src/rules/register.ts`, `src/rules/engine.ts`, `src/rules/matcher.ts`, `src/rules/finder.ts`, `src/rules/format.ts`, `src/server.ts` | 없음: opencode 지시문은 세션 단위이고 도구가 다룬 경로로 고르지 않음 | 이식: 오너 결정(정적·동적 둘 다) | tool `execute.after`가 `read`·`edit`·`write`·`patch` 성공 뒤 그 파일에 globs·paths·applyTo가 맞는 규칙을 결과 뒤 text 블록으로 넣음. `patch`는 opencode가 GPT 모델에게 `edit`·`write` 대신 주는 도구라서 더함(실측, 오너 결정, senpi-parity의 adapted 행). 세션에서 한 번, 압축이 끝나면 초기화, 규칙 12000자·블록 40000자. 하위 AGENTS.md(없으면 CLAUDE.md)는 프로젝트 안 파일의 `read` 뒤에는 opencode가 넣고, 프로젝트 밖 파일의 `read`(opencode `externalDirectory`, opencode가 지시문을 찾지 않음)와 `edit`·`write`·`patch` 뒤에는 플러그인이 opencode와 같은 synthetic 메시지(`metadata.instruction.paths`)로 넣어서 opencode가 다시 넣지 않음(오너 결정). Code Mode 안의 호출은 바꾸지 않음. E2E E217~E221 |
+| TUI | 규칙 주입 알림(rule-activation, `● Project rules · <경로>`) | `builtin/rule-activation/` | 완료 | #70 | `src/rules/register.ts`, `src/goal/notice.ts` | 없음: opencode 플러그인에는 세션 항목 렌더러가 없음 | 이식: 동적 주입과 같은 컴포넌트임 | 같은 제목과 글(`N instructions matched and injected for this tool result.`, `rule <경로>` 줄)의 TUI info 토스트. 세션 기록에 남지 않음. 서버 로그에 `rules injected` 줄. ttsr 알림은 ttsr 행과 같이 봄 |
+| 옵션 | `pi-rules-mode`, `pi-rules-disabled`, `PI_RULES_MAX_RULE_CHARS`, `PI_RULES_MAX_RESULT_CHARS` | `builtin/rules/index.ts`, `builtin/rules/config.ts` | 완료 | #70 | `src/options.ts`, `src/rules/types.ts` | 없음: opencode에는 senpi 플래그가 없음 | 이식: 규칙 주입의 스위치 | 플러그인 옵션 `rules.mode`(기본 `both`, `off`가 disabled를 대신함), `rules.max_rule_chars`(12000), `rules.max_result_chars`(40000). 환경 변수는 읽지 않음. [src/rules/README.md](../src/rules/README.md) |
+| 명령 | `/rules`(list, show, paths, status), `/reload-rules` | `builtin/rules/commands.ts` | 미정 | — | — | 없음 | 보류: 주입과 따로 정함 | 찾은 규칙의 목록·본문·경로와 진단 수를 보임. `/reload-rules`는 세션 기록을 지우고 다시 찾음 |
 | 훅 | 하위 디렉터리 AGENTS.md 주입(nested-agents-md) | `builtin/nested-agents-md/` | 제외 | — | — | 대체됨: `opencode:packages/core/src/tool/plugin/read.ts`가 `read` 뒤에 `opencode:packages/core/src/session/instructions.ts`로 파일 디렉터리부터 위로 AGENTS.md(없으면 CLAUDE.md)를 찾아 synthetic 메시지로 세션마다 한 번 넣음 | 제외: opencode 기본 기능이 같은 일을 함(오너 결정) | 주입 위치·자르기·CLAUDE.md 대체가 omo와 다름. senpi-parity Nested AGENTS.md 참고. E31로 확인 |
 | 훅 | 같은 도구 호출 반복 감지(loop-guard) | `builtin/loop-guard/` | 완료 | #14 | `src/loop-guard/hook.ts`, `src/loop-guard/detectors.ts`, `src/loop-guard/escalation.ts`, `src/loop-guard/notice.ts`, `src/loop-guard/policy.ts`, `src/loop-guard/similarity.ts`, `src/loop-guard/tracker.ts`, `src/server.ts` | 없음: `doom_loop` 권한 키는 `opencode:packages/core/src/v1/config/permission.ts`(v1 설정)에만 있음. v2 core에는 감지기가 없음 | 이식: 반복 호출을 리마인더와 차단으로 끊음 | tool `execute.before`에서 리마인더(steer synthetic), 차단(훅 오류), 턴 끊기(`session.interrupt`)와 회복 메시지. 기준과 텍스트는 senpi와 같음. senpi-parity Loop guard 참고 |
 | 훅 | 스트림 규칙 감지와 재시도(ttsr) | `builtin/ttsr/` | 미정 | — | — | 없음 | 보류: opencode 플러그인 훅에 스트림을 끊는 지점이 있는지 먼저 확인함 | 출력 붕괴, 제어 토큰 누출 |

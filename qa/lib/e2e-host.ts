@@ -253,7 +253,9 @@ export type ProbedToolEvent = {
   readonly input?: unknown; readonly status?: string; readonly content?: unknown; readonly output?: unknown; readonly error?: string
   readonly toolCalls?: unknown; readonly metadataError?: boolean
 }
-export type ProbedSystemPart = { readonly type: string; readonly head: string; readonly tail: string; readonly length: number; readonly sha256: string }
+export type ProbedSystemPart = {
+  readonly type: string; readonly head: string; readonly tail: string; readonly length: number; readonly sha256: string; readonly instructions: readonly string[]
+}
 export type ProbedRequest = {
   readonly at: number
   readonly model: string; readonly task?: string; readonly tools: readonly string[]; readonly system: readonly ProbedSystemPart[]; readonly messages: readonly ProbedMessage[]
