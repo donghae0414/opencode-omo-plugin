@@ -44,6 +44,7 @@ export function fixture(options: {
   }
   const manager = reopen()
   const asserted: string[] = []
+  const warned: unknown[] = []
   const loader = createFsSkillLoader({ homeDir: root, catalog: [{ id: "probe-skill", name: "probe-skill", path: join(skillDir, "SKILL.md") }] })
   const deps: TaskToolDeps = {
     manager,
@@ -52,7 +53,8 @@ export function fixture(options: {
       asserted.push(target)
       if (target === options.denied) throw new Error(`Subagent denied: ${target}`)
     },
+    warn: (error) => { warned.push(error) },
   }
   const call = { sessionID: "parent", signal: new AbortController().signal }
-  return { deps, call, sessions, asserted, manager, reopen, stateDir: join(root, "state") }
+  return { deps, call, sessions, asserted, warned, manager, reopen, stateDir: join(root, "state") }
 }

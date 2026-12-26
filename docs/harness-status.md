@@ -20,11 +20,11 @@
 
 | 상태 | 개수 |
 |---|---|
-| 완료 | 188 |
+| 완료 | 189 |
 | 진행 중 | 0 |
 | 예정 | 0 |
-| 미정 | 17 |
-| 제외 | 38 |
+| 미정 | 16 |
+| 제외 | 39 |
 
 ## todo
 
@@ -266,7 +266,8 @@ omo 원본 `26b30fd7af`의 `task`, `task_send`, `task_output`, `task_cancel` 도
 | 명령 | `/task-kill` | `omoa:packages/omo-senpi/src/components/task/commands.ts` | 완료 | #44 | `src/tui/tasks.tsx`, `src/task/surfaces.ts`, `src/rpc.ts`, `src/tui.tsx` | TUI slash 명령이다(선택과 확인 dialog는 TUI에만 있음). omo처럼 이 세션의 취소할 수 있는 task(running, pending, interrupted, paused)를 `Cancel which task?`에서 고르고 `Cancel task`에서 확인하고 `Cancelled <id>.`를 알린다. 캐낸 자식의 실행은 interrupted로 끝나고 기록은 `cancelled`(이유 `/task-kill`). 서버 `taskRpc.cancel`은 `task_cancel`과 같은 범위 규칙으로 다른 세션의 task를 찾지 못한다. E2E E133, TUI `qa/tui-tasks.ts` |
 | TUI | task 기록 칸(AGENTS)과 자식 카드 | `omoa:packages/omo-senpi/src/components/side-panel/sections/agents.ts`, `omoa:packages/omo-senpi/src/components/side-panel/data/task-records.ts`, `data/child-output.ts`, `runtime.ts` | 완료 | #44 | `src/tui/tasks.tsx`, `src/tui/agent-rows.ts`, `src/tui/search-dialog.tsx`, `src/task/surfaces.ts`, `src/workflow/adapter/task-records.ts` | sidebar에 omo side panel의 AGENTS 줄(머리 줄의 running·parked·done 수, 상태 기호, 경과 시간)을 둔다. 줄을 누르면 omo 카드(status, elapsed, category, model, runs, turns, tokens, cost, id)와 자식의 전체 기록(`task_output` full 형식)을 스크롤 패널로 연다. 기록이 바뀌면 서버가 `changed`를 보내고(250ms) TUI는 다시 읽는다. 키보드 focus와 다른 side panel 막은 없음(senpi-parity). E2E E134, TUI `qa/tui-tasks.ts` |
 | 지시문 | ultrawork의 `/tasks` 문장 | `omoa:packages/omo-senpi/skills/ultrawork/SKILL.md` | 완료 | #44 | `skills/ultrawork/SKILL.md` | `; /tasks lists what this session spawned.`를 되돌림. team 구절은 여전히 없음(team 미정). E2E E130·E131 |
-| TUI | `task` 도구의 진행 표시(partial, 도구 줄 렌더러)와 편집기 위 실행 중 task 위젯 | `omoa:packages/senpi-task/src/tools/task/batch-progress.ts`, `omoa:packages/senpi-task/src/tools/task/renderers.ts`, `omoa:packages/omo-senpi/src/components/task/status-ui.ts` | 미정 | — | — | P4 범위(`/tasks`, `/task-kill`, task 기록 칸) 밖이다. opencode 플러그인 도구에는 `context.progress`가 있고 TUI에는 `session.composer.top` slot이 있어 들일 수 있다. 지금 실행 중인 자식은 sidebar AGENTS 칸에 보인다 |
+| TUI | `task` 도구의 진행 표시(partial, 도구 줄 렌더러)와 도구 줄 클릭 | `omoa:packages/senpi-task/src/tools/task/batch-progress.ts`, `omoa:packages/senpi-task/src/tools/task/renderers.ts` | 완료 | #71 | `src/task/execute.ts`, `src/task/register.ts` | opencode는 플러그인 도구의 렌더러를 받지 않는다. TUI는 `task` 줄을 코어 `subagent` 줄로 그리고 metadata의 `sessionID`만 읽는다. 그래서 omo 상태 문장 대신 코어처럼 자식 세션이 생기면 `progress`로 `sessionID`를 보내고 결과 metadata에도 넣는다. 줄은 자식이 도는 동안 스피너를 돌리고, 누르면 자식 세션을 연다. 배치는 첫 자식을, background는 돌아올 때 세션이 있으면 그 자식을 따른다. 웹 UI는 `task`를 일반 도구 카드로 그려 줄로는 열리지 않고 완료 알림 링크로 열린다(senpi-parity). TUI·웹 QA `qa/tui-task-progress.ts` `progress` 실패는 로그에만 쓰고 결과는 자식의 답이다(omo `onUpdate`와 같음). 웹 task 줄 클릭은 opencode 웹 UI가 `task`를 `subagent`로 대응시켜야 한다. |
+| TUI | 편집기 위 실행 중 task 위젯 | `omoa:packages/omo-senpi/src/components/task/status-ui.ts` | 제외 | — | — | 오너 결정. 실행 중인 자식은 sidebar AGENTS 칸과 task 줄의 스피너에 보인다(senpi-parity) |
 | 옵션 | 위임 모델 체인과 fallback(`categories.<이름>.models`, `fallback_models`, `exclude_models`) | `omoa:packages/senpi-task/src/model-chains/`, `omoa:packages/senpi-task/src/category/` | 미정 | — | — | 나중에 category·workflow·`task`에 한 번에 넣음(오너 결정 Q7). 지금 위임 경로는 설정 model, 없으면 메인(부모) 세션 모델. memory 자식(reflection, facts, kibitzer, people)은 지금처럼 omo 모델 사다리(체인 + `fallback_models` + `exclude_models`)를 쓴다(오너 결정 Q8) |
 
 ## ulw-loop

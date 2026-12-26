@@ -8,8 +8,15 @@
 //   plan-reviewer 자식에는 `load_skills`를 싣지 않는다.
 // - 부르는 세션이 이 어댑터의 자식(`task` 자식이나 workflow 노드)이면 omo처럼 foreground 기다림 동안 그 자식의 모델 slot을 내놓고(park) 끝나면
 //   다시 잡는다(unpark). 그래서 같은 모델의 손자가 slot을 기다리는 교착이 없다.
-// - 기다림(run_in_background false)에는 prompt-cache 예산이 없다. omo도 예산이 없으면 끝까지 기다린다. 진행 표시(partial)는 아직 없다.
+// - 기다림(run_in_background false)에는 prompt-cache 예산이 없다. omo도 예산이 없으면 끝까지 기다린다.
+// - 진행 표시: opencode TUI와 웹 UI는 플러그인 도구의 렌더러를 받지 않는다. TUI는 task 줄을 코어 `subagent` 줄로 그리고 입력, 도구 상태,
+//   metadata의 `sessionID`만 쓴다. 그래서 omo partial의 상태 문장 대신 코어 `subagent`처럼 자식 세션 id를 보낸다. foreground에서는 자식
+//   세션이 생기면 바로 `progress`로 보내고, 결과 metadata에도 넣는다. TUI 줄은 자식이 도는 동안 스피너를 보이고, 누르면 자식 세션을 연다.
+//   웹 UI는 도구 이름이 `subagent`일 때만 자식 줄을 그리므로 task는 일반 도구 카드로 그린다. 배치는 줄이 하나이므로 omo
+//   `details.task_id`처럼 첫 자식을 따른다. background 자식은 대기열에 있으면 세션이 아직 없어서 넣지 않는다. `progress`가 거부되어도
+//   omo의 동기 `onUpdate`처럼 결과에 영향이 없다. 오류는 `warn`으로 로그에 쓰고 자식의 결과를 그대로 돌려준다.
 import { CATEGORIES, LEGACY_CATEGORY_ALIASES } from "../category/definitions"
+import type { Warn } from "../hooks"
 import { PLAN_REVIEWER } from "../plan-gate/review-contract"
 import type { PlanResolutionError } from "../workflow/engine/manager/types"
 import type { TaskRecord } from "../workflow/engine/state"
@@ -41,6 +48,8 @@ export type TaskToolItemDetail = {
 }
 
 export type TaskToolDetails = TaskToolItemDetail & {
+  /** 줄이 따르는 자식의 opencode 세션 id이다. TUI는 이 키로 자식 세션을 연다. 웹 UI는 task 줄에서 이 키를 쓰지 않는다. */
+  readonly sessionID?: string
   readonly mode: "spawn"
   readonly reason?: string
   readonly run_in_background?: boolean
@@ -50,14 +59,22 @@ export type TaskToolDetails = TaskToolItemDetail & {
 export type TaskToolResult = { readonly text: string; readonly details: TaskToolDetails }
 
 export type TaskToolDeps = {
-  readonly manager: Pick<OpencodeTaskManager, "start" | "ancestry" | "waitFor" | "cancelTask" | "findTaskByChildSession" | "concurrency">
+  readonly manager: Pick<OpencodeTaskManager, "start" | "ancestry" | "waitFor" | "cancelTask" | "findTaskByChildSession" | "concurrency"
+    | "get" | "subscribeChild">
   /** 호출 세션의 작업 디렉터리 기준으로 스킬을 해석한다. */
   readonly loadSkills: (names: readonly string[]) => Promise<SkillResolution>
   /** 호출한 에이전트로 권한 동작 `subagent`를 확인한다. 거부되면 던진다. */
   readonly assertSpawn: (target: string) => Promise<void>
+  /** 진행 표시(`progress`)의 실패를 받는다. 실패는 도구 결과에 영향이 없다. */
+  readonly warn: Warn
 }
 
-export type TaskCall = { readonly sessionID: string; readonly signal: AbortSignal }
+export type TaskCall = {
+  readonly sessionID: string
+  readonly signal: AbortSignal
+  /** opencode 도구 context의 `progress`이다. 실행 중인 도구 호출의 metadata를 바꾼다. */
+  readonly progress?: (metadata: TaskToolDetails) => Promise<void>
+}
 
 type Started = Extract<TaskStartResult, { kind: "started" }>
 /** omo execute-batch.ts `startAll`에서 항목의 시작이 던진 예외이다. 그 항목만 `(error)` 줄이 된다. */
@@ -189,6 +206,31 @@ async function whileParked<T>(deps: TaskToolDeps, call: TaskCall, wait: () => Pr
   }
 }
 
+function withChildSession(deps: TaskToolDeps, taskId: string, details: TaskToolDetails): TaskToolDetails {
+  const sessionID = deps.manager.get(taskId)?.child_session_id
+  return sessionID === undefined ? details : { ...details, sessionID }
+}
+
+/**
+ * 자식 세션이 생기면 `progress`로 `sessionID`를 한 번 보낸다(코어 `subagent`의 `context.progress({ sessionID, status })`). 어댑터는 세션 id를
+ * 기록에 적은 뒤 `session.execution.started`를 보낸다. 보내기가 실패하면 `warn`으로 로그에 쓰고 결과는 그대로 둔다(omo의 동기 `onUpdate`처럼).
+ * 돌려준 함수는 구독을 끝낸다.
+ */
+function followChildSession(deps: TaskToolDeps, call: TaskCall, taskId: string, details: TaskToolDetails): () => void {
+  const progress = call.progress
+  if (progress === undefined) return () => {}
+  const send = (): boolean => {
+    const followed = withChildSession(deps, taskId, details)
+    if (followed.sessionID === undefined) return false
+    void progress({ ...followed, status: "running" }).catch(deps.warn)
+    return true
+  }
+  const off = send() ? () => {} : deps.manager.subscribeChild(taskId, (event) => {
+    if (event.type === "session.execution.started" && send()) off()
+  })
+  return off
+}
+
 function recordBody(record: TaskRecord): string {
   return record.final_response ?? record.error_message ?? `Task ${record.status}`
 }
@@ -247,7 +289,7 @@ export async function runTaskTool(deps: TaskToolDeps, params: TaskToolInput, cal
       spawned.push({ item, start: { kind: "thrown", message: error instanceof Error ? error.message : String(error) } })
     }
   }
-  return runInBackground === true ? backgroundBatch(spawned) : whileParked(deps, call, () => foregroundBatch(deps, spawned, call))
+  return runInBackground === true ? backgroundBatch(deps, spawned) : whileParked(deps, call, () => foregroundBatch(deps, spawned, call))
 }
 
 async function single(deps: TaskToolDeps, spawned: Spawned, runInBackground: boolean, call: TaskCall): Promise<TaskToolResult> {
@@ -259,11 +301,20 @@ async function single(deps: TaskToolDeps, spawned: Spawned, runInBackground: boo
     return result(text, { ...failure.detail, status: failure.status, mode: "spawn", reason: failure.message })
   }
   const details = { ...startedDetail(item, start, skills), mode: "spawn" as const, run_in_background: runInBackground }
-  if (runInBackground) return result(appendMissingSkills(backgroundStartText(start, item), summaries), details)
+  if (runInBackground) {
+    return result(appendMissingSkills(backgroundStartText(start, item), summaries), withChildSession(deps, start.task_id, details))
+  }
   return whileParked(deps, call, () => foregroundSingle(deps, start, details, summaries, call))
 }
 
 async function foregroundSingle(deps: TaskToolDeps, start: Started, details: TaskToolDetails, summaries: readonly (TaskSkillSummary | undefined)[],
+  call: TaskCall): Promise<TaskToolResult> {
+  const followed = followChildSession(deps, call, start.task_id, details)
+  const settled = await waitSingle(deps, start, details, summaries, call).finally(followed)
+  return { ...settled, details: withChildSession(deps, start.task_id, settled.details) }
+}
+
+async function waitSingle(deps: TaskToolDeps, start: Started, details: TaskToolDetails, summaries: readonly (TaskSkillSummary | undefined)[],
   call: TaskCall): Promise<TaskToolResult> {
   try {
     const record = await deps.manager.waitFor(start.task_id, { signal: call.signal })
@@ -284,7 +335,7 @@ function batchLines(spawned: readonly Spawned[]): TaskToolItemDetail[] {
     : failedStart({ ...entry, start: entry.start }).detail)
 }
 
-function backgroundBatch(spawned: readonly Spawned[]): TaskToolResult {
+function backgroundBatch(deps: TaskToolDeps, spawned: readonly Spawned[]): TaskToolResult {
   const live = spawned.flatMap((entry) => entry.start.kind === "started" ? [entry.start] : [])
   const status = live.length > 0 ? "running" : "error"
   const items = batchLines(spawned)
@@ -296,11 +347,13 @@ function backgroundBatch(spawned: readonly Spawned[]): TaskToolResult {
     const queue = entry.start.queue_position === undefined ? "" : ` queue:${entry.start.queue_position}`
     return `${index + 1}. ${entry.start.name} ${entry.start.task_id} (${entry.start.status})${queue}${continuationFooter(entry.start.task_id)}`
   })
-  return result(appendMissingSkills([`Batch ${status}.`, ...lines].join("\n"), spawned.map((entry) => entry.skills)), {
+  const details: TaskToolDetails = {
     task_id: live[0]?.task_id ?? "",
     ...(live[0]?.run_epoch === undefined ? {} : { run_epoch: live[0].run_epoch }),
     status, mode: "spawn", run_in_background: true, items,
-  })
+  }
+  return result(appendMissingSkills([`Batch ${status}.`, ...lines].join("\n"), spawned.map((entry) => entry.skills)),
+    live[0] === undefined ? details : withChildSession(deps, live[0].task_id, details))
 }
 
 function aggregateStatus(items: readonly TaskToolItemDetail[], aborted: boolean): "running" | "error" | "cancelled" | "completed" {
@@ -312,6 +365,17 @@ function aggregateStatus(items: readonly TaskToolItemDetail[], aborted: boolean)
 
 async function foregroundBatch(deps: TaskToolDeps, spawned: readonly Spawned[], call: TaskCall): Promise<TaskToolResult> {
   const live = spawned.flatMap((entry) => entry.start.kind === "started" ? [entry.start] : [])
+  const [first] = live
+  if (first === undefined) return foregroundBatchResult(deps, spawned, live, call)
+  const followed = followChildSession(deps, call, first.task_id, {
+    task_id: first.task_id, ...(first.run_epoch === undefined ? {} : { run_epoch: first.run_epoch }),
+    status: "running", mode: "spawn", run_in_background: false, items: batchLines(spawned),
+  })
+  const settled = await foregroundBatchResult(deps, spawned, live, call).finally(followed)
+  return { ...settled, details: withChildSession(deps, first.task_id, settled.details) }
+}
+
+async function foregroundBatchResult(deps: TaskToolDeps, spawned: readonly Spawned[], live: readonly Started[], call: TaskCall): Promise<TaskToolResult> {
   const settled = await Promise.allSettled(live.map((start) => deps.manager.waitFor(start.task_id, { signal: call.signal })))
   const isAbort = (entry: PromiseSettledResult<TaskRecord>) =>
     entry.status === "rejected" && call.signal.aborted && entry.reason === call.signal.reason

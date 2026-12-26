@@ -5,7 +5,7 @@ import { afterEach, expect, test } from "bun:test"
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { normalizeTaskToolArguments } from "../../src/task/arguments"
-import { runTaskTool } from "../../src/task/execute"
+import { runTaskTool, type TaskToolDetails } from "../../src/task/execute"
 import type { TaskToolInput } from "../../src/task/params"
 import { resolveSpawnItems } from "../../src/task/validation"
 import { CATEGORIES } from "../../src/category/definitions"
@@ -78,6 +78,91 @@ test("#given a foreground batch of two #when both children finish #then one resu
     `1. ${first?.name} (completed): output:one\n\n[task_id: ${first?.task_id} - continue with task_send(to="${first?.task_id}", message="...")]`,
     `2. ${second?.name} (completed): output:two\n\n[task_id: ${second?.task_id} - continue with task_send(to="${second?.task_id}", message="...")]`,
   ].join("\n"))
+})
+
+// opencode TUI는 task 줄을 metadata의 `sessionID`로 자식 세션에 잇는다(코어 `subagent`의 `context.progress({ sessionID, status })`). 웹 UI는
+// task를 일반 도구 카드로 그리므로 이 키를 쓰지 않는다.
+function progressProbe() {
+  const updates: TaskToolDetails[] = []
+  let notify = () => {}
+  const first = new Promise<void>((resolve) => { notify = resolve })
+  const progress = async (metadata: TaskToolDetails) => { updates.push(metadata); notify() }
+  return { updates, first, progress }
+}
+
+test("#given a queued foreground task #when its child session starts #then progress sends that session id and the result metadata keeps it", async () => {
+  const { deps, sessions, manager } = fixture({ concurrency: 1 })
+  const probe = progressProbe()
+  const blocker = await runTaskTool(deps, { prompt: "blocker", category: "quick", run_in_background: true }, { sessionID: "parent", signal: new AbortController().signal })
+
+  // 대기 중인 자식을 기다리기 시작한 뒤에 slot을 푼다. 그래야 세션이 생기는 사건으로 보내는 경로를 본다.
+  let subscribed = () => {}
+  const waiting = new Promise<void>((resolve) => { subscribed = resolve })
+  const watched = { ...deps, manager: { ...deps.manager, subscribeChild: (...args: Parameters<typeof manager.subscribeChild>) => {
+    subscribed()
+    return manager.subscribeChild(...args)
+  } } }
+
+  const running = runTaskTool(watched, { prompt: "queued", category: "quick" }, { sessionID: "parent", signal: new AbortController().signal, progress: probe.progress })
+  await waiting
+  expect(probe.updates).toEqual([])
+  sessions.settle("blocker", completed("blocker"))
+  await probe.first
+  sessions.settle("queued", completed("queued"))
+  const result = await running
+
+  const child = manager.get(result.details.task_id)?.child_session_id
+  expect(child).toBeString()
+  expect(blocker.details.sessionID).toBe(manager.get(blocker.details.task_id)?.child_session_id)
+  expect(probe.updates.map(({ sessionID, status }) => ({ sessionID, status }))).toEqual([{ sessionID: child, status: "running" }])
+  expect(result.details.sessionID).toBe(child)
+  expect(result.details.status).toBe("completed")
+})
+
+test("#given a foreground batch #when its children run #then progress and the result metadata name the first child's session", async () => {
+  const { deps, sessions, manager } = fixture()
+  const probe = progressProbe()
+
+  const running = runTaskTool(deps, { category: "quick", tasks: [{ prompt: "one" }, { prompt: "two" }] },
+    { sessionID: "parent", signal: new AbortController().signal, progress: probe.progress })
+  await sessions.whenStarted(2)
+  await probe.first
+  sessions.settle("one", completed("one"))
+  sessions.settle("two", completed("two"))
+  const result = await running
+
+  const child = manager.get(result.details.items?.[0]?.task_id ?? "")?.child_session_id
+  expect(child).toBeString()
+  expect(probe.updates.map(({ sessionID, task_id }) => ({ sessionID, task_id }))).toEqual([{ sessionID: child, task_id: result.details.task_id }])
+  expect(result.details.sessionID).toBe(child)
+})
+
+test("#given a background batch #when it returns #then the result metadata names the first child's session", async () => {
+  const { deps, call, manager } = fixture()
+
+  const result = await runTaskTool(deps, { category: "quick", run_in_background: true, tasks: [{ prompt: "one" }, { prompt: "two" }] }, call)
+
+  const first = manager.get(result.details.items?.[0]?.task_id ?? "")?.child_session_id
+  expect(first).toBeString()
+  expect(result.details.task_id).toBe(result.details.items?.[0]?.task_id ?? "")
+  expect(result.details.sessionID).toBe(first)
+})
+
+// omo의 `onUpdate`는 동기 콜백이라 실패가 결과에 닿지 않는다. `progress`가 거부되어도 자식의 답이 결과가 되고 오류는 로그로만 간다.
+test("#given a progress call that rejects #when the foreground child finishes #then the result carries the child's answer and the error is only warned", async () => {
+  const { deps, sessions, warned } = fixture()
+  const refused = new Error("progress refused")
+  const sent = Promise.withResolvers<void>()
+  const progress = async () => { sent.resolve(); throw refused }
+
+  const running = runTaskTool(deps, { prompt: "probe", category: "quick" }, { sessionID: "parent", signal: new AbortController().signal, progress })
+  await sent.promise
+  sessions.settle("probe", completed("probe"))
+  const result = await running
+
+  expect(result.text).toStartWith("output:probe")
+  expect(result.details.status).toBe("completed")
+  expect(warned).toEqual([refused])
 })
 
 test("#given a parent turn abort during a foreground wait #when the signal aborts #then the child is cancelled and the result says so", async () => {
