@@ -80,7 +80,8 @@ test("#given a foreground batch of two #when both children finish #then one resu
   ].join("\n"))
 })
 
-// opencode TUI와 웹 UI는 task 줄을 metadata의 `sessionID`로 자식 세션에 잇는다(코어 `subagent`의 `context.progress({ sessionID, status })`).
+// opencode TUI는 task 줄을 metadata의 `sessionID`로 자식 세션에 잇는다(코어 `subagent`의 `context.progress({ sessionID, status })`). 웹 UI는
+// task를 일반 도구 카드로 그리므로 이 키를 쓰지 않는다.
 function progressProbe() {
   const updates: TaskToolDetails[] = []
   let notify = () => {}
@@ -134,6 +135,34 @@ test("#given a foreground batch #when its children run #then progress and the re
   expect(child).toBeString()
   expect(probe.updates.map(({ sessionID, task_id }) => ({ sessionID, task_id }))).toEqual([{ sessionID: child, task_id: result.details.task_id }])
   expect(result.details.sessionID).toBe(child)
+})
+
+test("#given a background batch #when it returns #then the result metadata names the first child's session", async () => {
+  const { deps, call, manager } = fixture()
+
+  const result = await runTaskTool(deps, { category: "quick", run_in_background: true, tasks: [{ prompt: "one" }, { prompt: "two" }] }, call)
+
+  const first = manager.get(result.details.items?.[0]?.task_id ?? "")?.child_session_id
+  expect(first).toBeString()
+  expect(result.details.task_id).toBe(result.details.items?.[0]?.task_id ?? "")
+  expect(result.details.sessionID).toBe(first)
+})
+
+// omo의 `onUpdate`는 동기 콜백이라 실패가 결과에 닿지 않는다. `progress`가 거부되어도 자식의 답이 결과가 되고 오류는 로그로만 간다.
+test("#given a progress call that rejects #when the foreground child finishes #then the result carries the child's answer and the error is only warned", async () => {
+  const { deps, sessions, warned } = fixture()
+  const refused = new Error("progress refused")
+  const sent = Promise.withResolvers<void>()
+  const progress = async () => { sent.resolve(); throw refused }
+
+  const running = runTaskTool(deps, { prompt: "probe", category: "quick" }, { sessionID: "parent", signal: new AbortController().signal, progress })
+  await sent.promise
+  sessions.settle("probe", completed("probe"))
+  const result = await running
+
+  expect(result.text).toStartWith("output:probe")
+  expect(result.details.status).toBe("completed")
+  expect(warned).toEqual([refused])
 })
 
 test("#given a parent turn abort during a foreground wait #when the signal aborts #then the child is cancelled and the result says so", async () => {

@@ -9,11 +9,14 @@
 // - 부르는 세션이 이 어댑터의 자식(`task` 자식이나 workflow 노드)이면 omo처럼 foreground 기다림 동안 그 자식의 모델 slot을 내놓고(park) 끝나면
 //   다시 잡는다(unpark). 그래서 같은 모델의 손자가 slot을 기다리는 교착이 없다.
 // - 기다림(run_in_background false)에는 prompt-cache 예산이 없다. omo도 예산이 없으면 끝까지 기다린다.
-// - 진행 표시: opencode TUI와 웹 UI는 플러그인 도구의 렌더러를 받지 않는다. 두 화면은 task 줄을 입력, 도구 상태, metadata의 `sessionID`로만
-//   그린다(코어 `subagent`와 같은 줄). 그래서 omo partial의 상태 문장 대신 코어 `subagent`처럼 자식 세션 id를 보낸다. foreground에서는 자식
-//   세션이 생기면 바로 `progress`로 보내고, 결과 metadata에도 넣는다. 줄은 자식이 도는 동안 스피너를 보이고, 누르면 자식 세션을 연다. 배치는
-//   줄이 하나이므로 omo `details.task_id`처럼 첫 자식을 따른다. background 자식은 대기열에 있으면 세션이 아직 없어서 넣지 않는다.
+// - 진행 표시: opencode TUI와 웹 UI는 플러그인 도구의 렌더러를 받지 않는다. TUI는 task 줄을 코어 `subagent` 줄로 그리고 입력, 도구 상태,
+//   metadata의 `sessionID`만 쓴다. 그래서 omo partial의 상태 문장 대신 코어 `subagent`처럼 자식 세션 id를 보낸다. foreground에서는 자식
+//   세션이 생기면 바로 `progress`로 보내고, 결과 metadata에도 넣는다. TUI 줄은 자식이 도는 동안 스피너를 보이고, 누르면 자식 세션을 연다.
+//   웹 UI는 도구 이름이 `subagent`일 때만 자식 줄을 그리므로 task는 일반 도구 카드로 그린다. 배치는 줄이 하나이므로 omo
+//   `details.task_id`처럼 첫 자식을 따른다. background 자식은 대기열에 있으면 세션이 아직 없어서 넣지 않는다. `progress`가 거부되어도
+//   omo의 동기 `onUpdate`처럼 결과에 영향이 없다. 오류는 `warn`으로 로그에 쓰고 자식의 결과를 그대로 돌려준다.
 import { CATEGORIES, LEGACY_CATEGORY_ALIASES } from "../category/definitions"
+import type { Warn } from "../hooks"
 import { PLAN_REVIEWER } from "../plan-gate/review-contract"
 import type { PlanResolutionError } from "../workflow/engine/manager/types"
 import type { TaskRecord } from "../workflow/engine/state"
@@ -45,7 +48,7 @@ export type TaskToolItemDetail = {
 }
 
 export type TaskToolDetails = TaskToolItemDetail & {
-  /** 줄이 따르는 자식의 opencode 세션 id이다. TUI와 웹 UI는 이 키로 자식 세션을 연다. */
+  /** 줄이 따르는 자식의 opencode 세션 id이다. TUI는 이 키로 자식 세션을 연다. 웹 UI는 task 줄에서 이 키를 쓰지 않는다. */
   readonly sessionID?: string
   readonly mode: "spawn"
   readonly reason?: string
@@ -62,6 +65,8 @@ export type TaskToolDeps = {
   readonly loadSkills: (names: readonly string[]) => Promise<SkillResolution>
   /** 호출한 에이전트로 권한 동작 `subagent`를 확인한다. 거부되면 던진다. */
   readonly assertSpawn: (target: string) => Promise<void>
+  /** 진행 표시(`progress`)의 실패를 받는다. 실패는 도구 결과에 영향이 없다. */
+  readonly warn: Warn
 }
 
 export type TaskCall = {
@@ -208,27 +213,22 @@ function withChildSession(deps: TaskToolDeps, taskId: string, details: TaskToolD
 
 /**
  * 자식 세션이 생기면 `progress`로 `sessionID`를 한 번 보낸다(코어 `subagent`의 `context.progress({ sessionID, status })`). 어댑터는 세션 id를
- * 기록에 적은 뒤 `session.execution.started`를 보낸다. 돌려준 함수는 구독을 끝내고, 보내기가 실패했으면 그 오류를 던진다.
+ * 기록에 적은 뒤 `session.execution.started`를 보낸다. 보내기가 실패하면 `warn`으로 로그에 쓰고 결과는 그대로 둔다(omo의 동기 `onUpdate`처럼).
+ * 돌려준 함수는 구독을 끝낸다.
  */
-function followChildSession(deps: TaskToolDeps, call: TaskCall, taskId: string, details: TaskToolDetails): () => Promise<void> {
+function followChildSession(deps: TaskToolDeps, call: TaskCall, taskId: string, details: TaskToolDetails): () => void {
   const progress = call.progress
-  if (progress === undefined) return async () => {}
-  let sent: Promise<unknown> = Promise.resolve()
+  if (progress === undefined) return () => {}
   const send = (): boolean => {
     const followed = withChildSession(deps, taskId, details)
     if (followed.sessionID === undefined) return false
-    // 실패는 기다림이 끝난 뒤 도구 오류로 보인다. 그때까지 처리되지 않은 거부로 남지 않게 결과로 받아 둔다.
-    sent = progress({ ...followed, status: "running" }).then(() => undefined, (error: unknown) => ({ error }))
+    void progress({ ...followed, status: "running" }).catch(deps.warn)
     return true
   }
   const off = send() ? () => {} : deps.manager.subscribeChild(taskId, (event) => {
     if (event.type === "session.execution.started" && send()) off()
   })
-  return async () => {
-    off()
-    const failure = await sent
-    if (failure !== undefined) throw (failure as { readonly error: unknown }).error
-  }
+  return off
 }
 
 function recordBody(record: TaskRecord): string {

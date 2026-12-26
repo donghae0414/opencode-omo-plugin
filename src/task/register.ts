@@ -52,7 +52,7 @@ export async function registerTaskTool(ctx: Context, deps: {
             source: { type: "tool", messageID: context.messageID, id: context.id },
           }),
         }, input as TaskToolInput, { sessionID: context.sessionID, signal: context.signal, progress: context.progress })
-        // TUI와 웹 UI는 `task`를 코어 `subagent` 줄로 그리고 metadata의 `sessionID`로 자식 세션을 연다.
+        // TUI는 `task`를 코어 `subagent` 줄로 그리고 metadata의 `sessionID`로 자식 세션을 연다. 웹 UI는 task를 일반 도구 카드로 그린다.
         return { content: text, output: details, metadata: details }
       },
     })
