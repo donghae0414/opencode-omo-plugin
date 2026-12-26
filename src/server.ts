@@ -70,7 +70,7 @@ type PluginContext = TodoContext & Pick<Plugin.Context, "plugin"> & Partial<Pick
   readonly skill: Pick<Plugin.Context["skill"], "transform" | "list">
   readonly agent: Pick<Plugin.Context["agent"], "transform" | "list">
   readonly permission: Pick<Plugin.Context["permission"], "assert" | "hook">
-  readonly location: { readonly directory: string }
+  readonly location: { readonly directory: string; readonly project: { readonly directory: string } }
   readonly session: Pick<Plugin.Context["session"], "interrupt" | "wait" | "list" | "create" | "prompt" | "remove" | "generate" | "compact">
   readonly model: Pick<Plugin.Context["model"], "list">
   readonly experimental: { readonly push: Pick<Plugin.Context["experimental"]["push"], "hook"> }

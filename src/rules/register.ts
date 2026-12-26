@@ -4,13 +4,14 @@
 //   context file은 opencode가 시스템 프롬프트에 넣은 지시문(`Instructions from: <경로>` 줄)이다.
 // - 동적 주입: senpi `tool_result` 대신 tool `execute.after` 훅이다. `patch`가 추가·수정한 파일도 대상이다. Code Mode 스크립트 안의
 //   호출은 바꾸지 않는다.
-// - 하위 디렉터리 AGENTS.md·CLAUDE.md(오너 결정): `read` 뒤에는 opencode가 넣으므로 넣지 않는다. `edit`·`write`·`patch` 뒤에는
+// - 하위 디렉터리 AGENTS.md·CLAUDE.md(오너 결정): 프로젝트 안 파일의 `read` 뒤에는 opencode가 넣으므로 넣지 않는다. 프로젝트 밖 파일의
+//   `read`에는 opencode가 넣지 않으므로 플러그인이 넣는다. `edit`·`write`·`patch` 뒤에는
 //   디렉터리마다 AGENTS.md(없으면 CLAUDE.md)를 opencode `read`와 같은 synthetic 메시지(`metadata.instruction.paths`)로 넣는다.
 //   그러면 뒤의 `read`에서 opencode가 같은 파일을 다시 넣지 않는다. opencode가 이미 넣은 파일은 건너뛴다.
 // - rule-activation 알림: senpi 세션 항목 대신 TUI info 토스트이다.
 // - 넣은 기록: senpi처럼 메모리에 둔다(AGENTS.md 상태 규칙 3). 압축이 끝나면(`session.compaction.ended`) 그 세션의 기록을 지운다.
 import { readFileSync, realpathSync } from "node:fs"
-import { dirname, isAbsolute, relative, resolve } from "node:path"
+import { dirname, isAbsolute, parse, relative, resolve, sep } from "node:path"
 import type { Plugin } from "@opencode/plugin"
 import type { SessionContext } from "@opencode/plugin/promise/session"
 import type { ToolHooks } from "@opencode/plugin/promise/tool"
@@ -27,7 +28,7 @@ import type { LoadedRule, RuleSource, RulesSettings } from "./types.ts"
 
 type Context = Pick<Plugin.Context, "tool" | "event"> & {
   readonly session: Pick<Plugin.Context["session"], "hook" | "context" | "synthetic">
-  readonly location: { readonly directory: string }
+  readonly location: { readonly directory: string; readonly project: { readonly directory: string } }
 }
 
 type Deps = {
@@ -49,6 +50,11 @@ const OPENCODE_INSTRUCTION_MAX_BYTES = 512 * 1024
 export async function registerRules(ctx: Context, settings: RulesSettings, deps: Deps) {
   if (settings.mode === "off") return
   const directory = ctx.location.directory
+  const worktree = resolve(ctx.location.project.directory)
+  // opencode `FileAccess.resolve`(core/src/file-access.ts)의 기준이다. 작업 디렉터리 안이나 프로젝트 디렉터리(파일 시스템 루트가 아닐 때)
+  // 안의 경로는 프로젝트 안이다. 그 밖의 경로는 `externalDirectory`이고, opencode `read`는 그 파일의 지시문을 찾지 않는다
+  // (core/src/session/instructions.ts `discover`).
+  const outsideProject = (path: string) => !contains(directory, path) && (worktree === parse(worktree).root || !contains(worktree, path))
   const sessions = new Map<string, RuleSession>()
   // senpi `nativeContextPaths`이다. 요청마다 opencode가 시스템 프롬프트에 넣은 지시문 경로로 다시 만든다.
   const native = new Map<string, ReadonlySet<string>>()
@@ -81,7 +87,7 @@ export async function registerRules(ctx: Context, settings: RulesSettings, deps:
       if (targets.length === 0) return
       const session = sessionOf(event.sessionID)
       const loaded = loadDynamicRules(targets, deps.environment).rules
-      if (event.tool !== "read") await injectInstructions(event.sessionID, loaded.filter((rule) => OPENCODE_OWNED_SOURCES.has(rule.source)))
+      if (event.tool !== "read" || outsideProject(targets[0]!)) await injectInstructions(event.sessionID, loaded.filter((rule) => OPENCODE_OWNED_SOURCES.has(rule.source)))
       const rules = loaded.filter((rule) => {
         if (OPENCODE_OWNED_SOURCES.has(rule.source)) return false
         if (isNative(event.sessionID, rule)) {
@@ -154,6 +160,12 @@ function injectedInstructionPaths(messages: readonly unknown[]): ReadonlySet<str
     if (Array.isArray(listed)) for (const path of listed) if (typeof path === "string") paths.add(path)
   }
   return paths
+}
+
+/** opencode `FSUtil.contains`(util/src/fs-util.ts)와 같다. 실제 경로가 아닌 글자 그대로의 경로로 본다. */
+function contains(parent: string, child: string): boolean {
+  const rest = relative(parent, child)
+  return rest === "" || (!isAbsolute(rest) && rest !== ".." && !rest.startsWith(`..${sep}`))
 }
 
 /** 도구 입력의 대상 파일 경로이다. `read`·`edit`·`write`는 `path`, `patch`는 추가·수정한 파일(이동한 파일은 새 경로)이다. */

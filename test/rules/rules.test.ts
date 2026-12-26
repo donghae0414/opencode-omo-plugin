@@ -230,6 +230,31 @@ describe("dynamic rules", () => {
     expect(host.host.synthetic).toEqual([])
   })
 
+  test("after a read outside the project its AGENTS.md is one opencode-style synthetic, and a later read or write does not add it again", async () => {
+    // given
+    const other = join(root, "other")
+    mkdirSync(join(other, ".git"), { recursive: true })
+    file(join(other, "AGENTS.md"), "OTHER_AGENTS\n")
+    file(join(other, "CLAUDE.md"), "OTHER_CLAUDE\n")
+    const agents = realpathSync(join(other, "AGENTS.md"))
+    const host = await plugin()
+
+    // when
+    const read = JSON.stringify(await tool(host, "read", join(other, "x.txt")))
+    const afterRead = [...host.host.synthetic]
+    await tool(host, "read", join(other, "y.txt"))
+    await tool(host, "write", join(other, "x.txt"))
+
+    // then
+    const injected = {
+      sessionID: "s1", text: `Instructions from: ${agents}\nOTHER_AGENTS\n`, description: "Loaded ../other/AGENTS.md",
+      metadata: { instruction: { paths: [agents] } },
+    }
+    expect(read).not.toContain("OTHER_AGENTS")
+    expect(afterRead).toEqual([injected])
+    expect(host.host.synthetic).toEqual([injected])
+  })
+
   test("after an edit the nested AGENTS.md is one opencode-style synthetic, and files opencode loaded are skipped", async () => {
     // given
     file(join(project, "sub/AGENTS.md"), "SUB_AGENTS\n")
@@ -302,6 +327,41 @@ describe("dynamic rules", () => {
     // then
     expect(inside).toContain("PKG_PY")
     expect(outside).toBe("file text")
+  })
+})
+
+describe("rules mode", () => {
+  test("dynamic mode adds no static block and still injects after a tool", async () => {
+    // given
+    file(join(project, ".claude/rules/always.md"), "---\nalwaysApply: true\n---\nALWAYS_RULE\n")
+    file(join(project, ".claude/rules/ts.md"), "---\nglobs: \"*.ts\"\n---\nTS_RULE\n")
+    const host = await plugin({ ...DEFAULTS, mode: "dynamic" })
+
+    // when
+    const system = await request(host, ["base"])
+    const content = JSON.stringify(await tool(host, "read", "a.ts"))
+
+    // then
+    expect(system).toEqual(["base"])
+    expect(content).toContain("TS_RULE")
+  })
+
+  test("off mode injects nothing", async () => {
+    // given
+    file(join(project, ".claude/rules/always.md"), "---\nalwaysApply: true\n---\nALWAYS_RULE\n")
+    file(join(project, ".claude/rules/ts.md"), "---\nglobs: \"**/*.ts\"\n---\nTS_RULE\n")
+    file(join(project, "sub/AGENTS.md"), "SUB_AGENTS\n")
+    const host = await plugin({ ...DEFAULTS, mode: "off" })
+
+    // when
+    const system = await request(host, ["base"])
+    const content = await tool(host, "edit", "sub/a.ts")
+
+    // then
+    expect(system).toEqual(["base"])
+    expect(content).toBe("file text")
+    expect(host.host.synthetic).toEqual([])
+    expect(host.notices).toEqual([])
   })
 })
 

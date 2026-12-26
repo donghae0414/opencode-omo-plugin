@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { realpathSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { parsePatchEdits } from "../../src/comment-checker/runner.ts"
@@ -6,7 +6,7 @@ import { check, tools } from "../lib/e2e-host.ts"
 import type { QaHost, Session } from "../lib/e2e-host.ts"
 import { taskResults } from "./e113.ts"
 
-// E216~E219는 규칙 주입(senpi builtin/rules, `src/rules/`)을 실제 opencode serve에서 본다. 판정은 프로브가 본 주 요청의 system part와
+// E216~E221은 규칙 주입(senpi builtin/rules, `src/rules/`)을 실제 opencode serve에서 본다. 판정은 프로브가 본 주 요청의 system part와
 // 세션 기록의 도구 결과, opencode synthetic 메시지이다.
 
 const REGION = "<!--senpi:project-rules:1:start-->"
@@ -171,4 +171,34 @@ export async function e220(host: QaHost) {
   const order = messages.findIndex((message) => message === injected[0])
   const readAt = messages.findIndex((message) => message.type === "assistant" && message.content.some((part) => part.type === "tool" && part.name === "read"))
   check(order >= 0 && readAt > order, "the synthetic message is not before the read")
+}
+
+// E221 (d): 프로젝트 밖 저장소의 파일 두 개를 read한다. opencode는 외부 디렉터리 파일의 read에는 지시문을 찾지 않는다
+// (core/src/session/instructions.ts `discover`). 플러그인이 그 저장소의 AGENTS.md를 opencode와 같은 synthetic 메시지로 한 번 넣고, 두 번째 read에서는
+// 다시 넣지 않는다. opencode도 같은 description을 쓰므로, 넣은 쪽은 서버 로그의 플러그인 줄(`rules instructions injected`)로 본다.
+export async function e221(host: QaHost) {
+  const outside = join(host.env.root, "outside")
+  await mkdir(join(outside, ".git"), { recursive: true })
+  await put(host, join(outside, "AGENTS.md"), "E221_OUTSIDE_AGENTS: answer in one word.\n")
+  await put(host, join(outside, "a.txt"), "alpha\n")
+  await put(host, join(outside, "b.txt"), "beta\n")
+  const agents = realpathSync(join(outside, "AGENTS.md"))
+  const session = await host.createSession()
+  await host.plugin()
+
+  await host.prompt(session, `Use the read tool on ${join(outside, "a.txt")}, then on ${join(outside, "b.txt")}. One call at a time. Use no other tool, then reply DONE.`)
+
+  const reads = await toolResults(host, session, "read", "reads")
+  const of = (name: string) => reads.filter((item) => item.paths.some((path) => path.endsWith(`outside/${name}`)))
+  check(of("a.txt").length >= 1 && of("b.txt").length >= 1, "the model did not read both outside files")
+  check(reads.every((item) => !item.text.includes("E221_OUTSIDE_AGENTS")), "a read result has the outside AGENTS.md")
+  const messages = await host.transcript(session, "messages")
+  const injected = messages.flatMap((message) => message.type === "synthetic" && message.text.includes("E221_OUTSIDE_AGENTS") ? [message] : [])
+  host.observations.injected = injected.map((message) => ({ description: message.description, metadata: message.metadata, head: message.text.slice(0, 200) }))
+  check(injected.length === 1, `the outside AGENTS.md is in ${injected.length} synthetic messages, not one`)
+  check(injected[0]!.text.startsWith(`Instructions from: ${agents}\n`), "the synthetic message is not in the opencode format")
+  check(JSON.stringify(injected[0]!.metadata) === JSON.stringify({ instruction: { paths: [agents] } }), "the synthetic message does not list the outside AGENTS.md")
+  const lines = (await readFile(host.env.serverLog, "utf8")).split("\n").filter((line) => line.includes("rules instructions injected") && line.includes(session.sessionID))
+  host.observations.pluginLog = lines
+  check(lines.length === 1 && lines[0]!.includes("outside/AGENTS.md"), `the plugin logged ${lines.length} instruction injections for the session, not one for the outside AGENTS.md`)
 }

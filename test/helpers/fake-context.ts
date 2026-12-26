@@ -58,7 +58,7 @@ export type FakeServerContext = {
   readonly agent: Pick<ServerContext["agent"], "transform" | "list">
   readonly skill: Pick<ServerContext["skill"], "transform" | "list">
   readonly permission: Pick<ServerContext["permission"], "assert" | "hook">
-  readonly location: { readonly directory: string }
+  readonly location: { readonly directory: string; readonly project: { readonly directory: string } }
   readonly experimental: { readonly push: Pick<ServerContext["experimental"]["push"], "hook"> }
 }
 
@@ -551,7 +551,7 @@ export function createFakeServerContext(options: FakeServerOptions = {}): FakeSe
         return registration
       },
     },
-    location: { directory: options.directory ?? "/test" },
+    location: { directory: options.directory ?? "/test", project: { directory: options.directory ?? "/test" } },
     experimental: {
       push: {
         hook: async (_name, callback) => {
